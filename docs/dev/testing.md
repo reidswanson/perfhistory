@@ -1,0 +1,39 @@
+# Testing
+
+Status: **planned**: the tests arrive with the package.
+
+## Where tests live
+
+`tests/test_<module>.py` tests `src/perfhistory/<module>.py`; `uv run pytest` runs them all.
+
+| Module | What it holds |
+|---|---|
+| `errors` | `PerfhistoryError` |
+| `formats` | numbers, durations and sizes as text; a key's slug; a value as the history writes it |
+| `records` | the records format, read and written |
+| `settings` | `perfhistory.toml`, read and checked |
+
+## Which test to write
+
+[Workflow](workflow.md#which-test-to-write) has the rule, and tests are written before the code they test.
+Tests come from [the specification](../spec.md), not from the code.
+
+- **The sample project,** `tests/sample/`, is a small project's files as a harness would leave them: a settings file, criterion's and gungraun's results, a records file and a page.
+  A test copies it to a temporary directory and compares what the command writes, byte for byte, with the files of `tests/expected/`.
+- **Table tests** for a rule with many cases, as one `pytest.mark.parametrize` over the cases.
+- **Property tests** with [hypothesis](https://hypothesis.readthedocs.io/), for what holds on every input: that what the history writes of a number is read back as a number.
+
+## Mutation testing
+
+[mutmut](https://mutmut.readthedocs.io/) changes the code in small ways, one at a time, and runs the tests on each change; a change no test notices is a gap in the tests, or code that isn't needed.
+It closes each piece of work.
+
+```sh
+uv run mutmut run
+uv run mutmut results
+```
+
+The results are written to `mutants/`, which git ignores.
+
+A survivor is a gap to close, or is listed in its piece's file with why no test can catch it.
+One class needs no line for each: a change to a text that `argparse` shows as help, which no test compares ([the specification](../spec.md), "The command").

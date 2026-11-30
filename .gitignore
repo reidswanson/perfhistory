@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+/dist/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+
+# mutmut's results (docs/dev/testing.md, "Mutation testing").
+/mutants/
+
+.vscode/
+
+# Claude Code working notes stay local; only the README explaining them is tracked.
+/.claude/*
+!/.claude/README.md

@@ -1,0 +1,4 @@
+# Every text file is checked out with `\n` line endings on every platform, whatever the
+# user's `core.autocrlf`: tests read files of this repository and assert byte offsets.
+# https://git-scm.com/docs/gitattributes#_text
+* text=auto eol=lf
