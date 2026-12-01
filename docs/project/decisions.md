@@ -6,6 +6,13 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-01: The tests run with `PYTHONWARNDEFAULTENCODING=1`
+
+- **Decided:** CI's two test steps set `PYTHONWARNDEFAULTENCODING=1`, and `CLAUDE.md` gives the same command for a local run, so that an `open` that names no encoding raises `EncodingWarning`, which `filterwarnings = ["error"]` makes a failure.
+- **Why:** every file the command writes is UTF-8, named so at each `open`, but on a machine whose locale's encoding is UTF-8, as CI's is, a test of the bytes passes without it.
+  The variable checks every module's opens for one line; a test that ran the code in a subprocess under `-X warn_default_encoding` would check one module, at the cost of a process.
+  The tests of pieces 03 and 04 passed under it when it was added.
+
 ## 2026-11-30: Paths are portable to Windows
 
 - **Decided:** a path that `perfhistory` writes, `page`, `history`, `trends`, an artifact's `to` and `init --page`, holds no `\`, no `:` and no part that is `..`, on every platform, so that it stays below the root wherever the command runs.

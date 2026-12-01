@@ -23,7 +23,11 @@ jobs:
         run: uv run ty check --error-on-warning
       - name: Tests
         run: uv run pytest
+        env:
+          PYTHONWARNDEFAULTENCODING: "1"
       - name: Markdown
         run: uv run rumdl check .
       - name: Tests on Python 3.11
         run: uv run --isolated --python 3.11 pytest
+        env:
+          PYTHONWARNDEFAULTENCODING: "1"
