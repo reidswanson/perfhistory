@@ -1,6 +1,6 @@
 # Testing
 
-Status: **planned**: the tests arrive with the package.
+Status: **built**.
 
 ## Where tests live
 
@@ -34,6 +34,9 @@ uv run mutmut results
 ```
 
 The results are written to `mutants/`, which git ignores.
+
+A test's id is ASCII with no backslash.
+mutmut runs a mutant's tests by their ids, and pytest escapes any other letter in an id with a backslash, and then cannot select the test by it; mutmut marks such a mutant suspicious and runs none of its tests.
 
 A survivor is a gap to close, or is listed in its piece's file with why no test can catch it.
 One class needs no line for each: a change to a text that `argparse` shows as help, which no test compares ([the specification](../spec.md), "The command").

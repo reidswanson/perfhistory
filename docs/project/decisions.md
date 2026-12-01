@@ -6,6 +6,14 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-11-30: Paths are portable to Windows
+
+- **Decided:** a path that `perfhistory` writes, `page`, `history`, `trends`, an artifact's `to` and `init --page`, holds no `\`, no `:` and no part that is `..`, on every platform, so that it stays below the root wherever the command runs.
+- **Why:** on Windows a `:` names a drive, as in `C:/docs`, and a path below it is outside the root; no Windows file name holds one.
+  Every project that uses `perfhistory` today is on Linux, but that is no reason to limit its later use or development on Windows.
+- **Costs:** a `:`, which a POSIX file name may hold, is refused there too.
+- **Alternatives:** a `perfhistory` for POSIX systems alone, which would accept the `:` and say so in the docs; refusing a `:` only when the command runs on Windows, which would make one `perfhistory.toml` load on one machine and not on another.
+
 ## 2026-11-30: A command with a settings file, and programs for what the file can't say
 
 - **Decided:** a project describes its tables in `perfhistory.toml`; a table or a measurement the file can't describe is a program of the project's own, which prints records for the history or reads records and prints a block of the page.

@@ -1,0 +1,41 @@
+[project]
+name = "perfhistory"
+version = "0.1.0"
+description = "Records a project's benchmark results over time and shows them in its docs."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Reid Swanson" }]
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/reidswanson/perfhistory"
+
+[project.scripts]
+perfhistory = "perfhistory.cli:main"
+
+[dependency-groups]
+dev = ["hypothesis>=6", "mutmut>=3.8.1", "pytest>=8", "ruff>=0.8", "rumdl==0.3.0", "ty==0.0.112"]
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "D", "ANN"]
+ignore = ["D203", "D213", "D401"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D", "E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error"]
+
+[tool.mutmut]
+source_paths = ["src/perfhistory/"]
+also_copy = ["examples/"]

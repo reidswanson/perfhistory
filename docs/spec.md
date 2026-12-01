@@ -56,7 +56,9 @@ Reading a records text:
 - An empty line, or a line whose first character is `#`, is passed over.
 - Any other line must have three fields or five, with a key and a metric that are not empty.
 - A field is a **number** when it matches `-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?` whole: an `int` when it has no `.` and no exponent, and otherwise what Python's `float` makes of it.
-  A field that matches and is too large for a `float`, as `1e999`, is neither a number nor a text, and its line is unexpected.
+  A field that matches and has more than 640 digits, counting every `0` to `9` in it, is neither a number nor a text, and its line is unexpected: no program means to write one, as `0` written 1,000 times and then `1`.
+  640 is the least limit that Python allows on the digits that `int` reads (`sys.set_int_max_str_digits`), so the rule holds whatever Python's setting, and every number that `perfhistory` writes has fewer ([Formats](#formats)).
+  Any other field that matches and that Python's `float` makes infinite, as `1e999` or a 1 followed by 400 zeros, is too large to be a number, and is a text, with a `.` or an exponent or with neither: a hash such as `12e4567` is one.
 - A metric keeps the field of `{value}` as its `text`, so that a column of text shows `1.10` and `007` as they were written ([Formats](#formats)).
 - `{value}` is a number, or any other text that is not empty.
 - `{low}` and `{high}` are both empty or both numbers, and are numbers only when `{value}` is one.
@@ -163,7 +165,8 @@ Each is checked when the file is loaded.
   A text of `over` holds no backtick either, since it is shown in a code span.
   Each of them holds no tab and no line break: a line break would end its row, and a text of `over` is put into a key, which has neither.
 - Each pair of `rename` is two texts, the first a regular expression that `re.compile` takes and the second a replacement that `re.sub` takes for it: `\1` and `\g<name>` ask for a group the expression must have.
-- `page`, `history`, `trends` and an artifact's `to`, which `perfhistory` writes, are paths below the root: relative, with no `\` and no part that is `..`.
+- `page`, `history`, `trends` and an artifact's `to`, which `perfhistory` writes, are paths below the root: relative, with no `\`, no `:` and no part that is `..`.
+  The `:` is refused on every platform, since on Windows it names a drive, as in `C:/docs`, and no Windows file name holds one.
 - A shown table has an `over_head` when it has `over`, and none otherwise.
 - A table with `show = false` has no `columns`, `labels` or `over_head`, and its rows no `label`; it may have `over`.
 - A shown table has one column at least; a column's `format`, when given, is one of those of [Formats](#formats).
@@ -183,7 +186,7 @@ Each is `perfhistory.toml: {problem}`, where `{where}` names the place as `table
 
 | Condition | `{problem}` |
 |---|---|
-| the file is not TOML | the parser's message |
+| the file is not TOML, or is not UTF-8, which TOML must be | the parser's message, or for a file that is not UTF-8 the decoder's |
 | a TOML key that is not known | `unknown key {where}` |
 | a required TOML key is absent, or a list that must have one item at least has none | `{where} is missing` |
 | a value of the wrong type, or not one of those allowed | `{where} must be {what}` |
@@ -305,7 +308,7 @@ Collecting reads every source for a baseline and gives the results to record.
    A text among the metrics to divide is the error `{key}: {metric} is text and can't be divided`, and a divided metric has no `text`.
    A key to which no source gave `elements` is left as it is, texts and all, each metric with the `text` it had.
 4. The same metric of the same key from two sources is the error `two sources give {metric} of {key}`.
-   A value, a `low` or a `high` that is not finite, as a harness's `NaN` is, is the error `{key}: {metric} is not a finite number`: it would be written as a text and read back as one.
+   A value, a `low` or a `high` that is not finite, as a harness's `NaN` is, or that is an `int` too large for a `float`, as a harness's JSON may hold, is the error `{key}: {metric} is not a finite number`: it would be read back from the history as a text.
 5. The results are in the order of the tables, and in each the order its rows are shown in ([The tables](#the-tables)), the keys of a pivot table's row in its columns' order, each once; a key no source gave has no result.
    A result's metrics are in the order of the sources, and in each the reader's order.
 
@@ -340,9 +343,9 @@ Each is read as [Records](#records) reads a field, and a metric that is read kee
 | the first line names a column twice | `{path}: the header has the column {column} twice` |
 | a row has not as many fields as the first line | `{path}:{line}: expected {n} fields` |
 | `value` is empty | `{path}:{line}: value is empty` |
+| `value`, `low` or `high` is of a number's form with more than 640 digits ([Records](#records)) | `{path}:{line}: {column} has more than 640 digits`, for the first such column in that order |
 | `low` or `high` is not empty beside a `value` that is a text | `{path}:{line}: low and high must be empty for a text` |
-| `low` or `high` is neither empty nor a number | `{path}:{line}: {column} is not a number` |
-| `value`, `low` or `high` is a number too large for a `float` | `{path}:{line}: {column} is not a number` |
+| `low` or `high` is neither empty nor a number, as one too large to be a number is not ([Records](#records)) | `{path}:{line}: {column} is not a number` |
 | one of `low` and `high` is empty and the other is not | `{path}:{line}: low and high must be given together` |
 | a row has the id, key and metric of a row before it | `{path}:{line}: {metric} of {key} is given twice in the entry {id}` |
 
@@ -396,7 +399,7 @@ Each is a function of the package's `formats.py`, by the name the table gives it
 
 | Function | What it gives |
 |---|---|
-| `sig3(x)` | `x` rounded to three significant figures: with thousands' commas and no decimals when the rounded value is 100 or more in size, otherwise by Python's `g` format, written out in full when that holds an exponent. `336.36` is `336`, `1354` is `1,350`, `24.94` is `24.9`, `0.5` is `0.5`, `0` is `0`, `-1354` is `-1,350`, `0.00001234` is `0.0000123`. |
+| `sig3(x)` | `x` rounded to three significant figures: with thousands' commas and no decimals when the rounded value is 100 or more in size, its digits those of Python's `repr` of it, so that `1.23e22` is `12,300,000,000,000,000,000,000` and not the digits of the nearest `float`, otherwise by Python's `g` format, written out in full when that holds an exponent. `336.36` is `336`, `1354` is `1,350`, `24.94` is `24.9`, `0.5` is `0.5`, `0` is `0`, `-1354` is `-1,350`, `0.00001234` is `0.0000123`. |
 | `duration(ns, unit)` | `sig3` in the largest of `s`, `ms`, `µs` and `ns` in which the rounded value is at least 1 in size, or in `ns` if in none, then a space and the unit: `25.1 ms`, `1 µs` for 999.6, `0 ns` for 0. The `µ` is U+00B5, the micro sign, and not the Greek letter U+03BC. With a `unit`, one of `s`, `ms`, `us` and `ns`, it is `sig3` of the time in that unit whatever its size, and `us` is written `µs`: `0.0358 ms` for 35800 and `ms`. |
 | `size(n, unit)` | the same over `GB`, `MB`, `KB` and `B`, each a thousand of the next: `455 KB`, `1 MB` for 999,999; and `0.5 MB` for 500,000 and the unit `MB`. |
 | `percent(x)` | `sig3(100 * x)` and `%`, with no space: `97%` for 0.97, `3.06%` for 0.0306. |
@@ -581,6 +584,7 @@ The parser does not require the subcommand, since the version option stands with
   A `--root` that holds none, for a command other than `init`, is the error `no perfhistory.toml in {directory}; perfhistory init writes one`, with the option's text.
 - **Every text is UTF-8:** each file the command reads or writes, and what it gives to and takes from a command it runs, whatever the platform's own encoding.
   The page, a records file, and what a block's or a records source's command writes are read with Python's universal newlines, so that a `\r\n` or a lone `\r` is read as `\n`; the history is read by `csv` with its line ends as they are, as `csv` asks.
+  A text that is not UTF-8 ends in Python's traceback, but for `perfhistory.toml`, which is then not TOML ([The errors](#the-errors)).
 - **A warning** is printed to standard error as `warning: {text}`, and changes nothing else.
 - **An error** of this page that is not a usage error is printed to standard error as `error: {message}`, and the command exits 1.
   What it wrote before the error stays written.
@@ -637,7 +641,7 @@ So `init` without `--page`, in a project that is set up, writes no page that its
 
 Then it prints the text of `templates/next.txt`.
 Each `{page}` of `templates/perfhistory.toml` and of `templates/next.txt` is replaced by the page's path, and the page's directory is made with its parents.
-`--page` must be a relative path with `/` between its parts, with no `\`, no `"` and no part that is `..`: otherwise the usage error `--page must be a path below the root, with / between its parts`.
+`--page` must be a relative path with `/` between its parts, with no `\`, no `:`, no `"` and no part that is `..`, as the paths of [The rules](#the-rules): otherwise the usage error `--page must be a path below the root, with / between its parts`.
 
 `templates/perfhistory.toml` is the example of [The settings](#the-settings) with its `page` the text `{page}`, which `init` replaces, and no `history` and no `trends`, so that both are beside the page; the second run, the two sources after the first, the block and the artifact are there as comments; and the table has no `over` and one row with no `{}`.
 With its `{page}` replaced, it loads without error:

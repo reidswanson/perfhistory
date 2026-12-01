@@ -1,0 +1,49 @@
+page = "docs/benchmarks.md"
+trends = "docs/trend"
+
+[[run]]
+command = "python3 -c \"import pathlib; pathlib.Path('ran-{id}').write_text('')\""
+
+[[source]]
+reader = "criterion"
+path = "target/criterion"
+
+[[source]]
+reader = "gungraun"
+path = "target/gungraun"
+key = "{function}/{id}/{group}"
+rename = [["/on_", "/"]]
+
+[[source]]
+reader = "records"
+path = "target/memory.tsv"
+
+[[table]]
+id = "search"
+over = ["small", "large"]
+over_head = "List"
+labels = ["Search"]
+columns = [
+  { head = "Time", metric = "time_ns" },
+  { head = "95% interval", metric = "time_ns", format = "interval" },
+  { head = "Instructions", metric = "instructions", format = "count" },
+  { head = "Peak", metric = "peak_bytes" },
+  { head = "Trend", metric = "time_ns", format = "trend" },
+]
+rows = [
+  { key = "query/t4/{}", label = ["threshold 4"] },
+  { key = "query/top10/{}", label = ["`top(10)`"] },
+]
+
+[[table]]
+id = "inputs"
+show = false
+rows = [{ key = "inputs/small" }]
+
+[[block]]
+id = "words"
+command = "python3 words.py"
+
+[[artifact]]
+from = "target/bounds.tsv"
+to = "docs/bounds.tsv"
