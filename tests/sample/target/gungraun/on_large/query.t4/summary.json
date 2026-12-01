@@ -1,0 +1,36 @@
+{
+  "function_name": "query",
+  "id": "t4",
+  "group": "on_large",
+  "version": "7",
+  "module_path": "counts",
+  "baselines": [
+    null,
+    null
+  ],
+  "profiles": [
+    {
+      "data": {
+        "total": {
+          "metrics": {
+            "Ir": {
+              "values": {
+                "new": 123456789
+              }
+            },
+            "LLhits": {
+              "values": {
+                "new": 30
+              }
+            },
+            "RamHits": {
+              "values": {
+                "new": 5
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

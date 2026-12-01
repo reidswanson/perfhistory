@@ -1,0 +1,6 @@
+{"benchmarks": [
+  {"name": "test_parse", "fullname": "tests/test_parse.py::test_parse",
+   "stats": {"min": 0.00021, "max": 0.00034, "mean": 0.00025, "stddev": 0.00002, "rounds": 100}},
+  {"name": "test_load", "fullname": "tests/test_parse.py::test_load",
+   "stats": {"min": 1.4, "max": 1.6, "mean": 1.5, "stddev": 0.1, "rounds": 5}}
+]}

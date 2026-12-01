@@ -223,11 +223,11 @@ For a command that fails, here and in [Blocks](#blocks) and [The command](#the-c
 
 ### criterion
 
-Under the source's path, every file `benchmark.json` whose directory is named as the baseline is one result, taken in the order of their paths' texts.
+Under the source's path, every file `benchmark.json` whose directory is named as the baseline is one result, taken in the order of their paths' texts: each path relative to the source's path, with `/` between its parts, compared as a text, so that `query/t4-x/…` comes before `query/t4/…`, `-` being before `/`.
 
 - The key is the file's `full_id`.
 - The elements are `throughput.Elements`, or `throughput.ElementsAndBytes.elements`, when `throughput` is an object that has one of the two; a result has none otherwise.
-  They are not 0, which nothing can be divided by.
+  The reader takes them as they are, 0 among them: [Collecting](#collecting) checks them, and only for a key that a table lists.
 - The bytes are `throughput.Bytes`, `throughput.BytesDecimal` or `throughput.ElementsAndBytes.bytes`, when `throughput` is an object that has one of the three.
 - The estimate is `slope` of the file `estimates.json` beside it when that is an object, and `mean` otherwise.
 - The metrics, in order: `time_ns`, the estimate's `point_estimate` with `confidence_interval.lower_bound` and `upper_bound` as its interval, as criterion gives them, for one iteration; then `elements`, when the result has them; then `throughput_bytes`, when it has bytes.
@@ -239,11 +239,10 @@ Under the source's path, every file `benchmark.json` whose directory is named as
 | the path is not a directory | `missing result: {path}; {run first}` |
 | no result of the baseline | `no criterion results for the baseline {baseline} under {path}; {run first}` |
 | no `estimates.json` beside a `benchmark.json` | `missing result: {file}; {run first}`, the file relative to the root |
-| the elements are 0 | `{file}: a throughput of 0 elements`, the `benchmark.json` relative to the root |
 
 ### gungraun
 
-Under the source's path, every file `summary.json` is one result, in the order of their paths' texts.
+Under the source's path, every file `summary.json` is one result, in the order of their paths' texts, as criterion's are.
 
 - The file's `version` is the text `7`, which gungraun 0.20 writes; it is checked before anything else of the file is read.
 - The key is the source's `key` with each field replaced by its text: `{function}` the file's `function_name`, `{id}` its `id`, `{group}` its `group` and `{module}` its `module_path`, a field that is `null` or absent being the empty text.
@@ -255,7 +254,7 @@ When the baseline is not `new` and the first of the file's `baselines` is not th
 
 | Condition | Error |
 |---|---|
-| `version` is not the text `7` | `{file}: summary version {version}, and perfhistory reads 7`, the file relative to the root, `{version}` as `json.dumps` writes it (the number `8`, the text `"8"`), and `none` for a file with no `version` |
+| `version` is not the text `7` | `{file}: summary version {version}, and perfhistory reads "7"`, the file relative to the root, `{version}` as `json.dumps` writes it (the number `8`, the text `"8"`), and `none` for a file with no `version` |
 | `Ir` is absent | `{file}: no Ir in the summary`, the file relative to the root |
 
 A path that is not a directory, or that has no `summary.json` under it, gives no result and the warning `no gungraun summary under {path}; run with --save-summary=json`: gungraun writes the file only when asked, and a machine without `valgrind` writes none, and may have no such directory.
@@ -282,7 +281,7 @@ Each takes one argument, a JSON file, and prints a records text to standard outp
 | Program | The file | The key | `time_ns`, with its `low` and `high` |
 |---|---|---|---|
 | `hyperfine_records.py` | what `hyperfine --export-json` writes | each of `results`: its `command`, which is its name when it was given one | its `mean`, `min` and `max` |
-| `pytest_benchmark_records.py` | what `pytest --benchmark-json` writes | each of `benchmarks`: its `name` | its `stats.mean`, `stats.min` and `stats.max` |
+| `pytest_benchmark_records.py` | what `pytest --benchmark-json` writes | each of `benchmarks`: its `name`, which has no module, so that two files' tests of one name need its `fullname` instead | its `stats.mean`, `stats.min` and `stats.max` |
 
 A project uses one as a source's command, with a file for each run:
 
@@ -303,14 +302,19 @@ Collecting reads every source for a baseline and gives the results to record.
 
 1. Each source is read, in the settings' order.
 2. As each source is read, a key of it that no row of any table stands for is dropped, with the warning `skipped {key}: in no table`, after the reader's own warnings for that source.
-3. In a source with `per_element` true, every metric of a key that has `elements`, except `elements` itself, is divided by them, its interval too: the `elements` that any source gave for that key, a criterion one or a records one, wherever that source stands in the settings.
-   An `elements` that is a text, or a number that is not above 0, is the error `{key}: elements must be a number above 0`.
+3. Once every source is read, the records kept are checked:
+   - The same metric of the same key from two sources is the error `two sources give {metric} of {key}`, `elements` among them.
+   - Every `elements` is a number above 0, whether or not anything is divided by it: one that is a text, or a number that is not above 0, is the error `{key}: elements must be a number above 0`.
+   - A value, a `low` or a `high` that is not finite, as a harness's `NaN` is, or that is an `int` too large for a `float`, as a harness's JSON may hold, is the error `{key}: {metric} is not a finite number`: it would be read back from the history as a text.
+4. In a source with `per_element` true, every metric of a key that has `elements`, except `elements` itself, is divided by them, its interval too: the `elements` that any source gave for that key, a criterion one or a records one, wherever that source stands in the settings.
    A text among the metrics to divide is the error `{key}: {metric} is text and can't be divided`, and a divided metric has no `text`.
+   A divided value, `low` or `high` that is not finite, as a number near the largest `float` divided by `elements` below 1 is, is the error `{key}: {metric} is not a finite number`, as in step 3.
    A key to which no source gave `elements` is left as it is, texts and all, each metric with the `text` it had.
-4. The same metric of the same key from two sources is the error `two sources give {metric} of {key}`.
-   A value, a `low` or a `high` that is not finite, as a harness's `NaN` is, or that is an `int` too large for a `float`, as a harness's JSON may hold, is the error `{key}: {metric} is not a finite number`: it would be read back from the history as a text.
 5. The results are in the order of the tables, and in each the order its rows are shown in ([The tables](#the-tables)), the keys of a pivot table's row in its columns' order, each once; a key no source gave has no result.
    A result's metrics are in the order of the sources, and in each the reader's order.
+
+Step 3 takes the keys in step 5's order, and each key's records in the order of the sources and, in each, the reader's; it makes a record's three checks in the order they are listed, and the first error it finds is the one reported.
+Step 4 takes the keys and each key's metrics in the same order, and the first error it finds is the one reported.
 
 A result's **section** is the id of the table that lists its key.
 

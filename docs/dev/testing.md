@@ -12,6 +12,10 @@ Status: **built**.
 | `formats` | numbers, durations and sizes as text; a key's slug; a value as the history writes it |
 | `records` | the records format, read and written |
 | `settings` | `perfhistory.toml`, read and checked |
+| `readers` | criterion's, gungraun's and records' results, read |
+| `collect` | a project's sources, made the results to record |
+
+The programs of `examples/` are tested by `tests/test_examples.py`, each run as a command on a file of `tests/examples/`.
 
 ## Which test to write
 

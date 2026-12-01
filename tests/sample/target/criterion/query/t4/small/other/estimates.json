@@ -1,0 +1,10 @@
+{
+  "mean": {
+    "point_estimate": 4800.0,
+    "confidence_interval": {
+      "lower_bound": 4720.0,
+      "upper_bound": 4880.0
+    }
+  },
+  "slope": null
+}
