@@ -18,6 +18,9 @@ CI sets it on both of its test steps.
 | `collect` | a project's sources, made the results to record |
 | `history` | the history file, written and read; the artifacts |
 | `compare` | the table of what changed between two entries |
+| `tables` | a table's text from results |
+| `page` | the page's regions, filled; a block's command |
+| `trend` | a trend image, and which are written where |
 
 The programs of `examples/` are tested by `tests/test_examples.py`, each run as a command on a file of `tests/examples/`.
 

@@ -186,12 +186,18 @@ def test_points_of_a_key_after_another() -> None:
 
 def test_line_ends_inside_a_field_are_kept(sample: Path) -> None:
     # docs/spec.md, "The command": the history is read by csv with its line ends as they are,
-    # so a `\r\n` or a `\r` inside a quoted field is not read as `\n`
-    text = HEADER + '"e",2026-11-27 10:00,box,"a\r\nb\rc",s,k,m,1,,\r\n'
-    assert read_history(text, HISTORY).entries[0].text == "a\r\nb\rc"
+    # so a `\r\n` or a `\r` inside a quoted field is not read as `\n`; a column of the project's
+    # own may hold one ("Reading"), and is written back as it was read ("Writing")
+    header = HEADER.removesuffix("\n") + ",notes\n"
+    text = header + '"e",2026-11-27 10:00,box,t,s,k,m,1,,,"a\r\nb\rc"\r\n'
+    assert read_history(text, HISTORY).entries[0].text == "t"
     history_file(sample).parent.mkdir(parents=True, exist_ok=True)
     history_file(sample).write_bytes(text.encode("utf-8"))
-    assert load(sample).entries[0].text == "a\r\nb\rc"
+    record(sample, entry("f", result("k", m=Metric(2))))
+    assert history_file(sample).read_bytes() == (
+        header + 'e,2026-11-27 10:00,box,t,s,k,m,1,,,"a\r\nb\rc"\n'
+        "f,2026-11-27 10:00,box,t,s,k,m,2,,,\n"
+    ).encode("utf-8")
 
 
 # Each case: the history's text, and the error that reading it gives.
@@ -332,10 +338,38 @@ READ_ERRORS = [
         id="empty-line-counted",
     ),
     pytest.param(
-        # the row ends on line 3, which csv.reader's line_num gives once the row is read
-        HEADER + 'e,2026-11-27 10:00,box,"two\nlines",s,k,m,,,\n',
+        # the row ends on line 3, which csv.reader's line_num gives once the row is read; the
+        # line break is in a column of the project's own, which may hold one
+        HEADER.removesuffix("\n") + ",notes\n" + ROW + 'm,,,,"two\nlines"\n',
         "docs/history.csv:3: value is empty",
         id="row-of-two-lines",
+    ),
+    pytest.param(
+        HEADER + 'e,2026-11-27 10:00,box,"two\nlines",s,k,m,1,,\n',
+        "docs/history.csv:3: entry holds a line break",
+        id="a-line-break-in-the-entry",
+    ),
+    pytest.param(
+        HEADER + ROW + 'm,"a\rb",,\n',
+        "docs/history.csv:3: value holds a line break",
+        id="a-lone-cr-in-a-value",
+    ),
+    pytest.param(
+        # value comes after machine in the header, whatever the file's order
+        "value,id,date,machine,entry,section,key,metric,low,high\n"
+        '"1\n",e,2026-11-27 10:00,"b\r\nox",t,s,k,m,,\n',
+        "docs/history.csv:4: machine holds a line break",
+        id="the-first-column-in-the-header-s-order",
+    ),
+    pytest.param(
+        HEADER + 'e,2026-11-27 10:00,box,t,s,"k\nx",m,,,\n',
+        "docs/history.csv:3: key holds a line break",
+        id="a-line-break-before-an-empty-value",
+    ),
+    pytest.param(
+        HEADER + 'e,2026-11-27 10:00,box,t,s,"k\nx",m,1,\n',
+        "docs/history.csv:3: expected 10 fields",
+        id="too-few-fields-before-a-line-break",
     ),
 ]
 

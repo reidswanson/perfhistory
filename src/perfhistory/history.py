@@ -173,6 +173,11 @@ def _parse(text: str, path: str) -> _File:
         if len(fields) != len(columns):
             raise PerfhistoryError(f"{where}: expected {len(columns)} fields")
         row = dict(zip(columns, fields, strict=True))
+        # docs/spec.md, "Reading": each field of the ten columns is one line, as the page's
+        # tables and a block's records text need; a column of the project's own may hold any
+        for column in HEADER:
+            if "\n" in row.get(column, "") or "\r" in row.get(column, ""):
+                raise PerfhistoryError(f"{where}: {column} holds a line break")
         metric = _metric(row, where)
         entry = results.setdefault(row["id"], {})
         firsts.setdefault(row["id"], row)

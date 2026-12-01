@@ -358,9 +358,10 @@ Each is read as [Records](#records) reads a field, and a metric that is read kee
 | Condition | Result |
 |---|---|
 | there is no file | a history with no entry |
-| the first line lacks a column the history requires (every one of the ten but `machine`), or the file is empty, and so has no first line to name one | `{path}: the header has no column {column}`, for the first it lacks, in the header's order |
+| the first line lacks a column the history requires (every one of the ten but `machine`), or the file is empty, and so has no first line to name one | `{path}: the header has no column {column}`, for the first it lacks, in the order of the ten columns above |
 | the first line names a column twice | `{path}: the header has the column {column} twice` |
 | a row has not as many fields as the first line | `{path}:{line}: expected {n} fields` |
+| a field of one of the ten columns holds a line break, a `\n` or a `\r` | `{path}:{line}: {column} holds a line break`, for the first such column, in the order of the ten columns above |
 | `value` is empty | `{path}:{line}: value is empty` |
 | `value`, `low` or `high` is of a number's form with more than 640 digits ([Records](#records)) | `{path}:{line}: {column} has more than 640 digits`, for the first such column in that order |
 | `low` or `high` is not empty beside a `value` that is a text | `{path}:{line}: low and high must be empty for a text` |
@@ -376,6 +377,7 @@ An entry's results are in the order in which their keys first appear among its r
 A field of any length is read: `csv`'s limit is raised from its default of 131,072 characters to `2**31 - 1`, the largest a C `long` holds on every platform, before the file is read, since `csv` writes a longer field without a word and a history it can't read stops every command.
 The file is read by its columns' names, in whatever order its first line gives them.
 Nine of the ten are required; a file with no `machine` column is read with the machine `unnamed` in every entry, and a column that is none of the ten is kept as it is and means nothing to `perfhistory`.
+Each field of the ten is one line, since a line break would end a row of the page's tables, or a line of a block's records text; a column of the project's own may hold one.
 So a history written before a column existed is read as it is, and so is one that a later version, or a project's own script, gave a column more.
 
 ### Writing
@@ -482,23 +484,28 @@ The page is a Markdown file that the project writes, with **regions** that `perf
 - Filling a region makes it: its first line, an empty line, the text, an empty line, its last line.
   When the text is empty, it is: its first line, an empty line, its last line.
   Nothing outside the regions changes but its line ends, which are read as [The command](#the-command) says.
-- The page is written, beside itself and then moved, only when filling changes it; its line ends are `\n`, and a last line with no line end is given one.
+- The page is written, beside itself and then moved, only when filling changes it: when the bytes it would write differ from the file's.
+  Its line ends are `\n`, and a last line with no line end is given one, so a page whose regions are right is still written when it has a `\r\n` or lacks the line end of its last line, and `page --check` reports it.
 
 | Condition | Error |
 |---|---|
 | there is no page | `{page}: no such file; perfhistory init writes one` |
 | a begin line with no end line of its id after it, before the next begin line | `{page}:{line}: the region {id} is not closed` |
 | an end line outside its region | `{page}:{line}: no region {id} is open` |
-| an id that is no shown table's or block's, nor `perfhistory`'s own | `{page}:{line}: no table or block has the id {id}` |
+| an id that is no table's or block's, nor `perfhistory`'s own | `{page}:{line}: no table or block has the id {id}` |
+| an id that is a hidden table's | `{page}:{line}: the table {id} is hidden, and has no region` |
 | an id with two regions | `{page}:{line}: a second region for {id}` |
 | a shown table or block with no region | `{page}: no region for {id}` |
 
 The errors are found by reading the page's lines in order, `{line}` counting from 1, and the first found is the one reported:
 
-- **A begin line while no region is open:** an id that is no shown table's or block's, nor `perfhistory`'s own, is the fourth row's error, and an id that has had a region already is the fifth's; otherwise the region opens.
+- **A begin line while no region is open:** an id that is no table's or block's, nor `perfhistory`'s own, is the fourth row's error, a hidden table's is the fifth's, and an id that has had a region already is the sixth's; otherwise the region opens.
 - **A begin line while a region is open,** or the page's end while one is: the open region is not closed, and `{line}` is the line of its begin.
 - **An end line:** it closes the open region when that has its id; otherwise no region of its id is open.
 - **After the last line:** `no region for {id}`, for the first shown table that has none, or else the first such block, each in the settings' order.
+
+Filling the page looks for its errors in this order, and reports the first it finds: the page is read first, with the errors above; then each shown table is drawn, in the settings' order, with the error of [Formats](#formats) of a text under a numeric format; then each block is run, in the settings' order, with its errors ([Blocks](#blocks)).
+So a page that can't be filled is reported before any block runs.
 
 The page is always filled from the latest entry of the history: a table's text is that of [The tables](#the-tables), drawn from the entry's results, with each row's key looked up among all of them.
 
@@ -521,7 +528,7 @@ In both, each `|` of a machine or of an entry's text is written `\|`.
 
 ### Checking
 
-Checking the page against a run's results writes nothing, and finds what would stop the page from being filled from them: the errors above, and the error of [Formats](#formats) of a text under a numeric format, for each shown table drawn from the results ([The tables](#the-tables)), with every trend cell empty.
+Checking the page against a run's results writes nothing, and finds what would stop the page from being filled from them, in the order of filling: the errors above, and then the error of [Formats](#formats) of a text under a numeric format, for each shown table drawn from the results ([The tables](#the-tables)), with every trend cell empty.
 It runs no block.
 `record` checks before it writes anything ([The command](#the-command)), so that a page whose regions or tables are wrong does not leave an entry recorded beside a stale page.
 A block that fails still does, since a block reads the history, which holds the entry only once it is recorded: `perfhistory page` fills the page once the block is put right.
@@ -552,12 +559,15 @@ For one point or more, the image is one line ending in `\n`:
 - `{dot}` is `<circle cx="{x}" cy="{y}" r="2.2" fill="#888888"/>` at the last point, likewise.
 
 So points closer than a tenth of their size fill only part of the height, and a run's noise does not look like a change.
+The points are first divided by the greater of `abs(low)` and `abs(high)`, when it is not 0, which changes no `y`: so `low + high` and `high - low` are computed with no `float` overflowing, as they would for points near the largest `float`, where they would give coordinates of `inf` or `nan`.
 
 For each column of a shown table whose format is `trend`, and each key it shows ([The rules](#the-rules)), the trend of that column's metric is written to `{trends}/{slug(key)}.{metric}.svg`, when the history has a point for it.
 The column's cell is `![trend]({link})`, the link being the file's path relative to the page's directory, with `/` between its parts; and the empty text when the history has no point.
-The trends' directory is made with its parents when it is not there.
+An image that two columns show, of one key and one metric, is written once.
+The trends' directory is made with its parents when an image is written to it and it is not there, so a history with no point makes none.
 
-The **stale** trends are the paths of each of those images that is not there, or is not what would be written, sorted; finding them writes nothing.
+The **stale** trends are the paths of each of those images that is not there, or is not what would be written, sorted and each once; finding them writes nothing.
+A key and metric with no point has no image, and so none that is stale.
 
 ## Comparing
 
