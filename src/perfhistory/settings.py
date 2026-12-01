@@ -199,11 +199,16 @@ def read_settings(text: str) -> Settings:
     _check_ids(tables, blocks)
     _check_rows(tables)
     _check_slugs(tables)
+    if history is None:
+        history = posixpath.join(folder, "history.csv")
+    if trends is None:
+        trends = posixpath.join(folder, "trend")
+    _check_paths(page, history, trends, artifacts)
 
     return Settings(
         page=page,
-        history=history if history is not None else posixpath.join(folder, "history.csv"),
-        trends=trends if trends is not None else posixpath.join(folder, "trend"),
+        history=history,
+        trends=trends,
         runs=runs,
         sources=sources,
         tables=tables,
@@ -516,6 +521,51 @@ def _check_slugs(tables: tuple[Table, ...]) -> None:
                 other = seen.setdefault(slug(key), key)
                 if other != key:
                     _fail(f"the keys {other} and {key} share the trend image name {slug(key)}")
+
+
+def _check_paths(page: str, history: str, trends: str, artifacts: tuple[Artifact, ...]) -> None:
+    """No file that perfhistory writes whole is one that another write replaces.
+
+    None of the page, the history and the artifacts' `to` is `perfhistory.toml`, no artifact's
+    `to` is inside `trends` or holds it, no two are one file, and none is inside another
+    (`docs/spec.md`, "The rules").
+    """
+    named = [("page", page, False), ("history", history, False)] + [
+        (f"artifact[{i}].to", artifact.to, True) for i, artifact in enumerate(artifacts)
+    ]
+    folder = _compared(trends)
+    seen: list[tuple[str, str]] = []
+    # docs/spec.md, "The errors": one path at a time, each of its faults in turn
+    for where, path, is_artifact in named:
+        compared = _compared(path)
+        if compared == "perfhistory.toml":
+            _fail(f"{where} is perfhistory.toml")
+        if is_artifact and (folder == "." or _is_within(compared, folder)):
+            _fail(f"{where} is inside trends")
+        if is_artifact and folder.startswith(f"{compared}/"):
+            _fail(f"trends is inside {where}")
+        for other, before in seen:
+            if compared == before:
+                _fail(f"{where} is the same path as {other}")
+            if compared == f"{before}.tmp":
+                _fail(f"{where} is the .tmp file of {other}")
+            if before == f"{compared}.tmp":
+                _fail(f"{other} is the .tmp file of {where}")
+            if compared.startswith(f"{before}/"):
+                _fail(f"{where} is inside {other}")
+            if before.startswith(f"{compared}/"):
+                _fail(f"{other} is inside {where}")
+        seen.append((where, compared))
+
+
+def _is_within(path: str, folder: str) -> bool:
+    """Whether a compared path is the compared `folder` or below it."""
+    return path == folder or path.startswith(f"{folder}/")
+
+
+def _compared(path: str) -> str:
+    """A path written, as it is compared with another: normalized, and its case folded."""
+    return posixpath.normpath(path).casefold()
 
 
 # Helpers.

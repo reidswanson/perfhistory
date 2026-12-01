@@ -374,6 +374,48 @@ def test_paths_load() -> None:
     assert loaded.trends == "images/trend"
 
 
+def test_an_artifact_where_the_history_would_be_by_default_loads() -> None:
+    # docs/spec.md, "The rules": a history that is given is compared, not the default
+    text = changed(
+        SAMPLE,
+        (
+            'page = "docs/benchmarks.md"\n',
+            'page = "docs/benchmarks.md"\nhistory = "data/history.csv"\n',
+        ),
+        ('to = "docs/bounds.tsv"', 'to = "docs/history.csv"'),
+    )
+    assert read_settings(text).artifacts[0].to == "docs/history.csv"
+
+
+def test_paths_near_one_another_load() -> None:
+    # docs/spec.md, "The rules": a name that starts with another's, a `.tmp` of a path that is
+    # not written, an artifact beside trends with its name as a prefix, and an artifact whose
+    # name is a prefix of trends or of another path's directory are each apart
+    text = changed(
+        SAMPLE,
+        (
+            'page = "docs/benchmarks.md"\n',
+            'page = "docs/benchmarks.md"\nhistory = "docs/history.csv.tmp.tmp"\n',
+        ),
+        (
+            'to = "docs/bounds.tsv"',
+            'to = "docs/trends.tsv"\n\n[[artifact]]\nfrom = "target/memory.tsv"\n'
+            'to = "perfhistory.toml.tmp"\n\n[[artifact]]\nfrom = "target/memory.tsv"\n'
+            'to = "docs/tren"\n\n[[artifact]]\nfrom = "target/memory.tsv"\n'
+            'to = "doc"\n\n[[artifact]]\nfrom = "target/memory.tsv"\n'
+            'to = "docs/benchmarks.md2/x"',
+        ),
+    )
+    loaded = read_settings(text)
+    assert [artifact.to for artifact in loaded.artifacts] == [
+        "docs/trends.tsv",
+        "perfhistory.toml.tmp",
+        "docs/tren",
+        "doc",
+        "docs/benchmarks.md2/x",
+    ]
+
+
 def test_rules_bind_only_their_own_parts() -> None:
     # a path that perfhistory only reads may be outside the root; a key that no trend column
     # shows may share a slug; and only a trend column's metric is held to its pattern
@@ -1484,6 +1526,245 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         SAMPLE,
         (('id = "words"', 'id = "search"'), ('to = "docs/bounds.tsv"', 'to = "/tmp/bounds.tsv"')),
         "artifact[0].to must be a path below the root",
+    ),
+    # no two of the paths that perfhistory writes are one, each as posixpath.normpath gives it
+    (
+        "artifact to the history",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "docs/./history.csv"'),),
+        "artifact[0].to is the same path as history",
+    ),
+    (
+        "artifact to the page",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "docs/benchmarks.md"'),),
+        "artifact[0].to is the same path as page",
+    ),
+    (
+        "history the page",
+        SAMPLE,
+        (
+            (
+                'page = "docs/benchmarks.md"\n',
+                'page = "docs/benchmarks.md"\nhistory = "docs//benchmarks.md"\n',
+            ),
+        ),
+        "history is the same path as page",
+    ),
+    (
+        "the page where the history is by default",
+        SAMPLE,
+        (('page = "docs/benchmarks.md"\n', 'page = "docs/history.csv"\n'),),
+        "history is the same path as page",
+    ),
+    (
+        "two artifacts of one to",
+        SAMPLE,
+        (
+            (
+                'to = "docs/bounds.tsv"',
+                'to = "docs/bounds.tsv"\n\n[[artifact]]\nfrom = "target/memory.tsv"\n'
+                'to = "./docs/bounds.tsv"',
+            ),
+        ),
+        "artifact[1].to is the same path as artifact[0].to",
+    ),
+    # implementation review 2 of piece 05: a path's case is folded, a path and its `.tmp` are
+    # one file, none is perfhistory.toml, and no artifact's `to` is in trends
+    (
+        "artifact to the history in another case",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "Docs/History.csv"'),),
+        "artifact[0].to is the same path as history",
+    ),
+    (
+        "artifact to the history's .tmp",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "docs/history.csv.tmp"'),),
+        "artifact[0].to is the .tmp file of history",
+    ),
+    (
+        "the history an artifact's .tmp",
+        SAMPLE,
+        (
+            (
+                'page = "docs/benchmarks.md"\n',
+                'page = "docs/benchmarks.md"\nhistory = "docs/./bounds.tsv.TMP"\n',
+            ),
+        ),
+        "history is the .tmp file of artifact[0].to",
+    ),
+    (
+        "the page the .tmp of the history by default",
+        SAMPLE,
+        (('page = "docs/benchmarks.md"\n', 'page = "docs/history.csv.tmp"\n'),),
+        "page is the .tmp file of history",
+    ),
+    (
+        "artifact to perfhistory.toml",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "perfhistory.toml"'),),
+        "artifact[0].to is perfhistory.toml",
+    ),
+    (
+        "history perfhistory.toml",
+        SAMPLE,
+        (
+            (
+                'page = "docs/benchmarks.md"\n',
+                'page = "docs/benchmarks.md"\nhistory = "./perfhistory.toml"\n',
+            ),
+        ),
+        "history is perfhistory.toml",
+    ),
+    (
+        "page perfhistory.toml in another case",
+        SAMPLE,
+        (('page = "docs/benchmarks.md"\n', 'page = "PerfHistory.toml"\n'),),
+        "page is perfhistory.toml",
+    ),
+    (
+        "artifact in trends",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "docs/trend/bounds.tsv"'),),
+        "artifact[0].to is inside trends",
+    ),
+    (
+        "artifact in trends in another case",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "Docs/Trend/x/bounds.tsv"'),),
+        "artifact[0].to is inside trends",
+    ),
+    (
+        "artifact the trends' directory",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "docs/trend/"'),),
+        "artifact[0].to is inside trends",
+    ),
+    (
+        "artifact in trends that are the root",
+        SAMPLE,
+        (('trends = "docs/trend"', 'trends = "."'),),
+        "artifact[0].to is inside trends",
+    ),
+    (
+        "perfhistory.toml before inside trends",
+        SAMPLE,
+        (
+            ('trends = "docs/trend"', 'trends = "."'),
+            ('to = "docs/bounds.tsv"', 'to = "perfhistory.toml"'),
+        ),
+        "artifact[0].to is perfhistory.toml",
+    ),
+    (
+        "inside trends before the same path",
+        SAMPLE,
+        (
+            ('trends = "docs/trend"', 'trends = "docs"'),
+            ('to = "docs/bounds.tsv"', 'to = "docs/history.csv"'),
+        ),
+        "artifact[0].to is inside trends",
+    ),
+    (
+        # artifact[1].to has history as its .tmp, and is the .tmp of artifact[0].to
+        "the first path before it that is one",
+        SAMPLE,
+        (
+            (
+                'page = "docs/benchmarks.md"\n',
+                'page = "docs/benchmarks.md"\nhistory = "docs/a.tmp.tmp"\n',
+            ),
+            (
+                'to = "docs/bounds.tsv"',
+                'to = "docs/a"\n\n[[artifact]]\nfrom = "target/memory.tsv"\nto = "docs/a.tmp"',
+            ),
+        ),
+        "history is the .tmp file of artifact[1].to",
+    ),
+    # implementation review 3 of piece 05: no path written is inside another, and no artifact's
+    # `to` holds trends
+    (
+        "artifact inside the history",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "docs/history.csv/x"'),),
+        "artifact[0].to is inside history",
+    ),
+    (
+        "history inside an artifact",
+        SAMPLE,
+        (
+            (
+                'page = "docs/benchmarks.md"\n',
+                'page = "docs/benchmarks.md"\nhistory = "docs/bounds.tsv/history.csv"\n',
+            ),
+        ),
+        "history is inside artifact[0].to",
+    ),
+    (
+        "history inside the page in another case",
+        SAMPLE,
+        (
+            (
+                'page = "docs/benchmarks.md"\n',
+                'page = "docs/benchmarks.md"\nhistory = "Docs/Benchmarks.md/h.csv"\n',
+            ),
+        ),
+        "history is inside page",
+    ),
+    (
+        "artifact holding the page and the history",
+        SAMPLE,
+        (
+            ('trends = "docs/trend"', 'trends = "images/trend"'),
+            ('to = "docs/bounds.tsv"', 'to = "Docs"'),
+        ),
+        "page is inside artifact[0].to",
+    ),
+    (
+        "artifact inside another artifact",
+        SAMPLE,
+        (
+            (
+                'to = "docs/bounds.tsv"',
+                'to = "docs/x"\n\n[[artifact]]\nfrom = "target/memory.tsv"\nto = "docs/x/y"',
+            ),
+        ),
+        "artifact[1].to is inside artifact[0].to",
+    ),
+    (
+        "artifact holding another artifact",
+        SAMPLE,
+        (
+            (
+                'to = "docs/bounds.tsv"',
+                'to = "docs/x/y"\n\n[[artifact]]\nfrom = "target/memory.tsv"\nto = "docs/./x"',
+            ),
+        ),
+        "artifact[0].to is inside artifact[1].to",
+    ),
+    (
+        "artifact holding trends",
+        SAMPLE,
+        (
+            ('trends = "docs/trend"', 'trends = "out/a/trend"'),
+            ('to = "docs/bounds.tsv"', 'to = "Out/A"'),
+        ),
+        "trends is inside artifact[0].to",
+    ),
+    (
+        "holding trends before the page inside it",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "docs"'),),
+        "trends is inside artifact[0].to",
+    ),
+    (
+        "two keys of one slug before a path written twice",
+        SAMPLE,
+        (
+            (SECOND_ROW, '{ key = "Query/T4/{}", label = ["`top(10)`"] }'),
+            ('to = "docs/bounds.tsv"', 'to = "docs/history.csv"'),
+        ),
+        "the keys query/t4/small and Query/T4/small share the trend image name query-t4-small",
     ),
     # tests review 3: a tab or a line break in an over_head and in a pivot column's key
     (

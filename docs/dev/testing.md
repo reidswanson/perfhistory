@@ -16,6 +16,8 @@ CI sets it on both of its test steps.
 | `settings` | `perfhistory.toml`, read and checked |
 | `readers` | criterion's, gungraun's and records' results, read |
 | `collect` | a project's sources, made the results to record |
+| `history` | the history file, written and read; the artifacts |
+| `compare` | the table of what changed between two entries |
 
 The programs of `examples/` are tested by `tests/test_examples.py`, each run as a command on a file of `tests/examples/`.
 
