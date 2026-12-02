@@ -167,13 +167,18 @@ Each is checked when the file is loaded.
 - Each pair of `rename` is two texts, the first a regular expression that `re.compile` takes and the second a replacement that `re.sub` takes for it: `\1` and `\g<name>` ask for a group the expression must have.
 - `page`, `history`, `trends` and an artifact's `to`, which `perfhistory` writes, are paths below the root: relative, with no `\`, no `:` and no part that is `..`.
   The `:` is refused on every platform, since on Windows it names a drive, as in `C:/docs`, and no Windows file name holds one.
+  `page`, `history` and an artifact's `to` are files, so none is the root itself: a path that `posixpath.normpath` gives as `.`, as `.` and `./` are, is not below the root; `trends`, a directory, may be `.`.
 - `page`, `history` and the artifacts' `to` are files that `perfhistory` writes whole, so none may be a file that another write replaces:
-  - none of them is `perfhistory.toml`, which an artifact's `to` would replace with the artifact;
+  - none of them is `perfhistory.toml`, which an artifact's `to` would replace with the artifact, nor a path below it, since its directory would stand where the settings are;
   - no artifact's `to` is `trends` or a path below it, where a trend image of the same name would replace it on every `record`;
   - no artifact's `to` holds `trends`, which is a path below it, since its directory would stand where the artifact is moved;
+  - neither `page` nor `history` is `trends`, or holds it, since the trends' directory would stand where the file is;
+  - neither `page` nor `history` is a trend image's path, nor a path below one: a trend image's path is a file of `trends` itself, and not of a directory below it, whose name ends with `.svg`, where an image of that name would replace the file, or would be written where its directory stands;
+  - `trends` is not the `.tmp` file of `page`, `history` or an artifact's `to`, nor a path below one, since the trends' directory would stand where the file is written before it is moved;
+  - `trends` is not `perfhistory.toml`, nor a path below it, since the trends' directory would stand where the settings are;
   - no two of them are one file: the same path, or one that is the other with `.tmp` after it, since each is written beside itself as `{name}.tmp` and moved over itself ([Writing](#writing)).
     An artifact's `to` that is `history`, or `history` with `.tmp` after it, would replace the history with the artifact;
-  - none of them is inside another, a path below it: the inner one's directories are made where the outer one is moved, so that an artifact's `to` of `docs/history.csv/x` would make the history a directory, and no command could read it again.
+  - none of them is inside another, or inside another's `.tmp` file, a path below it: the inner one's directories are made where the outer one is moved, or is written before it is moved, so that an artifact's `to` of `docs/history.csv/x` would make the history a directory, and no command could read it again, and one of `docs/history.csv.tmp/x` would stand where the history is written.
 
   Each path is compared as `posixpath.normpath` gives it and with its case folded by `str.casefold`, so that `docs/./x`, `docs//x` and `Docs/X` are `docs/x`: the usual file systems of macOS and Windows take two names that differ only in case for one file.
   `history` and `trends` are their defaults when the file gives none, and a `trends` of `.` holds every path.
@@ -207,16 +212,25 @@ Each is `perfhistory.toml: {problem}`, where `{where}` names the place as `table
 | a key in two rows | `the key {key} is in two rows` |
 | two keys of one slug | `the keys {key} and {other} share the trend image name {slug}`, the two in the order their rows are shown in |
 | a path written that is `perfhistory.toml` | `{where} is perfhistory.toml` |
+| a path written that is below `perfhistory.toml` | `{where} is inside perfhistory.toml` |
 | an artifact's `to` that is `trends` or below it | `{where} is inside trends` |
-| an artifact's `to` that holds `trends` | `trends is inside {where}` |
-| two paths that are one file, or one inside the other | for the path found and the first path before it that is one file with it, or that it is inside or holds: `{where} is the same path as {other}`, `{where}` being the path found and `{other}` that one; or, when one of the two is the other with `.tmp` after it, `{tmp} is the .tmp file of {path}`, `{tmp}` being that one of the two and `{path}` the other; or, when one is inside the other, `{inner} is inside {outer}`, `{inner}` being that one and `{outer}` the other |
+| `page` or `history` that is `trends` | `trends is the same path as {where}` |
+| an artifact's `to`, `page` or `history` that holds `trends` | `trends is inside {where}` |
+| `page` or `history` that is a trend image's path | `{where} is a trend image's path` |
+| `page` or `history` that is below a trend image's path | `{where} is inside a trend image's path` |
+| `trends` that is the `.tmp` file of `page`, `history` or an artifact's `to` | `trends is the .tmp file of {where}` |
+| `trends` that is below such a `.tmp` file | `trends is inside the .tmp file of {where}` |
+| two paths that are one file, or one inside the other or its `.tmp` file | for the path found and the first path before it that is one file with it, or that it is inside or holds, or whose `.tmp` file it is inside or whose own `.tmp` file holds it: `{where} is the same path as {other}`, `{where}` being the path found and `{other}` that one; or, when one of the two is the other with `.tmp` after it, `{tmp} is the .tmp file of {path}`, `{tmp}` being that one of the two and `{path}` the other; or, when one is inside the other, `{inner} is inside {outer}`, `{inner}` being that one and `{outer}` the other; or, when one is inside the other's `.tmp` file, `{inner} is inside the .tmp file of {outer}`, `{inner}` being that one and `{outer}` the other |
+| `trends` that is `perfhistory.toml` | `trends is perfhistory.toml` |
+| `trends` that is below `perfhistory.toml` | `trends is inside perfhistory.toml` |
 
 `{what}` is, by the kind of value: `a text`, `a text that is not empty`, `true or false`, `a list of texts`, `a list of texts that are not empty`, `a list of tables`, `a list of pairs of texts`, `a regular expression`, `a replacement its expression takes`, `one of {values}` with the values in the order this page lists them and `, ` between them (the readers as the example's comment gives them, the formats as [Formats](#formats) gives them, and the units as [The rules](#the-rules) gives them), `letters a to z, digits and _`, `letters, digits and _`, `a command`, `a key with no tab and no line break`, `a key with "{}" once`, `a key with no "{}"`, `a key with "{row}" once`, `a key with no "{row}"`, `a list of {n} texts`, `a template of {function}, {id}, {group} and {module}`, `a text with no "|"`, `a list of texts with no "|"`, `a list of texts with no "|" and no backtick`, `a text with no tab and no line break`, `a list of texts with no tab and no line break`, `a path below the root`, `a key with a letter or a digit`.
 Of two faults in one value, the one this list names first is reported.
 The first error found is the one reported, the parts checked in the order of the example of [The settings](#the-settings), whatever their order in the file.
 In each part of the file (the top level, and each run, source, table, column, row, block and artifact), a TOML key that is not known is looked for before anything else of that part, and the first of them in the file's order is the one reported.
 The conditions of the whole file are looked for last, in the order of the table above: an id used twice, a key in two rows, two keys of one slug, and then the paths.
-The paths are looked at one at a time, `page`, `history` and each artifact's `to`, in that order, and the first with a fault is reported: of one path, it being `perfhistory.toml` first, then it being inside `trends`, then it holding `trends`, then it being one file with a path before it, or one of the two being inside the other.
+The paths are looked at one at a time, `page`, `history` and each artifact's `to`, in that order, and the first with a fault is reported: of one path, it being `perfhistory.toml` first, and then it being inside it; then, for an artifact's `to`, it being inside `trends`, and for `page` or `history`, it being `trends`, then it being a trend image's path, and then it being inside one; then it holding `trends`; then its `.tmp` file being `trends`, and then holding it; then it being one file with a path before it, or one of the two being inside the other, or inside the other's `.tmp` file.
+`trends` is looked at after them all: it being `perfhistory.toml`, and then it being inside it.
 
 There being no `perfhistory.toml` is the command's error ([The command](#the-command)), not this section's.
 

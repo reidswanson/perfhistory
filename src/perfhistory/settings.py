@@ -6,7 +6,7 @@ import shlex
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NoReturn
+from typing import Literal, NoReturn
 
 from perfhistory.errors import PerfhistoryError
 from perfhistory.formats import SIZE_UNITS, TIME_UNITS, slug
@@ -176,7 +176,7 @@ def read_settings(text: str) -> Settings:
     if page is None:
         _fail("page is missing")
     history = _path(data, "", "history")
-    trends = _path(data, "", "trends")
+    trends = _path(data, "", "trends", is_file=False)
     folder = posixpath.dirname(page)
 
     runs = tuple(_run(run, f"run[{i}]") for i, run in enumerate(_tables(data, "", "run")))
@@ -526,41 +526,89 @@ def _check_slugs(tables: tuple[Table, ...]) -> None:
 def _check_paths(page: str, history: str, trends: str, artifacts: tuple[Artifact, ...]) -> None:
     """No file that perfhistory writes whole is one that another write replaces.
 
-    None of the page, the history and the artifacts' `to` is `perfhistory.toml`, no artifact's
-    `to` is inside `trends` or holds it, no two are one file, and none is inside another
-    (`docs/spec.md`, "The rules").
+    None of the page, the history and the artifacts' `to` is `perfhistory.toml` or inside it;
+    an artifact's `to` is not inside `trends`, and neither the page nor the history is `trends`
+    or a trend image's path, or inside one; none holds `trends`, nor has a `.tmp` file that is
+    or holds it; no two are one file, and none is inside another or another's `.tmp` file; and
+    `trends` is neither `perfhistory.toml` nor inside it (`docs/spec.md`, "The rules").
     """
     named = [("page", page, False), ("history", history, False)] + [
         (f"artifact[{i}].to", artifact.to, True) for i, artifact in enumerate(artifacts)
     ]
     folder = _compared(trends)
     seen: list[tuple[str, str]] = []
-    # docs/spec.md, "The errors": one path at a time, each of its faults in turn
+    # docs/spec.md, "The errors": one path at a time, each of its faults in turn, and then trends
     for where, path, is_artifact in named:
         compared = _compared(path)
+        tmp = f"{compared}.tmp"
         if compared == "perfhistory.toml":
             _fail(f"{where} is perfhistory.toml")
-        if is_artifact and (folder == "." or _is_within(compared, folder)):
+        if _is_below(compared, "perfhistory.toml"):
+            _fail(f"{where} is inside perfhistory.toml")
+        if is_artifact and _is_within(compared, folder):
             _fail(f"{where} is inside trends")
-        if is_artifact and folder.startswith(f"{compared}/"):
+        if not is_artifact:
+            if compared == folder:
+                _fail(f"trends is the same path as {where}")
+            image = _trend_image(compared, folder)
+            if image == "is":
+                _fail(f"{where} is a trend image's path")
+            if image == "inside":
+                _fail(f"{where} is inside a trend image's path")
+        if _is_below(folder, compared):
             _fail(f"trends is inside {where}")
+        if folder == tmp:
+            _fail(f"trends is the .tmp file of {where}")
+        if _is_below(folder, tmp):
+            _fail(f"trends is inside the .tmp file of {where}")
         for other, before in seen:
             if compared == before:
                 _fail(f"{where} is the same path as {other}")
             if compared == f"{before}.tmp":
                 _fail(f"{where} is the .tmp file of {other}")
-            if before == f"{compared}.tmp":
+            if before == tmp:
                 _fail(f"{other} is the .tmp file of {where}")
-            if compared.startswith(f"{before}/"):
+            if _is_below(compared, before):
                 _fail(f"{where} is inside {other}")
-            if before.startswith(f"{compared}/"):
+            if _is_below(before, compared):
                 _fail(f"{other} is inside {where}")
+            if _is_below(compared, f"{before}.tmp"):
+                _fail(f"{where} is inside the .tmp file of {other}")
+            if _is_below(before, tmp):
+                _fail(f"{other} is inside the .tmp file of {where}")
         seen.append((where, compared))
+    if folder == "perfhistory.toml":
+        _fail("trends is perfhistory.toml")
+    if _is_below(folder, "perfhistory.toml"):
+        _fail("trends is inside perfhistory.toml")
 
 
 def _is_within(path: str, folder: str) -> bool:
-    """Whether a compared path is the compared `folder` or below it."""
-    return path == folder or path.startswith(f"{folder}/")
+    """Whether a compared path is the compared `folder` or below it; `.` holds every path."""
+    return folder == "." or path == folder or _is_below(path, folder)
+
+
+def _is_below(path: str, outer: str) -> bool:
+    """Whether a compared path is below the compared path `outer`, and not `outer` itself."""
+    return path.startswith(f"{outer}/")
+
+
+def _trend_image(path: str, folder: str) -> Literal["is", "inside"] | None:
+    """Whether a compared path is a trend image's path, "is", or below one, "inside", or None.
+
+    A trend image's path is a file of `trends` itself whose name ends with `.svg`: the part of
+    the path right after the compared `folder` (`docs/spec.md`, "The rules").
+    """
+    if folder == ".":
+        rest = path
+    elif _is_below(path, folder):
+        rest = path.removeprefix(f"{folder}/")
+    else:
+        return None
+    parts = rest.split("/")
+    if not parts[0].endswith(".svg"):
+        return None
+    return "is" if len(parts) == 1 else "inside"
 
 
 def _compared(path: str) -> str:
@@ -642,11 +690,19 @@ def _key(data: Data, where: str, name: str) -> str | None:
     return key
 
 
-def _path(data: Data, where: str, key: str) -> str | None:
-    """A path that perfhistory writes, below the root, or None when it is absent."""
+def _path(data: Data, where: str, key: str, is_file: bool = True) -> str | None:
+    """A path that perfhistory writes, below the root, or None when it is absent.
+
+    A file's path is not the root itself; a directory's, as `trends` is, may be
+    (`docs/spec.md`, "The rules").
+    """
     path = _not_empty(data, where, key)
     if path is not None and (
-        path.startswith("/") or "\\" in path or ":" in path or ".." in path.split("/")
+        path.startswith("/")
+        or "\\" in path
+        or ":" in path
+        or ".." in path.split("/")
+        or (is_file and posixpath.normpath(path) == ".")
     ):
         _must(_at(where, key), "a path below the root")
     return path

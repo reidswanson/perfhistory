@@ -125,7 +125,15 @@ def test_page_option(
     for text, problem in (
         ("perfhistory.toml", "page is perfhistory.toml"),
         ("docs/history.csv", "history is the same path as page"),
-        ("docs/", "history is inside page"),
+        # the page's own fault, holding trends, before its pair with the history
+        ("docs/", "trends is inside page"),
+        # the root itself is not a file (docs/spec.md, "The rules")
+        (".", "page must be a path below the root"),
+        ("./", "page must be a path below the root"),
+        # trends beside the page, docs/trend, is the page itself
+        ("docs/trend", "trends is the same path as page"),
+        # the page's own fault, inside perfhistory.toml, before trends beside it is
+        ("perfhistory.toml/benchmarks.md", "page is inside perfhistory.toml"),
     ):
         capsys.readouterr()
         assert main(["init", "--page", text]) == 2, text

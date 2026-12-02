@@ -3,7 +3,14 @@
 import pytest
 
 from perfhistory.errors import PerfhistoryError
-from perfhistory.records import Metric, Record, read_field, read_records, write_records
+from perfhistory.records import (
+    Metric,
+    Record,
+    read_field,
+    read_records,
+    universal_newlines,
+    write_records,
+)
 
 ORIGIN = "target/memory.tsv"
 
@@ -221,3 +228,23 @@ def test_read_field(field: str, expected: int | float | str, kind: type) -> None
     value = read_field(field)
     assert value == expected
     assert type(value) is kind
+
+
+# Each text, and what universal_newlines gives of it (docs/spec.md, "The command": a records text
+# is read with universal newlines).
+NEWLINES: list[tuple[str, str, str]] = [
+    ("each line end", "a\r\nb\rc\n", "a\nb\nc\n"),
+    ("the empty text", "", ""),
+    ("a lone CR", "\r", "\n"),
+    ("a CR before a CRLF", "\r\r\n", "\n\n"),
+    ("an LF before a CR", "a\n\rb", "a\n\nb"),
+    # a line end of str.splitlines that is not one here
+    ("a line separator", "a b", "a b"),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"), [case[1:] for case in NEWLINES], ids=[case[0] for case in NEWLINES]
+)
+def test_universal_newlines(text: str, expected: str) -> None:
+    assert universal_newlines(text) == expected

@@ -498,6 +498,29 @@ def test_record_checks_the_formats(
     assert not (sample / HISTORY).exists()
 
 
+def test_record_writes_nothing_for_a_carriage_return_in_a_field(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # docs/spec.md, "The command": a records file is read with universal newlines, so a \r in a
+    # field ends its line, and no history that no command could read is written
+    monkeypatch.chdir(sample)
+    (sample / "target/memory.tsv").write_bytes(b"inputs/small\tfile\tsmall\rtxt\n")
+    before = files(sample)
+    output = perfhistory(
+        capsys,
+        "record",
+        "first",
+        "The first entry",
+        "--date",
+        "2026-11-27 10:00",
+        "--machine",
+        "box",
+    )
+    assert output.status == 1
+    assert output.err.endswith("error: target/memory.tsv:2: unexpected line 'txt'\n")
+    assert files(sample) == before
+
+
 def test_record_keeps_the_entry_when_a_block_fails(
     sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -96,6 +96,15 @@ def write_records(records: Iterable[Record]) -> str:
     return "".join(lines)
 
 
+def universal_newlines(text: str) -> str:
+    r"""The text with each `\r\n` made one `\n`, and then each `\r` left made a `\n`.
+
+    Nothing else changes, so U+2028 and the other line ends of `str.splitlines` stay as they are.
+    `readers` calls it on a records text, and `page` on the page and a block's text.
+    """
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def read_field(field: str) -> Value:
     """A number when the field is one, else the text.
 

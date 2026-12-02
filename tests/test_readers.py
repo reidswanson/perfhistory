@@ -457,6 +457,37 @@ def test_records_errors_of_a_file(sample: Path) -> None:
     assert error(sample, source) == "target/first.tsv:1: unexpected line 'bad'"
 
 
+@pytest.mark.parametrize("end", ["\r", "\r\n", "\n"], ids=["CR", "CRLF", "LF"])
+def test_a_records_file_with_carriage_returns(sample: Path, end: str) -> None:
+    # docs/spec.md, "The command": a records file is read with universal newlines
+    memory = sample / "target/memory.tsv"
+    memory.write_bytes(memory.read_bytes().replace(b"\n", end.encode("utf-8")))
+    assert read(sample, records(sample)) == (MEMORY, [])
+
+
+def test_a_records_command_with_carriage_returns(sample: Path) -> None:
+    # and so is what a records source's command writes
+    source = records_source(run=printing("a\tm\t1\rb\tm\t2\r"))
+    assert read(sample, source) == ([Record("a", "m", Metric(1)), Record("b", "m", Metric(2))], [])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # a \r inside a field ends its line, and what follows it is a line of its own
+        (b"inputs/small\tfile\tsmall\rtxt\n", "target/memory.tsv:2: unexpected line 'txt'"),
+        # tests review 3: a \r\n is one line end, so the line after it is the second
+        (b"inputs/small\tfile\tsmall\r\nbad\r\n", "target/memory.tsv:2: unexpected line 'bad'"),
+    ],
+    ids=["CR in a field", "the line after a CRLF"],
+)
+def test_a_carriage_return_inside_a_field(sample: Path, text: bytes, expected: str) -> None:
+    # docs/spec.md, "The command": a records file is read with universal newlines, so a {line}
+    # counts the lines after the translation
+    (sample / "target/memory.tsv").write_bytes(text)
+    assert error(sample, records(sample)) == expected
+
+
 def test_rename(sample: Path) -> None:
     # each pair in order: the second matches only what the first made
     (sample / "target/first.tsv").write_text("a/b\tm\t1\n", encoding="utf-8")

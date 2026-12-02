@@ -35,6 +35,11 @@ def changed(text: str, *changes: tuple[str, str]) -> str:
     return text
 
 
+def with_history(path: str) -> tuple[str, str]:
+    """The change to the sample's file that gives it `history = "{path}"` after its page."""
+    return ('page = "docs/benchmarks.md"\n', f'page = "docs/benchmarks.md"\nhistory = "{path}"\n')
+
+
 SOURCES = """[[source]]
 reader = "criterion"
 path = "target/criterion"
@@ -419,6 +424,54 @@ def test_paths_near_one_another_load() -> None:
         "doc",
         "docs/benchmarks.md2/x",
     ]
+
+
+@pytest.mark.parametrize(
+    ("changes", "history", "trends"),
+    [
+        # in a directory below trends, and so no trend image's path
+        ((with_history("docs/trend/sub/h.svg"),), "docs/trend/sub/h.svg", "docs/trend"),
+        # in trends, with no image's name
+        ((with_history("docs/trend/history.csv"),), "docs/trend/history.csv", "docs/trend"),
+        # trends that hold the page and the history
+        (
+            (
+                ('trends = "docs/trend"', 'trends = "docs"'),
+                ('to = "docs/bounds.tsv"', 'to = "data/bounds.tsv"'),
+            ),
+            "docs/history.csv",
+            "docs",
+        ),
+        # tests review 1: in a directory whose name starts with that of trends, and beside trends
+        ((with_history("docs/trendy/h.svg"),), "docs/trendy/h.svg", "docs/trend"),
+        ((with_history("docs/trend.svg"),), "docs/trend.svg", "docs/trend"),
+        # tests review 3: below trends that are the root, with no artifact, which would be in them
+        (
+            (
+                with_history("docs/h.svg"),
+                ('trends = "docs/trend"', 'trends = "."'),
+                ('\n[[artifact]]\nfrom = "target/bounds.tsv"\nto = "docs/bounds.tsv"\n', ""),
+            ),
+            "docs/h.svg",
+            ".",
+        ),
+    ],
+    ids=[
+        "below trends",
+        "in trends",
+        "trends holding the page and the history",
+        "in a directory named as trends begins",
+        "beside trends",
+        "below trends that are the root",
+    ],
+)
+def test_a_page_or_history_inside_trends_loads(
+    changes: tuple[tuple[str, str], ...], history: str, trends: str
+) -> None:
+    # docs/spec.md, "The rules": a page or a history inside trends is allowed, where it is
+    # neither trends nor a trend image's path
+    loaded = read_settings(changed(SAMPLE, *changes))
+    assert (loaded.page, loaded.history, loaded.trends) == ("docs/benchmarks.md", history, trends)
 
 
 def test_rules_bind_only_their_own_parts() -> None:
@@ -1770,6 +1823,281 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
             ('to = "docs/bounds.tsv"', 'to = "docs/history.csv"'),
         ),
         "the keys query/t4/small and Query/T4/small share the trend image name query-t4-small",
+    ),
+    # piece 09: a file written is not the root itself (docs/spec.md, "The rules")
+    (
+        "page the root",
+        SAMPLE,
+        (('page = "docs/benchmarks.md"', 'page = "."'),),
+        "page must be a path below the root",
+    ),
+    (
+        "page the root with a slash",
+        SAMPLE,
+        (('page = "docs/benchmarks.md"', 'page = "./"'),),
+        "page must be a path below the root",
+    ),
+    (
+        "history the root",
+        SAMPLE,
+        (with_history("."),),
+        "history must be a path below the root",
+    ),
+    (
+        "artifact the root",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "./."'),),
+        "artifact[0].to must be a path below the root",
+    ),
+    # piece 09: neither the page nor the history is trends, holds it, or is a trend image's path
+    (
+        "trends the page",
+        SAMPLE,
+        (('trends = "docs/trend"', 'trends = "docs/benchmarks.md"'),),
+        "trends is the same path as page",
+    ),
+    (
+        "trends the page before an artifact the page",
+        SAMPLE,
+        (
+            ('trends = "docs/trend"', 'trends = "docs/benchmarks.md"'),
+            ('to = "docs/bounds.tsv"', 'to = "docs/benchmarks.md"'),
+        ),
+        "trends is the same path as page",
+    ),
+    (
+        "trends the page by default",
+        SAMPLE,
+        (
+            ('page = "docs/benchmarks.md"', 'page = "docs/trend"'),
+            ('trends = "docs/trend"\n', ""),
+        ),
+        "trends is the same path as page",
+    ),
+    (
+        "trends the history in another case",
+        SAMPLE,
+        (('trends = "docs/trend"', 'trends = "Docs/History.csv"'),),
+        "trends is the same path as history",
+    ),
+    (
+        "trends inside the page",
+        SAMPLE,
+        (('trends = "docs/trend"', 'trends = "docs/benchmarks.md/trend"'),),
+        "trends is inside page",
+    ),
+    (
+        "trends inside the history",
+        SAMPLE,
+        (with_history("docs/h"), ('trends = "docs/trend"', 'trends = "docs/h/t"')),
+        "trends is inside history",
+    ),
+    (
+        "history a trend image's path",
+        SAMPLE,
+        (with_history("docs/trend/query-t4-small.time_ns.svg"),),
+        "history is a trend image's path",
+    ),
+    (
+        "history a trend image's path in another case",
+        SAMPLE,
+        (with_history("Docs/Trend/H.SVG"),),
+        "history is a trend image's path",
+    ),
+    (
+        "page a trend image's path in trends that are the root",
+        SAMPLE,
+        (
+            ('page = "docs/benchmarks.md"', 'page = "x.svg"'),
+            ('trends = "docs/trend"', 'trends = "."'),
+        ),
+        "page is a trend image's path",
+    ),
+    # piece 09, tests review 1: trends is not the .tmp file of a path written, nor below one, and
+    # not perfhistory.toml, nor below it (docs/spec.md, "The rules")
+    (
+        "trends the history's .tmp",
+        SAMPLE,
+        (('trends = "docs/trend"', 'trends = "docs/history.csv.tmp"'),),
+        "trends is the .tmp file of history",
+    ),
+    (
+        "trends inside the page's .tmp",
+        SAMPLE,
+        (('trends = "docs/trend"', 'trends = "docs/benchmarks.md.tmp/t"'),),
+        "trends is inside the .tmp file of page",
+    ),
+    (
+        "trends an artifact's .tmp",
+        SAMPLE,
+        (('trends = "docs/trend"', 'trends = "docs/bounds.tsv.tmp"'),),
+        "trends is the .tmp file of artifact[0].to",
+    ),
+    (
+        "trends perfhistory.toml",
+        SAMPLE,
+        (('trends = "docs/trend"', 'trends = "perfhistory.toml"'),),
+        "trends is perfhistory.toml",
+    ),
+    (
+        "trends inside perfhistory.toml in another case",
+        SAMPLE,
+        (('trends = "docs/trend"', 'trends = "PerfHistory.toml/t"'),),
+        "trends is inside perfhistory.toml",
+    ),
+    # piece 09, tests review 1: the order of one path's faults (docs/spec.md, "The errors")
+    (
+        "the page perfhistory.toml before trends that are",
+        SAMPLE,
+        (
+            ('page = "docs/benchmarks.md"', 'page = "perfhistory.toml"'),
+            ('trends = "docs/trend"', 'trends = "perfhistory.toml"'),
+        ),
+        "page is perfhistory.toml",
+    ),
+    (
+        "trends the history before the page its .tmp",
+        SAMPLE,
+        (
+            (
+                'page = "docs/benchmarks.md"\n',
+                'page = "docs/x.tmp"\nhistory = "docs/x"\n',
+            ),
+            ('trends = "docs/trend"', 'trends = "docs/x"'),
+        ),
+        "trends is the same path as history",
+    ),
+    (
+        "trends the history's .tmp before the history the page's",
+        SAMPLE,
+        (
+            (
+                'page = "docs/benchmarks.md"\n',
+                'page = "docs/a"\nhistory = "docs/a.tmp"\n',
+            ),
+            ('trends = "docs/trend"', 'trends = "docs/a.tmp.tmp"'),
+        ),
+        "trends is the .tmp file of history",
+    ),
+    (
+        "history a trend image's path before the page its .tmp",
+        SAMPLE,
+        (
+            (
+                'page = "docs/benchmarks.md"\n',
+                'page = "docs/trend/a.svg.tmp"\nhistory = "docs/trend/a.svg"\n',
+            ),
+        ),
+        "history is a trend image's path",
+    ),
+    # piece 09, tests review 2: neither the page nor the history is below a trend image's path
+    # (docs/spec.md, "The rules")
+    (
+        "history inside a trend image's path",
+        SAMPLE,
+        (with_history("docs/trend/query-t4-small.time_ns.svg/history.csv"),),
+        "history is inside a trend image's path",
+    ),
+    (
+        "page inside a trend image's path in another case in trends that are the root",
+        SAMPLE,
+        (
+            ('page = "docs/benchmarks.md"', 'page = "X.SVG/benchmarks.md"'),
+            ('trends = "docs/trend"', 'trends = "."'),
+        ),
+        "page is inside a trend image's path",
+    ),
+    # piece 09, tests review 2: the orders of holding trends, and of a root path (docs/spec.md,
+    # "The errors")
+    (
+        "trends inside the history before the page its .tmp",
+        SAMPLE,
+        (
+            (
+                'page = "docs/benchmarks.md"\n',
+                'page = "docs/h.tmp"\nhistory = "docs/h"\n',
+            ),
+            ('trends = "docs/trend"', 'trends = "docs/h/t"'),
+        ),
+        "trends is inside history",
+    ),
+    (
+        "trends inside the history's .tmp before the history the page's",
+        SAMPLE,
+        (
+            (
+                'page = "docs/benchmarks.md"\n',
+                'page = "docs/a"\nhistory = "docs/a.tmp"\n',
+            ),
+            ('trends = "docs/trend"', 'trends = "docs/a.tmp.tmp/t"'),
+        ),
+        "trends is inside the .tmp file of history",
+    ),
+    (
+        "history the root before trends the page",
+        SAMPLE,
+        (with_history("."), ('trends = "docs/trend"', 'trends = "docs/benchmarks.md"')),
+        "history must be a path below the root",
+    ),
+    # piece 09, tests review 3: no path written is inside another's .tmp file (docs/spec.md,
+    # "The rules")
+    (
+        "the page inside the history's .tmp",
+        SAMPLE,
+        (
+            (
+                'page = "docs/benchmarks.md"\n',
+                'page = "docs/h.tmp/benchmarks.md"\nhistory = "docs/h"\n',
+            ),
+        ),
+        "page is inside the .tmp file of history",
+    ),
+    (
+        "artifact inside the history's .tmp in another case",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "Docs/History.csv.TMP/x"'),),
+        "artifact[0].to is inside the .tmp file of history",
+    ),
+    # piece 09, tests review 3: one path at a time, and trends after them all (docs/spec.md,
+    # "The errors")
+    (
+        "the history the page before trends an artifact's .tmp",
+        SAMPLE,
+        (
+            with_history("docs/benchmarks.md"),
+            ('trends = "docs/trend"', 'trends = "docs/bounds.tsv.tmp"'),
+        ),
+        "history is the same path as page",
+    ),
+    (
+        "the history the page before trends perfhistory.toml",
+        SAMPLE,
+        (
+            with_history("docs/benchmarks.md"),
+            ('trends = "docs/trend"', 'trends = "perfhistory.toml"'),
+        ),
+        "history is the same path as page",
+    ),
+    # piece 09, tests review 3: trends below an artifact's .tmp file (docs/spec.md, "The rules")
+    (
+        "trends inside an artifact's .tmp",
+        SAMPLE,
+        (('trends = "docs/trend"', 'trends = "docs/bounds.tsv.tmp/t"'),),
+        "trends is inside the .tmp file of artifact[0].to",
+    ),
+    # piece 09, implementation review 1: no path written is below perfhistory.toml (docs/spec.md,
+    # "The rules")
+    (
+        "page inside perfhistory.toml",
+        SAMPLE,
+        (('page = "docs/benchmarks.md"', 'page = "perfhistory.toml/benchmarks.md"'),),
+        "page is inside perfhistory.toml",
+    ),
+    (
+        "artifact inside perfhistory.toml in another case",
+        SAMPLE,
+        (('to = "docs/bounds.tsv"', 'to = "PerfHistory.toml/x"'),),
+        "artifact[0].to is inside perfhistory.toml",
     ),
     # tests review 3: a tab or a line break in an over_head and in a pivot column's key
     (

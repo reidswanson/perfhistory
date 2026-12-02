@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from perfhistory.errors import PerfhistoryError
-from perfhistory.records import Metric, Record, read_records
+from perfhistory.records import Metric, Record, read_records, universal_newlines
 from perfhistory.settings import TEMPLATE_FIELD, Source
 
 Warn = Callable[[str], None]
@@ -221,6 +221,9 @@ def _records(root: Path, source: Source, baseline: str) -> list[_Result]:
         if not file.is_file():
             raise PerfhistoryError(f"missing result: {origin}; {RUN_FIRST}")
         text = file.read_bytes().decode("utf-8")
+    # read with universal newlines, so that no carriage return reaches the history
+    # (docs/spec.md, "The command")
+    text = universal_newlines(text)
     # each record is a result of its own, named by its key as read, so that two keys made one
     # clash and the records keep the text's order
     results = []

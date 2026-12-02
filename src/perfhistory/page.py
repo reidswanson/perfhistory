@@ -9,7 +9,7 @@ from pathlib import Path
 from perfhistory.collect import Result
 from perfhistory.errors import PerfhistoryError
 from perfhistory.history import Entry, History
-from perfhistory.records import Record, write_records
+from perfhistory.records import Record, universal_newlines, write_records
 from perfhistory.settings import OWN_REGIONS, Block, Settings
 from perfhistory.tables import render_table
 from perfhistory.trend import trend_cell
@@ -170,7 +170,7 @@ def _lines(text: str) -> list[str]:
     `\r\n` and a lone `\r` are line ends as `\n` is, and nothing else is one, where
     `str.splitlines` would split at U+2028 and others too (docs/spec.md, "The command").
     """
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    lines = universal_newlines(text).split("\n")
     if lines[-1] == "":
         # the last line's end, or an empty text
         lines.pop()
