@@ -24,3 +24,6 @@ A finished task moves to [changelog.md](changelog.md) in the same commit as the 
 - **Comparing only entries of one machine,** in `compare` and in the trends.
 - **Removing trend images that no row uses.**
 - **Renaming every key of a prefix at once,** where `rename` takes one key.
+- **Printing where standard output is not UTF-8:** a character the encoding lacks, as a table's en dash, `µ` or `×`, or one of a key or a path, ends the command that prints it in Python's `UnicodeEncodeError` there.
+- **`init` where a directory of the page's path is a file:** it writes `perfhistory.toml` and then ends in Python's traceback, where it should find the fault before it writes.
+- **Two `trend` columns of one key whose metrics differ only in case,** as `Time_ns` and `time_ns`: they share an image on a file system that folds case.

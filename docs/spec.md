@@ -829,7 +829,7 @@ Its steps, in order:
    It changes the status line of a page that `init` wrote, which says the first entry is not yet recorded.
 9. It adds to the project's conventions that `perfhistory run <id>` and then `perfhistory compare --baseline <id>`, under the id the change would be recorded as, say whether a change moved the numbers, and that a change which moved them records that run as an entry in the same commit.
    In a project that takes pull requests, the maintainer records the entry after the merge, on the machine the history names.
-10. It adds too that `perfhistory page --check`, which compares no time, is run before a commit and in CI, in a job given no secret, since the check runs the project's blocks, and, with the user's agreement, adds the job to the project's CI where it has one.
+   It adds too that `perfhistory page --check`, which compares no time, is run before a commit and in CI, in a job given no secret, since the check runs the project's blocks, and, with the user's agreement, adds the job to the project's CI where it has one.
 
 ## A worked example
 
