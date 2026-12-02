@@ -1,6 +1,6 @@
 # The specification
 
-Status: **built**.
+Status: **built**, except that the charts, the explorer and the settings of both ([Charts](#charts), [The explorer](#the-explorer)), the setting `images` in the place of `trends`, and what a time comes with ([What a time comes with](#what-a-time-comes-with)), with the settings `noise` and `min_samples`, the metric `samples` and the mark of `compare`, are not yet built.
 
 `perfhistory` records a project's benchmark results over time and shows them in its docs: a history of entries, the tables of a page, and a trend image for each row.
 A project keeps its own benchmarks, in whatever harness suits its language.
@@ -15,6 +15,7 @@ The terms it uses:
 - **A line break:** a `\n` or a `\r`.
 - **A key:** the name of one thing measured, as `query/t4/small`: any text with no tab and no line break.
 - **A metric:** a named value of a key, as `time_ns`: a number, or a text, and for a number an optional interval, `low` and `high`.
+- **A time:** a metric whose name ends with `_ns`, as a metric's default format takes it ([Formats](#formats)), and which is expected to come with an interval and its samples ([What a time comes with](#what-a-time-comes-with)).
 - **A record:** one key, one metric and its value ([Records](#records)).
 - **A result:** a key with all its metrics, under the table that lists it.
 - **An entry:** the results recorded under one id, with a date, a machine and a line of text ([The history](#the-history)).
@@ -27,17 +28,19 @@ Every path of the settings is relative to the root, with `/` between its parts.
 
 | File | Where | What it holds | Read by | Written by |
 |---|---|---|---|---|
-| The settings | `perfhistory.toml` in the root | the run commands, the sources, the tables, the blocks, the artifacts and the paths below ([The settings](#the-settings)) | every command; `init` only when it is there and `--page` is not given | `init`, only when it is not there |
+| The settings | `perfhistory.toml` in the root | the run commands, the sources, the tables, the charts, the blocks, the artifacts and the paths below ([The settings](#the-settings)) | every command; `init` only when it is there and `--page` is not given | `init`, only when it is not there |
 | A source's results | its `path`, or what its `command` prints | what a harness measured ([The readers](#the-readers)) | `report`, `record`, `compare --baseline` | the harness, which `run` runs |
 | The history | `history`; by default `history.csv` beside the page | every entry, a row for each metric ([The history](#the-history)) | `report`, `record`, `page`, `compare`, `rename` | `record` and `rename` |
 | The page | `page` | the project's Markdown, with regions that `perfhistory` fills ([The page](#the-page)) | `record`, `page`, `rename` | `record`, `page` and `rename`, only when filling changes it; `init`, from its template, only when it is not there |
-| The trend images | under `trends`; by default the directory `trend` beside the page | an image for each key and metric that a `trend` column shows ([The trends](#the-trends)) | `page --check` | `record`, `page` and `rename` |
+| The images | under `images`; by default the directory `images` beside the page | the trend images, one for each key and metric that a `trend` column shows ([The trends](#the-trends)), and the chart images, one for each chart with a point ([Charts](#charts)) | `page --check` | `record`, `page` and `rename` |
 | An artifact | its `to` | a copy of its `from` ([The history](#the-history)) | whatever program of the project reads it, such as a block's | `record` |
+| The explorer | `explorer`; none by default, and then `perfhistory explorer` is an error | every view of the history along the entries, in one HTML file ([The explorer](#the-explorer)) | none | `explorer` |
 
-`page --check` reads the page and the trend images, and writes nothing.
+`page --check` reads the page, the trend images and the chart images, and writes nothing.
 `report` reads the history for its trend cells only.
 
-In a message, and in `PERFHISTORY_HISTORY` ([Blocks](#blocks)), the page, the history and a trend image are named by their paths relative to the root, with `/` between their parts: `page` and `history` as the settings give them, the history's default as `history.csv` joined to the page's directory, and a trend image as [The trends](#the-trends) names it.
+In a message, and in `PERFHISTORY_HISTORY` ([Blocks](#blocks)), the page, the history, the explorer and a trend image are named by their paths relative to the root, with `/` between their parts: `page`, `history` and `explorer` as the settings give them, the history's default as `history.csv` joined to the page's directory, and a trend image as [The trends](#the-trends) names it.
+A chart image is named in a message by its path relative to the root, as a trend image is.
 In [Reading](#reading), `{path}` is the history's.
 
 ## Records
@@ -77,7 +80,9 @@ Every path in it is relative to the root, with `/` between its parts.
 ```toml
 page = "docs/dev/benchmarks/README.md"       # required
 history = "docs/dev/benchmarks/history.csv"  # default: history.csv beside the page
-trends = "docs/dev/benchmarks/trend"         # default: the directory trend beside the page
+images = "docs/dev/benchmarks/images"        # default: the directory images beside the page
+explorer = "target/benchmarks/index.html"    # default: none
+noise = { time_ns = 3 }                      # default: none; how far a metric differs between two runs of the same code, in percent
 
 [[run]]                       # any number
 command = "cargo bench --bench search -- --save-baseline {id}"
@@ -95,6 +100,7 @@ path = "target/gungraun/search/counts"
 key = "{function}/{id}/{group}"     # gungraun only; default "{function}/{id}"
 rename = [["/on_", "/"]]            # any reader; default none
 per_element = true                  # any reader; default true for criterion and gungraun, false for records
+min_samples = 10                    # any reader; default 10; 1 asks nothing of the source's times
 
 [[source]]
 reader = "records"
@@ -115,6 +121,21 @@ rows = [
   { key = "query/t4/{}", label = ["threshold 4"] },
 ]
 
+[[chart]]                     # any number
+id = "search_times"
+table = "search"              # a table's id
+metric = "time_ns"            # or a list of one to three, each drawn with a dash of its own
+x = "entries"                 # "entries" or "over"; default "entries"
+keys = ["query/t4/small"]     # default: every label of the table; along over, as "query/t4/*"
+panels = "rows"               # "rows", "columns", "over" or "metrics"; default: one panel
+share_y = false               # default true; only with panels of rows, columns or over
+last = 30                     # default: every entry; only with x = "entries"
+relative = false              # default false; only with x = "entries"
+x_scale = "log"               # "linear" or "log"; default: evenly spaced texts; only with x = "over"
+unit = "us"                   # default: chosen by the values' size
+y_scale = "linear"            # "linear" or "log"; default "linear"
+band = [100, 500]             # default: none; or a pair for each label, as below
+
 [[block]]                     # any number
 id = "speedup"
 command = "python3 scripts/speedup_table.py"
@@ -122,6 +143,17 @@ command = "python3 scripts/speedup_table.py"
 [[artifact]]                  # any number
 from = "target/benchmarks/bounds.tsv"
 to = "docs/dev/benchmarks/bounds.tsv"
+```
+
+The example holds every key of a chart for its comments, and so does not load as it stands: `x_scale` is refused beside `x = "entries"`.
+
+A chart's `band` that is a pair is the band of every label of the chart.
+One that is a TOML table gives a pair to each label it names, and none to the others; it is written in the chart's line, as `band = { "query/t4/small" = [100, 500] }`, or as a table of the chart:
+
+```toml
+[chart.band]
+"query/t4/small" = [100, 500]
+"query/top10/small" = [20, 100]
 ```
 
 A **pivot** table is one whose columns each name the key they show, so that a row holds several keys side by side: here a row for each count of creases, and a column for each step.
@@ -141,21 +173,22 @@ columns = [
 
 Each is checked when the file is loaded.
 
-- A TOML key of the example whose comment gives no default is required: `page`, a run's `command`, a source's `reader`, a table's `id`, a column's `head` and `metric`, a row's `key`, a block's `id` and `command`, and an artifact's `from` and `to`; and a row's `label` when its table has `labels`.
+- A TOML key of the example whose comment gives no default is required: `page`, a run's `command`, a source's `reader`, a table's `id`, a column's `head` and `metric`, a row's `key`, a chart's `id`, `table` and `metric`, a block's `id` and `command`, and an artifact's `from` and `to`; and a row's `label` when its table has `labels`.
   Those that the rules below require of some parts only are said there.
-- An `id` matches `[a-z0-9_]+`, and no two of the tables and blocks share one.
+- An `id` matches `[a-z0-9_]+`, and no two of the tables, the charts and the blocks share one.
   None is `entry` or `entries`, which are regions of `perfhistory`'s own ([The page](#the-page)).
 - A `command` is split into arguments as a POSIX shell would, with `shlex.split`, and run with no shell; it is not empty.
   `{id}` stands for an entry's id in a `run` command ([The command](#the-command)), and for the baseline in a records source's `path` and `command` ([The readers](#the-readers)); a block's command is run as it is written.
   So the file is trusted as the project's build file is: whoever runs `perfhistory` in a project runs what its `perfhistory.toml` names.
 - A criterion or gungraun source has a `path` and no `command`; a records source has exactly one of the two.
 - A source's `key` is given only for gungraun, and is a template whose fields are `{function}`, `{id}`, `{group}` and `{module}`, each such a name between `{` and `}`: it holds no other `{` or `}`, so that `{name}`, `{function:>3}` and `{{` are none.
+- A source's `min_samples`, of any reader, is a TOML integer above 0, and 10 when it is not given; `true` is none ([What a time comes with](#what-a-time-comes-with)).
 - A table is a **pivot** table when a column of it has a `key`, and then every column of it has one; any other table is a **plain** one.
   A hidden table, which has no columns, is plain.
 - A plain table has one row at least; a pivot table may have none, and is then shown as one row for each text of `over`, or as one row.
   A pivot table with no rows has no `labels`, since no row of it has a `label` to put under them.
 - An `over`, when given, has one text at least.
-- A row's `key`, a column's `metric` and `key`, a source's `path`, an artifact's `from` and `to`, and `page`, `history` and `trends` are each not empty, and neither is any text of `over`.
+- A row's `key`, a column's `metric` and `key`, a source's `path`, an artifact's `from` and `to`, and `page`, `history` and `images` are each not empty, and neither is any text of `over`.
   A row's `key` and a column's `key` hold no tab and no line break, which no key has.
 - In a pivot table, a column's `key` holds `{}` exactly once when the table has `over`, and none otherwise; and `{row}` exactly once when the table has `rows`, and none otherwise.
   In a pivot table, a row's `key` is the text put in place of `{row}`: it is not empty, and holds no `{}`.
@@ -165,19 +198,20 @@ Each is checked when the file is loaded.
   A text of `over` holds no backtick either, since it is shown in a code span.
   Each of them holds no tab and no line break: a line break would end its row, and a text of `over` is put into a key, which has neither.
 - Each pair of `rename` is two texts, the first a regular expression that `re.compile` takes and the second a replacement that `re.sub` takes for it: `\1` and `\g<name>` ask for a group the expression must have.
-- `page`, `history`, `trends` and an artifact's `to`, which `perfhistory` writes, are paths below the root: relative, with no `\`, no `:` and no part that is `..`.
+- `page`, `history`, `images`, an artifact's `to` and `explorer`, which `perfhistory` writes, are paths below the root: relative, with no `\`, no `:` and no part that is `..`.
   The `:` is refused on every platform, since on Windows it names a drive, as in `C:/docs`, and no Windows file name holds one.
-  `page`, `history` and an artifact's `to` are files, so none is the root itself: a path that `posixpath.normpath` gives as `.`, as `.` and `./` are, is not below the root; `trends`, a directory, may be `.`.
-- The **places** are the paths that a command writes or must leave as they are, in this order: `perfhistory.toml`; `page`; `history`; each artifact's `to`; and `trends`.
-  `page`, `history` and an artifact's `to` are files that `perfhistory` writes whole, each beside itself as `{name}.tmp` and then moved over itself ([Writing](#writing)): such a file's **`.tmp` file** is its path with `.tmp` after it.
-  `trends` is a directory, into which the trend images are written.
+  `page`, `history`, an artifact's `to` and `explorer` are files, so none is the root itself: a path that `posixpath.normpath` gives as `.`, as `.` and `./` are, is not below the root; `images`, a directory, may be `.`.
+- The **places** are the paths that a command writes or must leave as they are, in this order: `perfhistory.toml`; `page`; `history`; each artifact's `to`; `explorer`, when it is given; and `images`.
+  `page`, `history`, an artifact's `to` and `explorer` are files that `perfhistory` writes whole, each beside itself as `{name}.tmp` and then moved over itself ([Writing](#writing)): such a file's **`.tmp` file** is its path with `.tmp` after it.
+  `images` is a directory, into which the trend images and the chart images are written.
   No place is another, or another's `.tmp` file, or inside either: one write would replace the other's file, or would need a directory where the other's file stands, so that an artifact's `to` of `docs/history.csv/x` would make the history a directory, and no command could read it again.
   A path is **inside** another when it is below it, and every path but `.` is inside `.`.
-  One thing is allowed: `page`, `history` and `perfhistory.toml` may be inside `trends`, as `docs/benchmarks.md` is when `trends` is `docs`, where none is a **trend image's path** or inside one.
-  A trend image's path is a file of `trends` itself, and not of a directory below it, whose name ends with `.svg`: an image of that name would replace the file, or would be written where its directory stands.
-  An artifact's `to` is nowhere inside `trends`, even where it is no trend image's path: `trends` holds what `perfhistory` draws, and an artifact copied there is refused.
+  One thing is allowed: `page`, `history` and `perfhistory.toml` may be inside `images`, as `docs/benchmarks.md` is when `images` is `docs`, where none is an **image's path** or inside one.
+  An image's path is a file of `images` itself, and not of a directory below it, whose name ends with `.svg`: an image of that name would replace the file, or would be written where its directory stands.
+  An artifact's `to` and `explorer` are nowhere inside `images`, even where neither is an image's path: `images` holds what `perfhistory` draws, and a file copied or written there is refused.
+  A trend image and a chart image never share a name: a trend image's name is `{slug}.{metric}.svg`, which has a `.` before its `.svg`, and a chart image's is `{id}.svg`, whose id has none.
   Each path is compared as `posixpath.normpath` gives it and with its case folded by `str.casefold`, so that `docs/./x`, `docs//x` and `Docs/X` are `docs/x`: the usual file systems of macOS and Windows take two names that differ only in case for one file.
-  `history` and `trends` are their defaults when the file gives none.
+  `history` and `images` are their defaults when the file gives none.
 - A shown table has an `over_head` when it has `over`, and none otherwise.
 - A table with `show = false` has no `columns`, `labels` or `over_head`, and its rows no `label`; it may have `over`.
 - A shown table has one column at least; a column's `format`, when given, is one of those of [Formats](#formats).
@@ -189,39 +223,115 @@ Each is checked when the file is loaded.
   A key that a `trend` column shows has a slug that is not empty ([Formats](#formats)), since the slug names its image.
   Its error names the row's `key` in a plain table and in a pivot table with rows, and the column's `key` in a pivot table with none.
 - No two different keys that `trend` columns show have the same slug, in one table or two, since the two would share an image; one key that two `trend` columns show, each of its own metric, is no such pair.
-- Nothing in the file has a TOML key that [The settings](#the-settings) does not name: the top level, and each run, source, table, column, row, block and artifact.
+- A chart's `table` is the id of a table of the file, shown or hidden.
+- A chart's `metric` is a text that is not empty, or a list of one to three such texts, of which one given twice counts once.
+  With more than one they share a y-axis, unless the chart's `panels` is `metrics`, so they are of one kind: every name ends with `_ns`, or every name ends with `_bytes`, or none ends with either.
+  With `panels` of `metrics` each metric has a panel and a y-axis of its own, and they may be of any kinds.
+- A chart's `x` is `entries` or `over`, and is `over` only when its table has `over`.
+- A chart's `keys` is a list of one text at least, each a label that its table has along the chart's `x` ([The labels](#the-labels)): along the entries a key that a row of the table stands for, and along `over` a label as it is written there, `query/t4/*`.
+  A label given twice counts once.
+- A chart's `panels` is `rows`, `columns`, `over` or `metrics`: a dimension that its table has and that is not the chart's `x`, or the metrics, which every chart has.
+  `rows` is of a plain table, or of a pivot table with rows; `columns` is of a pivot table; `over` is of a table with `over`, in a chart whose `x` is `entries`; and `metrics` is of any table, along either `x`.
+- A chart's `share_y`, given only with `panels` of `rows`, `columns` or `over`, is `true` or `false`.
+  With `panels` of `metrics` each panel has its own y-axis, and the chart loads with `share_y` false.
+- A chart of more than one metric, whose `panels` is not `metrics`, has six lines at most, since a line's color is then all that tells it from another: the lines that its table has along its `x`, with its `keys` and its `panels` ([The panels and the lines](#the-panels-and-the-lines)).
+- A chart's `last`, given only when its `x` is `entries`, is a TOML integer above 0; `true` is none.
+- A chart's `relative`, given only when its `x` is `entries`, is `true` or `false`.
+- A chart's `x_scale`, given only when its `x` is `over`, is `linear` or `log`.
+  Every `over` text of its table is then a number: it matches the form of a number of [Records](#records), and Python's `float` of it is finite.
+  The numbers increase, each greater than the one before it, since a line joins its points in the texts' order.
+  With an `x_scale` of `log`, each of those numbers is above 0.
+- A chart's `unit` is one of `s`, `ms`, `us`, `ns`, `GB`, `MB`, `KB` and `B`, and is not given when `relative` is `true` or `panels` is `metrics`, whose panels each choose their own.
+- A chart's `y_scale` is `linear` or `log`, and `linear` when it is not given.
+- A chart's `band` is a pair, or a TOML table of one label at least with a pair for each; it is not given when `relative` is `true` or `panels` is `metrics`, since a pair is in one metric's unit.
+  A pair is a list of two numbers, the first not greater than the second, and both above 0 when `y_scale` is `log`.
+  A pair of two equal numbers is a **reference line**: it is drawn as a line, and `record` warns of nothing against it ([The command](#the-command)).
+  A number is a TOML integer or float that is finite; `true` is none.
+  Each label of a `band` that is a table is one that the chart keeps: a label that its table has along the chart's `x`, and one of its `keys` when it has them.
+- `noise` is a TOML table that gives a number to a metric's name: the metric's **noise**, in percent, which is how far its value differs between two runs of the same code on the project's machine ([What a time comes with](#what-a-time-comes-with), [Comparing](#comparing)).
+  The number is a TOML integer or float that is finite and above 0; `true` is none.
+  A name is any text, and one that no metric has changes nothing; a table with no name is as no `noise`.
+- Nothing in the file has a TOML key that [The settings](#the-settings) does not name: the top level, and each run, source, table, column, row, chart, block and artifact.
 
 ### The errors
 
-Each is `perfhistory.toml: {problem}`, where `{where}` names the place as `table[0].rows[1].key`, counting from 0:
+Each is `perfhistory.toml: {problem}`, where `{where}` names the place as `table[0].rows[1].key` or `chart[0].band`, counting from 0; the pair of a label in a chart's `band` is named as `chart[0].band["query/t4/small"]`, the label as it is written, between `["` and `"]`:
 
 | Condition | `{problem}` |
 |---|---|
 | the file is not TOML, or is not UTF-8, which TOML must be | the parser's message, or for a file that is not UTF-8 the decoder's |
 | a TOML key that is not known | `unknown key {where}` |
+| `trends` at the top level | `trends is named images since 0.2.0` |
 | a required TOML key is absent, or a list that must have one item at least has none | `{where} is missing` |
 | a value of the wrong type, or not one of those allowed | `{where} must be {what}` |
 | a TOML key given where a rule forbids it | `{where} is not allowed here` |
 | a column with no `key` in a pivot table | `{where} is missing`, for the first such column |
 | an id that is `entry` or `entries` | `{where} is a region of perfhistory's own` |
 | an id used twice | `the id {id} is used twice` |
+| a chart's `table` that is no table's id | `{where} must be a table's id` |
+| a chart's `metric` that is a list, and not one of one to three texts that are not empty | `{where} must be a list of one to three texts that are not empty` |
+| a chart's `metric` whose names are of two kinds, in a chart whose `panels` is not `metrics` | `{where} must be metrics of one unit` |
+| a chart's `metric` of more than one, in a chart of more than six lines whose `panels` is not `metrics` | `{where} must be one metric, since the chart has {n} lines`, `{n}` being their number |
+| a chart's `x` that is neither value | `{where} must be one of entries, over` |
+| a chart's `x` that is `over`, of a table with no `over` | `{where} must be entries, since the table {table} has no over` |
+| a chart's `keys` that is empty | `{where} is missing` |
+| a chart's `keys`, along the entries, with a text that is no key of its table | `{where} must be keys of the table {table}` |
+| a chart's `keys`, along `over`, with a text that is no label of its table | `{where} must be keys of the table {table}, with * for its over text` |
+| a chart's `panels` that is none of the four | `{where} must be one of rows, columns, over, metrics` |
+| a chart's `panels` that is `over`, with its `x` `over` | `{where} must be rows or columns, since the chart's x is over` |
+| a chart's `panels` that is `rows`, of a pivot table with no rows | `{where} must not be rows, since the table {table} has no rows` |
+| a chart's `panels` that is `columns`, of a plain table | `{where} must not be columns, since the table {table} is not a pivot table` |
+| a chart's `panels` that is `over`, of a table with no `over` | `{where} must not be over, since the table {table} has no over` |
+| a chart's `share_y` without `panels`, or with `panels` `metrics`; its `last` or `relative` with its `x` `over`; its `x_scale` with its `x` `entries`; its `unit` or `band` with `relative` `true`, or with `panels` `metrics` | `{where} is not allowed here` |
+| a chart's `last` that is no integer above 0 | `{where} must be a whole number above 0` |
+| a chart's `x_scale` or `y_scale` that is neither value | `{where} must be one of linear, log` |
+| a chart's `x_scale`, of a table with an `over` text that is no number | `{where} needs every over text of the table {table} to be a number` |
+| a chart's `x_scale`, of a table whose `over` texts are numbers that do not increase | `{where} needs the over texts of the table {table} to increase` |
+| a chart's `x_scale` that is `log`, of a table with an `over` text not above 0 | `{where} is log, and the over text {text} of the table {table} is not above 0`, for the first such text |
+| a chart's `unit` that is none of the eight | `{where} must be one of s, ms, us, ns, GB, MB, KB, B` |
+| a chart's `band` that is neither a list nor a table; or a pair, the chart's or a label's, that is not two numbers, or whose first is the greater | `{where} must be two numbers, the first not the greater` |
+| a pair, the chart's or a label's, with a number not above 0, with a `y_scale` of `log` | `{where} must be two numbers above 0` |
+| a chart's `band` that is a table with no label | `{where} is missing` |
+| a chart's `band` with a label that is none of its table's, along the entries and along `over` | the two messages of `keys`, with `{where}` the `band` |
+| a chart's `band` with a label that is not one of its `keys` | `{where} must be among the chart's keys` |
+| `noise` that is no table | `noise must be a table of a number for each metric` |
+| a noise that is no number above 0 | `noise["{metric}"] must be a number above 0`, the name as it is written, between `["` and `"]` |
+| a source's `min_samples` that is no integer above 0 | `{where} must be a whole number above 0` |
 | a key in two rows | `the key {key} is in two rows` |
 | two keys of one slug | `the keys {key} and {other} share the trend image name {slug}`, the two in the order their rows are shown in |
 | two places that are one path | `{place} is the same path as {other}`, `{place}` being the later of the two in the places' order |
 | a place that is a file's `.tmp` file | `{place} is the same path as the .tmp file of {file}` |
 | a place inside another | `{inner} is inside {outer}` |
 | a place inside a file's `.tmp` file | `{inner} is inside the .tmp file of {file}` |
-| `page` or `history` that is a trend image's path | `{where} is a trend image's path` |
-| `page` or `history` that is inside a trend image's path | `{where} is inside a trend image's path` |
+| `page` or `history` that is an image's path | `{where} is an image's path` |
+| `page` or `history` that is inside an image's path | `{where} is inside an image's path` |
 
-A place of [The rules](#the-rules) is named `perfhistory.toml`, `page`, `history`, `artifact[0].to`, counting from 0, or `trends`.
-`{what}` is, by the kind of value: `a text`, `a text that is not empty`, `true or false`, `a list of texts`, `a list of texts that are not empty`, `a list of tables`, `a list of pairs of texts`, `a regular expression`, `a replacement its expression takes`, `one of {values}` with the values in the order this page lists them and `, ` between them (the readers as the example's comment gives them, the formats as [Formats](#formats) gives them, and the units as [The rules](#the-rules) gives them), `letters a to z, digits and _`, `letters, digits and _`, `a command`, `a key with no tab and no line break`, `a key with "{}" once`, `a key with no "{}"`, `a key with "{row}" once`, `a key with no "{row}"`, `a list of {n} texts`, `a template of {function}, {id}, {group} and {module}`, `a text with no "|"`, `a list of texts with no "|"`, `a list of texts with no "|" and no backtick`, `a text with no tab and no line break`, `a list of texts with no tab and no line break`, `a path below the root`, `a key with a letter or a digit`.
+A chart's other faults have the messages that this table gives their kind: `chart[0].id is missing`, `chart[0].id must be letters a to z, digits and _`, `chart[0].id is a region of perfhistory's own`, `the id {id} is used twice`, `chart[0].metric must be a text that is not empty`, for a `metric` that is no list, `chart[0].keys must be a list of texts`, `chart[0].share_y must be true or false`, `chart[0].relative must be true or false` and `unknown key chart[0].colour`; and so do those of `explorer`, as `explorer must be a path below the root`, and of the places, as `explorer is inside images`.
+
+A place of [The rules](#the-rules) is named `perfhistory.toml`, `page`, `history`, `artifact[0].to`, counting from 0, `explorer` or `images`.
+`{what}` is, by the kind of value: `a text`, `a text that is not empty`, `true or false`, `a list of texts`, `a list of texts that are not empty`, `a list of tables`, `a list of pairs of texts`, `a regular expression`, `a replacement its expression takes`, `one of {values}` with the values in the order this page lists them and `, ` between them (the readers as the example's comment gives them, the formats as [Formats](#formats) gives them, and the units as [The rules](#the-rules) gives them), `letters a to z, digits and _`, `letters, digits and _`, `a command`, `a key with no tab and no line break`, `a key with "{}" once`, `a key with no "{}"`, `a key with "{row}" once`, `a key with no "{row}"`, `a list of {n} texts`, `a template of {function}, {id}, {group} and {module}`, `a text with no "|"`, `a list of texts with no "|"`, `a list of texts with no "|" and no backtick`, `a text with no tab and no line break`, `a list of texts with no tab and no line break`, `a path below the root`, `a key with a letter or a digit`, `a table's id`, `a list of one to three texts that are not empty`, `metrics of one unit`, `one of entries, over`, `one of rows, columns, over, metrics`, `one of linear, log`, `a whole number above 0`, `two numbers, the first not the greater`, `two numbers above 0`, `a table of a number for each metric`, `a number above 0`.
 Of two faults in one value, the one this list names first is reported.
 The first error found is the one reported, the parts checked in the order of the example of [The settings](#the-settings), whatever their order in the file.
-In each part of the file (the top level, and each run, source, table, column, row, block and artifact), a TOML key that is not known is looked for before anything else of that part, and the first of them in the file's order is the one reported.
-The conditions of the whole file are looked for last, in the order of the table above: an id used twice, a key in two rows, two keys of one slug, and then the paths.
+In each part of the file (the top level, and each run, source, table, column, row, chart, block and artifact), a TOML key that is not known is looked for before anything else of that part, and the first of them in the file's order is the one reported.
+A `trends` at the top level is looked for as a TOML key that is not known is, and reported if it is the first of them in the file's order.
+`noise` is checked after `explorer` and before the runs: its being a table, and then each name's number, in the file's order.
+A source's `min_samples` is checked after its `per_element` and before its `command`.
+
+The charts are checked after the tables and before the blocks, each chart whole before the next: a TOML key of it that is not known before anything else of it, and then its TOML keys in the order of the example.
+
+- Of one key, its value is checked first, then its being allowed beside the keys before it, and then what it must be against the chart's table.
+  A key that is itself at fault is reported there, so nothing after it is checked against it.
+- A chart's `table` names the first table of the file with that id; two tables of one id are a condition of the whole file, reported after the charts.
+- What a key waits for is checked at the later key of the two:
+  - at `x`: its being `over` of a table with no `over`;
+  - at `keys`: each being a label of the table along the `x`;
+  - at `panels`, given or not: its value; its being `over` beside an `x` of `over`; its being a dimension that the table has; then, unless it is `metrics`, the kinds of the chart's metrics, and then the number of its lines, both reported with `{where}` the chart's `metric`;
+  - at `x_scale`: the table's `over` texts being numbers, then their increasing, then, with `log`, their being above 0;
+  - at `band`, which is after `y_scale`: a pair's two numbers and their order, then their being above 0; of a table, its having a label, and then each label in the file's order, its pair first, then its being a label of the chart's table, then its being among the chart's `keys`.
+
+The conditions of the whole file are looked for last, in the order of the table above: an id used twice, a table's, a chart's or a block's; a key in two rows; two keys of one slug; and then the paths.
 The places are looked at in their order, from the second, each against every place before it, in their order, and the first fault found is reported.
-Of a place and one before it, the faults are looked for in this order: the two being one path; the later being the earlier's `.tmp` file, and then the earlier being the later's; the later being inside the earlier, and then the earlier inside the later, where that is a fault, or else the earlier being a trend image's path, and then inside one; the later being inside the earlier's `.tmp` file, and then the earlier inside the later's.
+Of a place and one before it, the faults are looked for in this order: the two being one path; the later being the earlier's `.tmp` file, and then the earlier being the later's; the later being inside the earlier, and then the earlier inside the later, where that is a fault, or else the earlier being an image's path, and then inside one; the later being inside the earlier's `.tmp` file, and then the earlier inside the later's.
 
 There being no `perfhistory.toml` is the command's error ([The command](#the-command)), not this section's.
 
@@ -250,7 +360,9 @@ Under the source's path, every file `benchmark.json` whose directory is named as
   The reader takes them as they are, 0 among them: [Collecting](#collecting) checks them, and only for a key that a table lists.
 - The bytes are `throughput.Bytes`, `throughput.BytesDecimal` or `throughput.ElementsAndBytes.bytes`, when `throughput` is an object that has one of the three.
 - The estimate is `slope` of the file `estimates.json` beside it when that is an object, and `mean` otherwise.
-- The metrics, in order: `time_ns`, the estimate's `point_estimate` with `confidence_interval.lower_bound` and `upper_bound` as its interval, as criterion gives them, for one iteration; then `elements`, when the result has them; then `throughput_bytes`, when it has bytes.
+- Beside a result's `estimates.json`, criterion writes `sample.json`, which holds each sample it took.
+  The **samples** are the number of items of the `iters` of the file `sample.json` beside the result's `benchmark.json`, when the file is there; a result has none otherwise, with no error.
+- The metrics, in order: `time_ns`, the estimate's `point_estimate` with `confidence_interval.lower_bound` and `upper_bound` as its interval, as criterion gives them, for one iteration; then `elements`, when the result has them; then `throughput_bytes`, when it has bytes; then `samples`, when it has them, an `int`.
   A `throughput` of any other kind, as `{"Bits": …}`, gives neither.
   The reader divides nothing: [Collecting](#collecting) divides a time by its `elements`, and a `throughput_bytes` beside them as it does any metric, unless the source has `per_element = false`.
 
@@ -296,12 +408,13 @@ A records source with no `{id}` has no baseline: `record ID` for an older baseli
 ### Programs that print records
 
 The repository's `examples/` holds two, for a project to copy and change; neither imports `perfhistory`, and each is one file of the standard library alone.
-Each takes one argument, a JSON file, and prints a records text to standard output, a record for each result in the file's order, every number a time in seconds multiplied by 1e9 and written by Python's `.0f` format.
+Each takes one argument, a JSON file, and prints a records text to standard output: for each result in the file's order, a record of its `time_ns` and then one of its `samples`.
+Every time is in seconds multiplied by 1e9 and written by Python's `.0f` format, and `samples` is written as an `int`.
 
-| Program | The file | The key | `time_ns`, with its `low` and `high` |
-|---|---|---|---|
-| `hyperfine_records.py` | what `hyperfine --export-json` writes | each of `results`: its `command`, which is its name when it was given one | its `mean`, `min` and `max` |
-| `pytest_benchmark_records.py` | what `pytest --benchmark-json` writes | each of `benchmarks`: its `name`, which has no module, so that two files' tests of one name need its `fullname` instead | its `stats.mean`, `stats.min` and `stats.max` |
+| Program | The file | The key | `time_ns` | `samples` |
+|---|---|---|---|---|
+| `hyperfine_records.py` | what `hyperfine --export-json` writes | each of `results`: its `command`, which is its name when it was given one | its `mean`, with its `stddev` | the number of its `times` |
+| `pytest_benchmark_records.py` | what `pytest --benchmark-json` writes | each of `benchmarks`: its `name`, which has no module, so that two files' tests of one name need its `fullname` instead | its `stats.mean`, with its `stats.stddev` | its `stats.rounds` |
 
 A project uses one as a source's command, with a file for each run:
 
@@ -314,7 +427,9 @@ reader = "records"
 command = "python3 scripts/hyperfine_records.py target/bench-{id}.json"
 ```
 
-The interval is the least and the greatest time, not a confidence interval, so a project's column of it should say so in its `head`, as `min–max` does.
+The interval of a time is a 95% confidence interval of the mean, as criterion's is: with `n` samples, `low` and `high` are the mean less and plus `1.96 * stddev / sqrt(n)`, each made nanoseconds after that.
+A result of fewer than two samples, or whose standard deviation is `null`, as hyperfine writes for one run, has no interval: its `time_ns` line has three fields.
+1.96 is the normal distribution's, which is a little narrow for few samples: about an eighth at ten.
 
 ## Collecting
 
@@ -325,18 +440,56 @@ Collecting reads every source for a baseline and gives the results to record.
 3. Once every source is read, the records kept are checked:
    - The same metric of the same key from two sources is the error `two sources give {metric} of {key}`, `elements` among them.
    - Every `elements` is a number above 0, whether or not anything is divided by it: one that is a text, or a number that is not above 0, is the error `{key}: elements must be a number above 0`.
+   - Every `samples` is a whole number above 0: an `int`, as [Records](#records) reads one, that is above 0.
+     A text, a number with a `.` or an exponent, or a number that is not above 0 is the error `{key}: samples must be a whole number above 0`.
    - A value, a `low` or a `high` that is not finite, as a harness's `NaN` is, or that is an `int` too large for a `float`, as a harness's JSON may hold, is the error `{key}: {metric} is not a finite number`: it would be read back from the history as a text.
-4. In a source with `per_element` true, every metric of a key that has `elements`, except `elements` itself, is divided by them, its interval too: the `elements` that any source gave for that key, a criterion one or a records one, wherever that source stands in the settings.
+4. In a source with `per_element` true, every metric of a key that has `elements`, except `elements` itself and `samples`, which is a count of the key's and not of an element's, is divided by them, its interval too: the `elements` that any source gave for that key, a criterion one or a records one, wherever that source stands in the settings.
    A text among the metrics to divide is the error `{key}: {metric} is text and can't be divided`, and a divided metric has no `text`.
    A divided value, `low` or `high` that is not finite, as a number near the largest `float` divided by `elements` below 1 is, is the error `{key}: {metric} is not a finite number`, as in step 3.
    A key to which no source gave `elements` is left as it is, texts and all, each metric with the `text` it had.
 5. The results are in the order of the tables, and in each the order its rows are shown in ([The tables](#the-tables)), the keys of a pivot table's row in its columns' order, each once; a key no source gave has no result.
    A result's metrics are in the order of the sources, and in each the reader's order.
+6. Once the results are made, and only when no step before found an error, the measurements are looked at, and warned of, as [What a time comes with](#what-a-time-comes-with) says, after every other warning of collecting.
 
-Step 3 takes the keys in step 5's order, and each key's records in the order of the sources and, in each, the reader's; it makes a record's three checks in the order they are listed, and the first error it finds is the one reported.
+Step 3 takes the keys in step 5's order, and each key's records in the order of the sources and, in each, the reader's; it makes a record's four checks in the order they are listed, and the first error it finds is the one reported.
 Step 4 takes the keys and each key's metrics in the same order, and the first error it finds is the one reported.
 
+So `report`, `record` and `compare --baseline`, which collect, each warn of the measurements; `record`'s own warnings come after them.
+Everywhere else `samples` is a metric as any other: the history records it, a column may show it, and the explorer has a view of it.
+
 A result's **section** is the id of the table that lists its key.
+
+### What a time comes with
+
+A good measurement of a time is an estimate of many samples that says how sure it is, so a time is expected to come with an interval, and its key with `samples`: the number of measurements the key's times were estimated from.
+A source says how many it asks for in its `min_samples`, ten unless given; a source with `min_samples = 1` asks nothing of its times, since one measurement has no interval.
+`perfhistory` measures nothing, so it can't make a benchmark a good one: it says what a good measurement comes with, and warns of what it was not given.
+
+Each record of the results is looked at for these **problems**, a record being a key's metric with the source that gave it:
+
+| The record | Its problem | `{problem}` |
+|---|---|---|
+| a time that is a number, of a source whose `min_samples` is above 1 | it has no `low` and `high` | `no interval` |
+| the same | its key has no `samples`, from any source | `no samples` |
+| the same | its key's `samples` is below the source's `min_samples` | `fewer than {min_samples} samples` |
+| a metric, a time or not, that is a number other than 0, with a `low` and a `high`, whose name `noise` gives a number | `(high - low) * 50 > noise * abs(value)`: its interval reaches further to either side than its noise | `an interval wider than the noise of {noise}%` |
+
+`{noise}` is the number as `history_value` writes it: `3` for 3 and for 3.0, and `2.5`.
+The numbers are those of the results, after step 4, which changes no share: a value and its interval are divided by the same `elements`.
+
+The records with one problem of one metric, which is the same `{problem}` text, are warned of once:
+
+```text
+{metric}: {problem} for {key}
+{metric}: {problem} for {key} and {n} more
+```
+
+`{key}` is that of the first such record, and the second form is for `n` others, one or more.
+The records are taken in the order of the results, and each result's metrics in theirs.
+The warnings are in the order of the rows of the table of problems above, and those of one row in the order in which the first record of each is met.
+
+A project makes each go away by what it measures, or by saying what it expects: more runs, a records program that prints an interval and `samples`, a quieter machine, or a `min_samples` or a `noise` that says what its harness and its machine can give.
+What no data shows, a warm-up and a steady machine, the skill `add-benchmarks` and the page's template ask for ([Starting a project](#starting-a-project)).
 
 ## The history
 
@@ -485,7 +638,7 @@ The page is a Markdown file that the project writes, with **regions** that `perf
 - A region is the lines from one that is exactly `<!-- perfhistory:begin {id} -->` to the next that is exactly `<!-- perfhistory:end {id} -->` with the same id.
   In such a line `{id}` is any text of one character or more with no space, so that a near miss, as `Search` for `search`, is an id no table has and is reported with its line; a line of any other form is the project's own text.
 - A marker line is one wherever it stands, inside a fenced block too: a page that shows the markers as an example indents them, or they are read as a region.
-- The page has exactly one region for each shown table and for each block, and no other but `perfhistory`'s own, `entry` and `entries`, each of which it may have once.
+- The page has exactly one region for each shown table, each chart and each block, and no other but `perfhistory`'s own, `entry` and `entries`, each of which it may have once.
 - Filling a region makes it: its first line, an empty line, the text, an empty line, its last line.
   When the text is empty, it is: its first line, an empty line, its last line.
   Nothing outside the regions changes but its line ends, which are read as [The command](#the-command) says.
@@ -497,20 +650,21 @@ The page is a Markdown file that the project writes, with **regions** that `perf
 | there is no page | `{page}: no such file; perfhistory init writes one` |
 | a begin line with no end line of its id after it, before the next begin line | `{page}:{line}: the region {id} is not closed` |
 | an end line outside its region | `{page}:{line}: no region {id} is open` |
-| an id that is no table's or block's, nor `perfhistory`'s own | `{page}:{line}: no table or block has the id {id}` |
+| an id that is no table's, block's or chart's, nor `perfhistory`'s own | `{page}:{line}: no table, block or chart has the id {id}` |
 | an id that is a hidden table's | `{page}:{line}: the table {id} is hidden, and has no region` |
 | an id with two regions | `{page}:{line}: a second region for {id}` |
-| a shown table or block with no region | `{page}: no region for {id}` |
+| a shown table, chart or block with no region | `{page}: no region for {id}` |
 
 The errors are found by reading the page's lines in order, `{line}` counting from 1, and the first found is the one reported:
 
-- **A begin line while no region is open:** an id that is no table's or block's, nor `perfhistory`'s own, is the fourth row's error, a hidden table's is the fifth's, and an id that has had a region already is the sixth's; otherwise the region opens.
+- **A begin line while no region is open:** an id that is no table's, block's or chart's, nor `perfhistory`'s own, is the fourth row's error, a hidden table's is the fifth's, and an id that has had a region already is the sixth's; otherwise the region opens.
 - **A begin line while a region is open,** or the page's end while one is: the open region is not closed, and `{line}` is the line of its begin.
 - **An end line:** it closes the open region when that has its id; otherwise no region of its id is open.
-- **After the last line:** `no region for {id}`, for the first shown table that has none, or else the first such block, each in the settings' order.
+- **After the last line:** `no region for {id}`, for the first shown table that has none, or else the first such chart, or else the first such block, each in the settings' order.
 
-Filling the page looks for its errors in this order, and reports the first it finds: the page is read first, with the errors above; then each shown table is drawn, in the settings' order, with the error of [Formats](#formats) of a text under a numeric format; then each block is run, in the settings' order, with its errors ([Blocks](#blocks)).
+Filling the page looks for its errors in this one order, in every command that fills it, and reports the first it finds: the page is read first, with the errors above; then each shown table is drawn, in the settings' order, with the error of [Formats](#formats) of a text under a numeric format; then the charts are checked ([The image](#the-image)); then each block is run, in the settings' order, with its errors ([Blocks](#blocks)).
 So a page that can't be filled is reported before any block runs.
+Nothing is written before the last block has run, so a chart that can't be drawn leaves the page as it was.
 
 The page is always filled from the latest entry of the history: a table's text is that of [The tables](#the-tables), drawn from the entry's results, with each row's key looked up among all of them.
 
@@ -534,7 +688,7 @@ In both, each `|` of a machine or of an entry's text is written `\|`.
 ### Checking
 
 Checking the page against a run's results writes nothing, and finds what would stop the page from being filled from them, in the order of filling: the errors above, and then the error of [Formats](#formats) of a text under a numeric format, for each shown table drawn from the results ([The tables](#the-tables)), with every trend cell empty.
-It runs no block.
+It runs no block, and does not look at the charts' models, but for their regions: `record` checks the charts apart ([The command](#the-command)).
 `record` checks before it writes anything ([The command](#the-command)), so that a page whose regions or tables are wrong does not leave an entry recorded beside a stale page.
 A block that fails still does, since a block reads the history, which holds the entry only once it is recorded: `perfhistory page` fills the page once the block is put right.
 
@@ -566,22 +720,205 @@ For one point or more, the image is one line ending in `\n`:
 So points closer than a tenth of their size fill only part of the height, and a run's noise does not look like a change.
 The points are first divided by the greater of `abs(low)` and `abs(high)`, when it is not 0, which changes no `y`: so `low + high` and `high - low` are computed with no `float` overflowing, as they would for points near the largest `float`, where they would give coordinates of `inf` or `nan`.
 
-For each column of a shown table whose format is `trend`, and each key it shows ([The rules](#the-rules)), the trend of that column's metric is written to `{trends}/{slug(key)}.{metric}.svg`, when the history has a point for it.
+For each column of a shown table whose format is `trend`, and each key it shows ([The rules](#the-rules)), the trend of that column's metric is written to `{images}/{slug(key)}.{metric}.svg`, when the history has a point for it.
 The column's cell is `![trend]({link})`, the link being the file's path relative to the page's directory, with `/` between its parts; and the empty text when the history has no point.
 An image that two columns show, of one key and one metric, is written once.
-The trends' directory is made with its parents when an image is written to it and it is not there, so a history with no point makes none.
+The images' directory is made with its parents when an image is written to it and it is not there, so a history with no point makes none.
 
 The **stale** trends are the paths of each of those images that is not there, or is not what would be written, sorted and each once; finding them writes nothing.
 A key and metric with no point has no image, and so none that is stale.
+
+## Charts
+
+A chart is a `[[chart]]` of the settings ([The settings](#the-settings)): a table's metrics, drawn as an image in the page.
+matplotlib draws it, which the extra `perfhistory[charts]` installs with plotly; without the extra, everything works but drawing a chart and writing the explorer, and `page --check` checks the charts too.
+
+### The view
+
+A table has three **dimensions** at most, the ways in which its keys differ: its `rows`; its `columns`, when it is a pivot table; and its `over` texts.
+The entries and the metrics are two more, which every table has.
+A chart shows them in four **channels**: its x-axis, its panels, its lines' colors and its lines' dashes.
+The x-axis is the entries or the `over` texts; the panels are the dimension that `panels` names, which may be the metrics; the dashes are the metrics, when the chart has more than one and they are not its panels; and every dimension left is the lines' colors.
+
+A view is what a chart draws of its table, before any unit or scale: one metric or more, along the entries or along the table's `over` texts, in one panel or in a panel for each value of one dimension.
+It has:
+
+- its **x texts**, in order;
+- its **metrics**, as they are given;
+- its **lines**, each a label, counted from 0;
+- its **panels**, in order, each with a title, or none, and its **series**.
+
+A series has the label it is of, the index of its metric, the index of its line, and its points; a point has the index of its x text, counting from 0, its value, and its `low` and `high` when the history has both.
+A metric whose value is a text is no point, as in a trend.
+Every number of a view is a `float`: 100 is 100.0.
+
+#### The labels
+
+A table has its **labels** along an x-axis, whatever the history holds; a series is of one label and one metric.
+
+**Along the entries** (`x` is `entries`):
+
+- There is a label for each key the table stands for, once: the keys of each of its lines in the lines' order ([The tables](#the-tables), "The rows shown"), a pivot table's line giving a key for each column, and a key met again passed over.
+- The label is the key.
+
+**Along `over`** (`x` is `over`):
+
+- In a plain table there is a label for each row, in order.
+  In a pivot table there is one for each row and each column, the rows in order and within each the columns in order, or for each column when the table has no rows; a column whose `key` is that of a column before it is passed over.
+- The label is the row's `key`, or the column's `key` with its `{row}` replaced by the row's `key`, as written, with its `{}` shown as `*`: `query/t4/*`.
+
+A label has its **parts**: the row it comes of, but in a pivot table with no rows; in a pivot table, the column, the first of its `key`; and, along the entries of a table with `over`, the `over` text.
+With `keys`, only the labels given are kept, in the table's order and not that of `keys`.
+
+#### The panels and the lines
+
+Without `panels`, the view has one panel, with no title, and each label is a line of its own, whose label it is.
+
+With `panels` of `metrics`, the series of one metric share a panel, whose title is the metric's name, and each label is a line of its own, whose label it is, as without `panels`.
+
+With `panels` of `rows`, `columns` or `over`, the labels with the same part of that dimension share a panel, and two labels are one line when all their other parts are the same.
+So a line has one color in every panel, and a panel holds each line once for each metric.
+A panel's title and a line's label are:
+
+| `panels` | The table | A panel's title | A line's label |
+|---|---|---|---|
+| `rows` | plain | the row's `key`, with its `{}` shown as `*` | the `over` text, along the entries of a table with `over`; otherwise the empty text |
+| `rows` | pivot | the row's `key` | the column's `key`, with its `{row}` shown as `*`, and its `{}` replaced by the `over` text along the entries, or shown as `*` along `over` |
+| `columns` | pivot | the column's `key`, with its `{row}` and its `{}` each shown as `*` | the row's `key` and then the `over` text, those the label has, with a comma and a space between two, as `whole, 4`; with neither, the empty text |
+| `over` | plain | the `over` text | the row's `key`, with its `{}` shown as `*` |
+| `over` | pivot | the `over` text | the column's `key`, with its `{row}` replaced by the row's `key`, and its `{}` shown as `*` |
+
+A line is its parts and not its text: two lines whose labels read the same are still two.
+**The lines a chart has**, which the rule of six counts ([The rules](#the-rules)), are the lines of the labels it keeps, whatever the history holds.
+
+#### The series
+
+A view is made in these steps:
+
+1. **The x texts.**
+   Along the entries they are the ids of the entries in which the key of one kept label at least has one of the metrics as a number, in the history's order; with `last`, the last that many of them, or all when there are fewer.
+   So an entry from before a table's benchmarks were written takes no room.
+   Along `over` they are the table's `over` texts, all of them, in order.
+2. **The series:** one for each kept label, in order, and for each metric, in order.
+   Along the entries its points are the metric of the label's key in each of those entries that has it as a number.
+   Along `over` they are drawn from the latest entry: for each `over` text, the metric of the key the label stands for there, when that entry has it as a number.
+3. **A series with no point is left out.**
+4. **The panels and the lines** are those of the series left, each counted from 0 in the order in which its first series is met.
+   So a panel or a line with no point is not in the view, and a series' `line` is its line's index.
+   With `panels` of `metrics`, the panels are in the metrics' order, whichever series is met first.
+5. **A panel's series** keep their order: label by label, each one's metrics in order.
+
+A history with no entry gives a view with no x text along the entries, and no series, line or panel along either.
+
+### The model
+
+A chart's **model** is everything its image is drawn from.
+It is made from its view, with the chart's metrics, `keys`, `last` and `panels`, in these steps, in order:
+
+1. A chart whose view has no series has no model, and so no image.
+2. **Relative:** with `relative`, each series is divided by the value of its first point, its `low`s and `high`s too, so that every line starts at 1.
+   A first point whose value is not above 0 is the error `the chart {id} is relative, and {metric} of {label} is {value} at {x}`, for the first such series, the panels in order and each one's series in order.
+   The label of every y-axis is then `relative to the first point`, and the chart has no unit.
+3. **The unit,** otherwise, is the chart's `unit`.
+   A panel's metrics are the chart's, or with `panels` of `metrics` the panel's one, here and in step 5.
+   Without one, for metrics whose names end with `_ns` it is the largest of `s`, `ms`, `us` and `ns` in which the greatest size of the points' values is 1 or more, or `ns` when none is; for those whose names end with `_bytes`, the same over `GB`, `MB`, `KB` and `B`; and any other metrics have none.
+   The values alone choose it: no `low`, `high` or band.
+   With `share_y`, or with one panel, the points are those of the whole chart, and every panel has the one unit; without it, each panel's unit is chosen by its own points.
+4. **The numbers:** each value, `low` and `high` of a panel, and the two numbers of each of its bands, is divided by the size of the panel's unit, or left as it is with no unit.
+   A unit of time's size is in nanoseconds and a unit of size's in bytes ([Formats](#formats)), whatever the metric's name, as a column's `unit` is read: `unit = "ms"` divides `instructions` by 1,000,000, and `unit = "MB"` divides `time_ns` by 1,000,000.
+   So a band is given in the settings as the history holds the metric: `band = [100, 500]` is 100 to 500 ns of a `time_ns`, whatever the axis's unit.
+5. **The label** of a panel's y-axis is its unit, `us` written `µs` with U+00B5; or with no unit the metrics' names, as they are given, with a comma and a space between two: `at_most_ratio, at_least_ratio`.
+6. **`y_log`** is whether the chart's `y_scale` is `log`.
+   On such a chart, a point whose value is not above 0 is the error `the chart {id} is log, and {metric} of {label} is {value} at {x}`; the first such point is reported, the panels in order, each one's series in order and each one's points in order.
+   A point whose `low` is not above 0 loses its `low` and its `high`, since a log axis has no place for the bound.
+7. **The bands:** a series' band is the chart's pair, or the pair that the chart's `band` gives its label; in a chart of several metrics, each series of a label has that label's band.
+   A panel's bands are those of its series, each different pair once, in the order in which they are met.
+8. **The positions:** with `x_scale`, `positions` is Python's `float` of each x text, and `x_log` is whether `x_scale` is `log`; without it, `positions` is `None` and `x_log` is `False`.
+9. **The x-axis's name:** `x_label` is the table's `over_head` for a chart along `over` of a table that has one, as it is written; and `None` along the entries, and for a hidden table, which has none.
+10. **`metrics`, `lines` and `share_y`** are the view's and the chart's, and a panel's title is the view's.
+    `metric_dashes` is whether the chart has more than one metric and its `panels` is not `metrics`.
+
+In both errors `{metric}` is the series' metric, `{label}` is its label, `{value}` is as `history_value` writes the value as the history holds it, before anything divides it ([Formats](#formats)), and `{x}` is the point's x text.
+The error of step 2 is looked for before that of step 6.
+
+**The hash** of a model is the SHA-256, in lower-case hexadecimal, of the UTF-8 bytes of this text: the JSON object of the two members `drawing`, the number `DRAWING` of [Drawing](#drawing), and `model`, the model as `dataclasses.asdict` gives it, written by `json.dumps` with `sort_keys=True`, `ensure_ascii=False` and `separators=(",", ":")`.
+For a model of the metric `time_ns` and one series of the label `k`, of the one point 1.5 at the x text `a`, with the label `ns`, it is the hash of:
+
+```text
+{"drawing":1,"model":{"lines":["k"],"metric_dashes":false,"metrics":["time_ns"],"panels":[{"bands":[],"label":"ns","series":[{"label":"k","line":0,"metric":0,"points":[{"high":null,"low":null,"value":1.5,"x":0}]}],"title":null}],"positions":null,"share_y":true,"x_label":null,"x_log":false,"xs":["a"],"y_log":false}}
+```
+
+### The image
+
+A chart's image is `{images}/{id}.svg`, in the settings' `images` directory, beside the trend images.
+It is the text of `draw` ([Drawing](#drawing)), then the line `<!-- perfhistory:{hash} -->` with the model's hash, then `\n`, in UTF-8.
+
+- A chart has a region in the page, of its id, as a shown table and a block have.
+  Its text is `![{id}]({link})`, the link being the image's path relative to the page's directory, with `/` between its parts; and the empty text when the chart has no model.
+- The **stale** charts are the paths of each image, of a chart with a model, that is not there, or whose last line is not the model's hash line, sorted; finding them writes nothing and needs no matplotlib.
+  The last line is what follows the last `\n` of the file's text, once one `\n` at its end, if it has one, is dropped; a file that is not UTF-8 is stale.
+  A chart with no model has no image, and so none that is stale; an image it had before is left as it is.
+- Writing the charts draws each stale one and writes it, making the directory with its parents; an image that is not stale is left as it is.
+- **Checking the charts** finds, before anything is written, what would stop them from being written: each model's error ([The model](#the-model)), the charts in the settings' order; then, when a chart is stale and matplotlib is not installed, the error `the chart {id} needs matplotlib; install perfhistory[charts]`, for the first stale chart in the settings' order.
+  `page --check`, which draws nothing, does not look for the second.
+
+### Drawing
+
+`draw(model)` gives the text of the model's image, drawn with matplotlib.
+
+**The x texts that are labeled,** in a model without positions: with `n` x texts, `k` is `n / 24` rounded up, and the x text of index `i` is labeled when `(n - 1 - i) % k` is 0.
+So 24 texts or fewer are all labeled, and of more, every `k`-th counting back from the last, which always is.
+Every point is drawn, whether or not its x text is labeled.
+A model with positions labels no x text: its x-axis is one of numbers, with matplotlib's own ticks.
+
+What must hold, and what the tests compare:
+
+- It is an SVG document, read by an XML parser, that ends with `</svg>` and one `\n`.
+- Each labeled x text, the x-axis's name when the model has one, each panel's title, each y-axis's label, each line's label that is not empty and, of a model with `metric_dashes`, each metric's name is in it as text, whole, in a `text` element (`svg.fonttype` is `none`).
+  In a model without positions, the x-axis's ticks have exactly the labeled x texts as their texts, so an x text that is not labeled is the text of no tick of the x-axis, though another text may read the same, as a y-axis's tick `5` beside an entry `5`; a model with positions has matplotlib's own tick texts, which are not looked for.
+  A model without `metric_dashes` names a metric only where it is a panel's title or a y-axis's label.
+  Each of those texts is drawn as it is written: a `$` starts no formula, and a `_` no subscript; and a line whose label starts with `_` has its entry in the legend as any other.
+  The numbers of matplotlib's own ticks are drawn as matplotlib writes them, so that a log axis's `10²` is a power, and not the text of its formula.
+- The same model gives the same text, in one run and in another: `svg.hashsalt` is `perfhistory`, and the image holds no date.
+- Drawing changes nothing that the next call sees: it uses a `Figure` of its own under `matplotlib.rc_context`, and neither `pyplot` nor `matplotlib.use`.
+
+The look, which no test compares:
+
+- The panels in one column, the first on top, each 7.5 inches wide, and 3.5 inches high when there is one or 2.4 when there are more, on a transparent background; the image is as large as holds everything drawn, the legend included, with 0.2 inches around it (`bbox_inches="tight"`, `pad_inches=0.2`), so a long legend makes the image wider or taller and is never cut.
+- Text, axes and grid in the gray `#888888`, the grid on the y-axis alone at an opacity of 0.3, and no top or right edge.
+- The font is a sans-serif one, and the image names the generic family `sans-serif` for each text, so that a viewer without matplotlib's own font draws another sans-serif one.
+- A panel's title, when it has one, above it at its left.
+- Every panel has the one x-axis.
+  Without positions, the x texts evenly spaced, in order, with half a step of room at either end.
+  The x-axis then has a tick at each labeled x text and no other, each text slanted by 30 degrees with its right end at its tick.
+  With positions, each point at its x text's number, on a linear x-axis or, with `x_log`, a logarithmic one, with matplotlib's own room at the ends, and with matplotlib's own ticks and their numbers, as it places them for that scale: x texts that are close as numbers, as 100 and 200 beside 5,000, would be written over each other.
+  Either way the ticks' texts are under the last panel alone, and the x-axis's name, when the model has one, is under them, in the middle.
+- A panel's y-axis holds every point, every error bar and both numbers of every band of the panel; it is from 0 when no value is below 0, or logarithmic for a model with `y_log`, with its label.
+  With `share_y`, every panel's y-axis is the one that holds those of them all.
+- A line with round markers for each series, in the color of its line: the six Okabe–Ito colors that show on a light and on a dark background, `#0072B2`, `#E69F00`, `#009E73`, `#D55E00`, `#CC79A7` and `#56B4E9`, in that order.
+  In a model without `metric_dashes`, the first six lines are solid, the next six dashed, the next six dotted, and the nineteenth solid again.
+  In a model with it, the dash is the metric's: the first solid with filled markers, the second dashed and the third dotted, both with open markers, so that a series of one point still shows which it is.
+- Error bars, in its series' color, at each point with a `low` and a `high`.
+- Each band of a panel as a strip of `#009E73` at an opacity of 0.15 from its first number to its second, with a dashed line of that color at the second; a band of two equal numbers is the line alone.
+- One legend with no frame, of one column, outside the panels on the right with its top at the first panel's: an entry for each line whose label is not empty, in its color, and then, in a model with `metric_dashes`, an entry for each metric, by its name, in the gray with its dash and its markers.
+  A model with no such entry, no `metric_dashes` and one line with an empty label, has no legend.
+
+`DRAWING` is 1.
+It is raised by one whenever a change to `draw.py` or to its matplotlib settings changes what an image shows, so that every image is then stale and is drawn again; the commit that raises it says why.
+A newer matplotlib that draws the same model otherwise raises nothing: the image is what the hash was drawn from, and not its bytes.
 
 ## Comparing
 
 `compare` draws a table of what changed between two entries, `A` and `B`, for pasting into a project's own notes.
 
-- A row for each key and metric that is a number in both and not the same number, in the order of `B`'s rows.
+- A row for each key and metric that is a number in both and not the same number, in the order of `B`'s rows; but none for the metric `samples`, which a harness that runs by the clock gives a different number at each run.
 - The cells: the key as a `code` cell shows a value ([Formats](#formats)); the metric, each `|` of its name written `\|`; `A`'s value and `B`'s, each in the metric's default format; and the change.
 - The change is `(b / a - 1) * 100` to one decimal with its sign, and `%`: `-10.7%`, `+3.0%`; `0.0%`, with no sign, when it rounds to that; the empty text when `a` is 0, or when the change is too large for a `float`, as from 1 to `1e307`.
-  When both have intervals and they overlap (`a.low <= b.high` and `b.low <= a.high`), a space and `(intervals overlap)` follow it.
+  The change has one mark at most.
+  When the change is not the empty text, the settings' `noise` gives the metric a number, and `abs(b - a) * 100 <= noise * abs(a)`, a space and `(within noise)` follow the change: it is no larger than two runs of the same code differ by.
+  Otherwise, when both have intervals and they overlap (`a.low <= b.high` and `b.low <= a.high`), a space and `(intervals overlap)` follow it.
+  The noise is that of the settings as they are when `compare` runs, whichever entries it compares.
+  A harness's interval is of one run, and two runs differ by more than it says, so `(within noise)` is the stronger of the two marks, and a change with neither is one to believe.
 
 ```markdown
 | Key | Metric | {A} | {B} | Change |
@@ -598,6 +935,40 @@ When both are recorded entries and their machines differ, the warning `{A} was m
 Then, for each key that one of the two has and the other lacks, the warning `{key} is only in {id}`: `A`'s keys first, each in its entry's order.
 The command prints both, the warnings and the table.
 
+## The explorer
+
+`perfhistory explorer` writes one HTML file, to the settings' `explorer`, of every view along the entries ([The view](#the-view)), drawn with plotly, and prints `wrote {explorer}`.
+It is written whole, beside itself and then moved, as the page is, and always: the file is not committed, and no command checks it.
+
+| Condition | Error |
+|---|---|
+| the settings have no `explorer` | `perfhistory.toml has no explorer` |
+| the history has no entry | `the history has no entry; record one first` |
+| plotly is not installed | `the explorer needs plotly; install perfhistory[charts]` |
+
+They are looked for in that order, and nothing is written when one is found.
+
+### Its data
+
+A JSON object of two members:
+
+- `entries`: for each entry of the history, in order, an object of its `id`, `date`, `machine` and `text`.
+- `views`: for each table of the settings, in order, shown or hidden, and each metric that a result of one of its keys has in the history, an object of exactly four members, made from the view of that table and that one metric along the entries, with no `keys`, `last` or `panels` ([The view](#the-view)), which has one panel:
+  - `table`, the table's id;
+  - `metric`, the metric's name;
+  - `label`, the y-axis's label, as [The model](#the-model) gives it for a chart of that view with no `unit`;
+  - `series`: for each series of the view's panel, an object of its `label`; `x`, the index among `entries` of each point's entry; `y`, each point's value in the unit that the label names; and `low` and `high`, each point's bounds in that unit, or `null` for a point with none.
+
+  A table's metrics are in the order they are first met, reading the history's entries in order, each entry's results in order and each result's metrics in order, a result counting when its key is one the table stands for.
+  A view with no series is left out.
+
+### Its page
+
+The file is the text of `src/perfhistory/templates/explorer.html`, read as `init` reads its templates, with `{plotly}` replaced by plotly's script, as `plotly.offline.get_plotlyjs()` gives it, and `{data}` by the data, written by `json.dumps` with `ensure_ascii=False` and `separators=(",", ":")`, each `<` of it made the six characters `\u003c`, so that nothing in it can end its script or open a comment.
+The two are replaced in one pass, so that neither is searched for the other's marker.
+The page has a control for the view, one for the machine whose entries are drawn, one for drawing each line relative to its first point and one for a log scale, and each line has its error bars.
+No test runs the page's script.
+
 ## The command
 
 ```text
@@ -610,6 +981,7 @@ perfhistory [--root DIR] [-V | --version] <command>
   page [--check]
   compare [A B | --baseline ID]
   rename OLD NEW
+  explorer
 ```
 
 The arguments are read with `argparse`, whose `prog` is `perfhistory` however the command was started; its help and its usage errors are its own, the version in the help apart, and a usage error exits 2.
@@ -643,11 +1015,12 @@ The parser does not require the subcommand, since the version option stands with
 |---|---|
 | `init` | [Starting a project](#starting-a-project). |
 | `run ID` | Runs each `run` command in order, in the root, with `{id}` replaced by `ID`, and with the terminal's own input and output. One that can't be started or exits with a status other than 0 is the error `the command {command} failed: {cause}` ([The readers](#the-readers)), the command as written with its `{id}` not replaced, and the rest are not run, so a command whose tool a machine may lack, as gungraun's `valgrind`, is put last. With no `run` command: the error `perfhistory.toml has no run command`. |
-| `report` | Collects for the baseline, `new` without `--baseline`, and prints each shown table: `### {id}`, an empty line, the table, an empty line. The trend cells are those of the history as it is. It writes nothing. |
-| `record ID ENTRY` | Collects for the baseline `ID`; checks the page against the results ([Checking](#checking)); records the entry and copies the artifacts ([The history](#the-history)); fills the page ([The page](#the-page)); writes the trends ([The trends](#the-trends)); prints `recorded {ID} in {history}`. |
-| `page` | Fills the page and writes the trends from the history, and prints `wrote {page}` or `{page} is up to date`, and then `wrote {path}` for each trend image that was stale ([The trends](#the-trends)) before it was written, in sorted order: so each file that changed is named by a `wrote` line, and no other is. With no entry: the error `the history has no entry; record one first`. `page --check` writes nothing: it runs the blocks, and prints `{page} is up to date` when the page and every trend image are what the history gives. Otherwise, for the page if it is not, or else for the first of the stale trends, the error `{path} is not what the history gives; perfhistory page writes it`. |
+| `report` | Collects for the baseline, `new` without `--baseline`, and prints each shown table: `### {id}`, an empty line, the table, an empty line. The trend cells are those of the history as it is. It writes nothing, and draws no chart. |
+| `record ID ENTRY` | Collects for the baseline `ID`; checks the page against the results ([Checking](#checking)); checks the charts ([The image](#the-image)) against the history as it will be: its entries without one of this id, and then the entry, each result as `as_recorded` gives it, which is as reading the history would give it ([Comparing](#comparing)); records the entry and copies the artifacts ([The history](#the-history)); fills the page ([The page](#the-page)); writes the trends ([The trends](#the-trends)) and then the charts; prints `recorded {ID} in {history}`. |
+| `page` | Fills the page, which checks the charts before any block runs, and writes the trends and the charts from the history, and prints `wrote {page}` or `{page} is up to date`, and then `wrote {path}` for each trend image ([The trends](#the-trends)) and each chart image ([The image](#the-image)) that was stale before it was written, the two kinds together in sorted order: so each file that changed is named by a `wrote` line, and no other is. Then it warns `the chart {id} has no point`, for each chart with no model, in the settings' order. With no entry: the error `the history has no entry; record one first`. `page --check` writes nothing: it runs the blocks, checks the charts without the need of matplotlib, and prints `{page} is up to date` when the page, every trend image and every chart image are what the history gives. Otherwise, for the page if it is not, or else for the first of the stale trend images and chart images, the two kinds together in sorted order, the error `{path} is not what the history gives; perfhistory page writes it`. So it reports a model's error where filling finds it, needs no matplotlib, and warns of no chart. |
 | `compare` | Prints the table of [Comparing](#comparing) for the last two entries, the older as `A`, or for `A` and `B`. Without ids, the error `the history has fewer than two entries`; with them, `no entry {id} in {history}` for the first of `A` and `B` that the history lacks. Giving one id is the usage error `compare takes two entries or none`. `compare --baseline ID` prints it for the latest entry as `A` and, as `B`, the run collected for the baseline `ID`, which it does not record; with no entry, the error `the history has no entry; record one first`, found before the run is collected, so that nothing is collected and nothing warned of; with `A` and `B` too, the usage error `--baseline takes no A and B`. |
-| `rename OLD NEW` | Renames the key `OLD` to `NEW` in the history ([Renaming a key](#renaming-a-key)), then fills the page and writes the trends as `page` does, printing none of its lines, and prints `renamed {OLD} to {NEW} in {n} rows of {history}`. The row of `perfhistory.toml` is the user's to change, before or after. A `NEW` that is empty, or holds a tab or a line break, is the usage error `a key is text with no tab and no line break`, and a `NEW` that is `OLD` is the usage error `OLD and NEW are the same key`. |
+| `rename OLD NEW` | Renames the key `OLD` to `NEW` in the history ([Renaming a key](#renaming-a-key)), then fills the page and writes the trends and the charts as `page` does, printing none of its lines but its warnings, and prints `renamed {OLD} to {NEW} in {n} rows of {history}`. So an error of the charts' check, as the need of matplotlib of a chart that draws the key, is reported once the history is renamed, as a failing block's is: the history stays renamed, the page and the images are as they were, and `perfhistory page` writes them once the fault is mended. The row of `perfhistory.toml`, and a chart's `keys` there, are the user's to change, before or after. A `NEW` that is empty, or holds a tab or a line break, is the usage error `a key is text with no tab and no line break`, and a `NEW` that is `OLD` is the usage error `OLD and NEW are the same key`. |
+| `explorer` | Writes the explorer ([The explorer](#the-explorer)). |
 
 For `record`:
 
@@ -658,11 +1031,20 @@ For `record`:
 - The machine is `--machine`; without it, or when it is empty, the environment's `PERFHISTORY_MACHINE`; without that, or when it is empty, `unnamed`.
   A machine that holds a line break, from the option or from the environment, is the usage error `the machine must be one line of text`.
 - `ENTRY` must not be empty and must hold no line break: otherwise the usage error `the entry must be one line of text`.
-- The warnings come after the page is checked and before anything is written, in the order of the three items below, each against the history as it was.
+- The warnings come after the page and the charts are checked and before anything is written, in the order of the five items below: the first three against the history as it was, and the last two against the history as it will be.
 - When the history has an entry of this id, the warning `replacing the entry {ID}`: recording it again removes its rows and makes it the latest ([The history](#the-history)).
 - When the history has an entry, and its latest entry's machine is not this one's, the warning `the latest entry was measured on {its machine} and this one on {machine}`.
 - For each metric of each key of the latest entry, where a row of the settings stands for the key and the results now have no such metric of it, the warning `{metric} of {key} was in the latest entry and has no result now`, in that entry's order.
   So a benchmark that did not run does not drop off the page unremarked; and a key whose times are gone but whose counts remain, which are then divided by no `elements` ([Collecting](#collecting)), is warned of by its `time_ns` and its `elements`.
+- **A point outside its band:** `{metric} of {label} is {value} at {x}, outside the band of the chart {id}`.
+  It is for each chart with a `band` and a model, in the settings' order, each of its panels in order, and each series of the panel that has a band ([The model](#the-model), step 7) whose two numbers differ, in order: along the entries, for the series' point at the last x text, when it has one there; along `over`, for each of its points in order.
+  A chart along the entries warns only when its last x text is the id of the latest entry of that history, the one being recorded: when that entry has none of the chart's points, the chart's last x text is an older entry's, which was warned of when it was recorded, and nothing is warned of now.
+  A point is outside when its value is below the first number of its series' band or above the second; `{metric}` is the series' metric, `{label}` its label, `{value}` is as `history_value` writes the value as the history holds it, and `{x}` is the point's x text.
+  So the entry being recorded is the one warned of, and `page` and `rename`, which record nothing, do not warn.
+  A band of two equal numbers is a reference line, which a point is measured against and is not expected to be on, so no point is warned of for it.
+- **A chart with no point:** `the chart {id} has no point`, for each chart with no model, in the settings' order.
+  `page` and `rename` warn it too, as their rows of the table above say.
+  So a chart whose metric is misspelled, or whose metric the latest entry lacks along `over`, does not leave its region empty unremarked.
 
 `run` checks `ID` the same way.
 
@@ -688,7 +1070,7 @@ Then `perfhistory.toml` as `init` would write it for that page must load: its te
 So `init` never writes a `perfhistory.toml` that does not load.
 A path of the two that is there and is not a file, such as a directory, is the error `{path} is not a file`, found before anything is written: `perfhistory.toml` first, and then the page.
 
-`templates/perfhistory.toml` is the example of [The settings](#the-settings) with its `page` the text `{page}`, which `init` replaces, and no `history` and no `trends`, so that both are beside the page; the second run, the two sources after the first, the block and the artifact are there as comments; and the table has no `over` and one row with no `{}`.
+`templates/perfhistory.toml` is the example of [The settings](#the-settings) with its `page` the text `{page}`, which `init` replaces, and no `history` and no `images`, so that both are beside the page; the second run, the two sources after the first, the block and the artifact are there as comments; and the table has no `over` and one row with no `{}`.
 With its `{page}` replaced, it loads without error:
 
 ```toml
@@ -830,7 +1212,7 @@ A small project, set up as below, whose benchmarks have run under the baseline `
 
 ```toml
 page = "docs/benchmarks.md"
-trends = "docs/trend"
+images = "docs/trend"
 
 [[run]]
 command = "python3 -c \"import pathlib; pathlib.Path('ran-{id}').write_text('', encoding='utf-8')\""
@@ -838,6 +1220,7 @@ command = "python3 -c \"import pathlib; pathlib.Path('ran-{id}').write_text('', 
 [[source]]
 reader = "criterion"
 path = "target/criterion"
+min_samples = 1
 
 [[source]]
 reader = "gungraun"
@@ -871,6 +1254,12 @@ id = "inputs"
 show = false
 rows = [{ key = "inputs/small" }]
 
+[[chart]]
+id = "times"
+table = "search"
+metric = "time_ns"
+panels = "rows"
+
 [[block]]
 id = "words"
 command = "python3 words.py"
@@ -881,6 +1270,7 @@ to = "docs/bounds.tsv"
 ```
 
 So the history is `docs/history.csv`.
+The chart is this page's alone: the sample of the tests, `tests/sample/`, has none.
 
 ### What the harnesses left
 
@@ -893,6 +1283,8 @@ criterion's files, each `benchmark.json` beside an `estimates.json`, under `targ
 | `query/top10/small/first` | `query/top10/small` | `{"Elements": 16}` | 99999.0, 99999.0, 99999.0 | 21600.0, 21440.0, 21920.0 |
 | `query/t4/large/first` | `query/t4/large` | `null` | 25100000.0, 24940000.0, 25300000.0 | absent |
 | `extra/first` | `extra` | `null` | 1.0, 1.0, 1.0 | `null` |
+
+The example leaves out the `sample.json` that criterion writes beside each, so its criterion source asks nothing of its times.
 
 gungraun's files, each `summary.json` of `version` `7` and `module_path` `counts`, under `target/gungraun/`:
 
@@ -935,6 +1327,10 @@ Stale text.
 <!-- perfhistory:end words -->
 
 After.
+
+<!-- perfhistory:begin times -->
+
+<!-- perfhistory:end times -->
 ```
 
 ### What collecting gives
@@ -964,7 +1360,7 @@ first,2026-11-27 10:00,box,The first entry,search,query/t4/small,time_ns,336,330
 first,2026-11-27 10:00,box,The first entry,search,query/t4/small,elements,16,,
 ```
 
-It copies `target/bounds.tsv` to `docs/bounds.tsv`, writes three trend images, and makes the page:
+It copies `target/bounds.tsv` to `docs/bounds.tsv`, writes three trend images and the chart's image, `docs/trend/times.svg`, and makes the page:
 
 ```markdown
 # Benchmarks
@@ -990,7 +1386,19 @@ The small list has 1000 words.
 <!-- perfhistory:end words -->
 
 After.
+
+<!-- perfhistory:begin times -->
+
+![times](trend/times.svg)
+
+<!-- perfhistory:end times -->
 ```
 
 Each trend image is the one point's: `{line}` empty and the dot at `cx="77.0" cy="10.0"`.
 `query/top10/large` has no result, so its row is not shown.
+
+The chart's model has the x text `first`; the lines `small` and `large`; `share_y` true, and so the one unit `ms`, the largest in which the greatest value, 25,100,000 ns, is 1 or more; and two panels, each with the label `ms`.
+The panel `query/t4/*` has `query/t4/small`, of the line `small`, with the point 0.000336 and its bounds 0.00033 and 0.000343, and `query/t4/large`, of the line `large`, with 25.1 and 24.94 and 25.3.
+The panel `query/top10/*` has `query/top10/small`, of the line `small`, with 0.00135 and 0.00134 and 0.00137.
+With `share_y = false`, the first panel would have `ms` still and the second `µs`, with 1.35.
+The image's last line is `<!-- perfhistory:{hash} -->`, with the model's hash, whose digits this page does not give.

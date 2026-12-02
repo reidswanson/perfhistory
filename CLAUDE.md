@@ -29,7 +29,7 @@ Where this repository departs from them, `docs/dev/exceptions.md` says so.
 What this repository adds:
 
 - It is Python, so "Rust repositories" has nothing to apply to.
-- Python 3.11 or later, and no dependency at run time: the standard library reads TOML, CSV and JSON.
+- Python 3.11 or later, and no dependency at run time but for the extra `perfhistory[charts]`, whose matplotlib and plotly `draw.py` and `explorer.py` alone import: the standard library reads TOML, CSV and JSON.
 - Every function has type hints and a docstring: `ruff`'s `ANN` rules ask for the hints, and `ty` checks them.
 - `ty` is pinned to an exact version, and a newer one is a change of its own, never part of other work.
 - A condition that `docs/spec.md` names raises `PerfhistoryError` with the message the command prints, and the command catches nothing else.
