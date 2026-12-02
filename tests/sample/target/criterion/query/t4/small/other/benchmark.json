@@ -1,0 +1,11 @@
+{
+  "group_id": "query",
+  "function_id": "t4",
+  "value_str": "small",
+  "throughput": {
+    "Elements": 16
+  },
+  "full_id": "query/t4/small",
+  "directory_name": "query/t4/small",
+  "title": "query/t4/small"
+}

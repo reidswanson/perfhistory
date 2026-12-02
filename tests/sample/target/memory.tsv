@@ -1,0 +1,6 @@
+# The peak, in bytes.
+query/t4/small	peak_bytes	455000
+query/t4/large	peak_bytes	999999		
+
+inputs/small	file	small.txt
+inputs/small	words	1000

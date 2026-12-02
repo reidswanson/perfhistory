@@ -1,0 +1,9 @@
+{
+  "mean": {
+    "point_estimate": 25100000.0,
+    "confidence_interval": {
+      "lower_bound": 24940000.0,
+      "upper_bound": 25300000.0
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "function_name": "query",
+  "id": "missing",
+  "group": "on_small",
+  "version": "7",
+  "module_path": "counts",
+  "baselines": [
+    "first",
+    "first"
+  ],
+  "profiles": [
+    {
+      "data": {
+        "total": {
+          "metrics": {
+            "Ir": {
+              "values": {
+                "new": 1
+              }
+            },
+            "LLhits": {
+              "values": {
+                "new": 1
+              }
+            },
+            "RamHits": {
+              "values": {
+                "new": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

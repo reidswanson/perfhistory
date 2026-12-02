@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv sync --locked
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Lint
+        run: uv run ruff check .
+      - name: Types
+        run: uv run ty check --error-on-warning
+      - name: Tests
+        run: uv run pytest
+        env:
+          PYTHONWARNDEFAULTENCODING: "1"
+      - name: Markdown
+        run: uv run rumdl check .
+      - name: Tests on Python 3.11
+        run: uv run --isolated --python 3.11 pytest
+        env:
+          PYTHONWARNDEFAULTENCODING: "1"

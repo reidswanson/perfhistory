@@ -1,10 +1,12 @@
 # Testing
 
-Status: **planned**: the tests arrive with the package.
+Status: **built**.
 
 ## Where tests live
 
-`tests/test_<module>.py` tests `src/perfhistory/<module>.py`; `uv run pytest` runs them all.
+`tests/test_<module>.py` tests `src/perfhistory/<module>.py`; `PYTHONWARNDEFAULTENCODING=1 uv run pytest` runs them all.
+The variable makes Python raise `EncodingWarning` at an `open` that names no encoding, and `filterwarnings = ["error"]` makes that warning fail the test: every file the command writes is UTF-8, named so at each `open`, and a locale whose encoding is UTF-8 would otherwise hide one that is not named.
+CI sets it on both of its test steps.
 
 | Module | What it holds |
 |---|---|
@@ -12,6 +14,19 @@ Status: **planned**: the tests arrive with the package.
 | `formats` | numbers, durations and sizes as text; a key's slug; a value as the history writes it |
 | `records` | the records format, read and written |
 | `settings` | `perfhistory.toml`, read and checked |
+| `readers` | criterion's, gungraun's and records' results, read |
+| `collect` | a project's sources, made the results to record |
+| `history` | the history file, written and read; the artifacts; a file written beside itself, and a run's results as the history would give them |
+| `compare` | the table of what changed between two entries |
+| `tables` | a table's text from results |
+| `page` | the page's regions, filled; a block's command |
+| `trend` | a trend image, and which are written where |
+| `cli` | the command: its arguments, what it prints and its exit status |
+| `init` | the files a new project is given |
+| `commands` | a command of the settings, run, and its failure worded |
+
+The programs of `examples/` are tested by `tests/test_examples.py`, each run as a command on a file of `tests/examples/`.
+`tests/support.py` holds what the test files share.
 
 ## Which test to write
 
@@ -34,6 +49,9 @@ uv run mutmut results
 ```
 
 The results are written to `mutants/`, which git ignores.
+
+A test's id is ASCII with no backslash.
+mutmut runs a mutant's tests by their ids, and pytest escapes any other letter in an id with a backslash, and then cannot select the test by it; mutmut marks such a mutant suspicious and runs none of its tests.
 
 A survivor is a gap to close, or is listed in its piece's file with why no test can catch it.
 One class needs no line for each: a change to a text that `argparse` shows as help, which no test compares ([the specification](../spec.md), "The command").

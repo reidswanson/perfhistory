@@ -1,0 +1,16 @@
+id,date,machine,entry,section,key,metric,value,low,high
+first,2026-11-27 10:00,box,The first entry,search,query/t4/small,time_ns,336,330,343
+first,2026-11-27 10:00,box,The first entry,search,query/t4/small,elements,16,,
+first,2026-11-27 10:00,box,The first entry,search,query/t4/small,instructions,2049880,,
+first,2026-11-27 10:00,box,The first entry,search,query/t4/small,l1_misses,11,,
+first,2026-11-27 10:00,box,The first entry,search,query/t4/small,ll_misses,1,,
+first,2026-11-27 10:00,box,The first entry,search,query/t4/small,peak_bytes,455000,,
+first,2026-11-27 10:00,box,The first entry,search,query/top10/small,time_ns,1350,1340,1370
+first,2026-11-27 10:00,box,The first entry,search,query/top10/small,elements,16,,
+first,2026-11-27 10:00,box,The first entry,search,query/t4/large,time_ns,25100000,24940000,25300000
+first,2026-11-27 10:00,box,The first entry,search,query/t4/large,instructions,123456789,,
+first,2026-11-27 10:00,box,The first entry,search,query/t4/large,l1_misses,35,,
+first,2026-11-27 10:00,box,The first entry,search,query/t4/large,ll_misses,5,,
+first,2026-11-27 10:00,box,The first entry,search,query/t4/large,peak_bytes,999999,,
+first,2026-11-27 10:00,box,The first entry,inputs,inputs/small,file,small.txt,,
+first,2026-11-27 10:00,box,The first entry,inputs,inputs/small,words,1000,,

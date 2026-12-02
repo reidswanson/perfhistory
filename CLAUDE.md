@@ -14,7 +14,7 @@ It is one Python package, `src/perfhistory/`, with the command `perfhistory`.
 
 Run from the repository's top; `uv` makes the environment from `uv.lock`.
 
-- Test: `uv run pytest`
+- Test: `PYTHONWARNDEFAULTENCODING=1 uv run pytest`, which makes an `open` that names no encoding fail its test, as CI does
 - Format: `uv run ruff format .`
 - Lint: `uv run ruff check .`
 - Types: `uv run ty check --error-on-warning` (ty 0.0.112, pinned in `pyproject.toml`)

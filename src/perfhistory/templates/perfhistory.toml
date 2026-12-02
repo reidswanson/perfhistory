@@ -1,0 +1,46 @@
+# The settings of perfhistory (https://github.com/reidswanson/perfhistory); docs/spec.md there says what each one means.
+# Replace the examples with this project's benchmarks.
+
+page = "{page}"  # required
+
+[[run]]                       # any number
+command = "cargo bench --bench search -- --save-baseline {id}"
+
+# [[run]]                       # gungraun writes its summary only when asked
+# command = "cargo bench --bench counts -- --save-baseline={id} --save-summary=json"
+
+[[source]]                    # one at least
+reader = "criterion"          # "criterion", "gungraun" or "records"
+path = "target/criterion"
+
+# [[source]]
+# reader = "gungraun"
+# path = "target/gungraun/search/counts"
+# key = "{function}/{id}/{group}"     # gungraun only; default "{function}/{id}"
+# rename = [["/on_", "/"]]            # any reader; default none
+# per_element = true                  # any reader; default true for criterion and gungraun, false for records
+
+# [[source]]
+# reader = "records"
+# command = "cargo run --release -q --example memory"   # records only: a command or a path, either with {id}
+
+[[table]]                     # one at least
+id = "search"
+show = true                   # default true
+labels = ["Search"]           # default: none
+columns = [
+  { head = "Time", metric = "time_ns" },
+  { head = "95% interval", metric = "time_ns", format = "interval" },
+  { head = "Trend", metric = "time_ns", format = "trend" },
+]
+rows = [
+  { key = "query/t4", label = ["threshold 4"] },
+]
+
+# [[block]]                     # any number
+# id = "speedup"
+# command = "python3 scripts/speedup_table.py"
+
+# [[artifact]]                  # any number
+# from = "target/benchmarks/bounds.tsv"
+# to = "docs/dev/benchmarks/bounds.tsv"
