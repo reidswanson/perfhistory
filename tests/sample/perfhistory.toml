@@ -2,7 +2,7 @@ page = "docs/benchmarks.md"
 trends = "docs/trend"
 
 [[run]]
-command = "python3 -c \"import pathlib; pathlib.Path('ran-{id}').write_text('')\""
+command = "python3 -c \"import pathlib; pathlib.Path('ran-{id}').write_text('', encoding='utf-8')\""
 
 [[source]]
 reader = "criterion"

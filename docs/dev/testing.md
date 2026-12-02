@@ -21,6 +21,8 @@ CI sets it on both of its test steps.
 | `tables` | a table's text from results |
 | `page` | the page's regions, filled; a block's command |
 | `trend` | a trend image, and which are written where |
+| `cli` | the command: its arguments, what it prints and its exit status |
+| `init` | the files a new project is given |
 
 The programs of `examples/` are tested by `tests/test_examples.py`, each run as a command on a file of `tests/examples/`.
 

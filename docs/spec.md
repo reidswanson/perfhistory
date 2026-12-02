@@ -640,9 +640,9 @@ The parser does not require the subcommand, since the version option stands with
 | `run ID` | Runs each `run` command in order, in the root, with `{id}` replaced by `ID`, and with the terminal's own input and output. One that can't be started or exits with a status other than 0 is the error `the command {command} failed: {cause}` ([The readers](#the-readers)), the command as written with its `{id}` not replaced, and the rest are not run, so a command whose tool a machine may lack, as gungraun's `valgrind`, is put last. With no `run` command: the error `perfhistory.toml has no run command`. |
 | `report` | Collects for the baseline, `new` without `--baseline`, and prints each shown table: `### {id}`, an empty line, the table, an empty line. The trend cells are those of the history as it is. It writes nothing. |
 | `record ID ENTRY` | Collects for the baseline `ID`; checks the page against the results ([Checking](#checking)); records the entry and copies the artifacts ([The history](#the-history)); fills the page ([The page](#the-page)); writes the trends ([The trends](#the-trends)); prints `recorded {ID} in {history}`. |
-| `page` | Fills the page and writes the trends from the history, and prints `wrote {page}` or `{page} is up to date`. With no entry: the error `the history has no entry; record one first`. `page --check` writes nothing: it runs the blocks, and prints `{page} is up to date` when the page and every trend image are what the history gives. Otherwise, for the page if it is not, or else for the first of the stale trends, the error `{path} is not what the history gives; perfhistory page writes it`. |
-| `compare` | Prints the table of [Comparing](#comparing) for the last two entries, the older as `A`, or for `A` and `B`. Without ids, the error `the history has fewer than two entries`; with them, `no entry {id} in {history}` for the first of `A` and `B` that the history lacks. Giving one id is the usage error `compare takes two entries or none`. `compare --baseline ID` prints it for the latest entry as `A` and, as `B`, the run collected for the baseline `ID`, which it does not record; with no entry, the error `the history has no entry; record one first`; with `A` and `B` too, the usage error `--baseline takes no A and B`. |
-| `rename OLD NEW` | Renames the key `OLD` to `NEW` in the history ([Renaming a key](#renaming-a-key)), then fills the page and writes the trends as `page` does, and prints `renamed {OLD} to {NEW} in {n} rows of {history}`. The row of `perfhistory.toml` is the user's to change, before or after. A `NEW` that is empty, or holds a tab or a line break, is the usage error `a key is text with no tab and no line break`, and a `NEW` that is `OLD` is the usage error `OLD and NEW are the same key`. |
+| `page` | Fills the page and writes the trends from the history, and prints `wrote {page}` or `{page} is up to date`, and then `wrote {path}` for each trend image that was stale ([The trends](#the-trends)) before it was written, in sorted order: so each file that changed is named by a `wrote` line, and no other is. With no entry: the error `the history has no entry; record one first`. `page --check` writes nothing: it runs the blocks, and prints `{page} is up to date` when the page and every trend image are what the history gives. Otherwise, for the page if it is not, or else for the first of the stale trends, the error `{path} is not what the history gives; perfhistory page writes it`. |
+| `compare` | Prints the table of [Comparing](#comparing) for the last two entries, the older as `A`, or for `A` and `B`. Without ids, the error `the history has fewer than two entries`; with them, `no entry {id} in {history}` for the first of `A` and `B` that the history lacks. Giving one id is the usage error `compare takes two entries or none`. `compare --baseline ID` prints it for the latest entry as `A` and, as `B`, the run collected for the baseline `ID`, which it does not record; with no entry, the error `the history has no entry; record one first`, found before the run is collected, so that nothing is collected and nothing warned of; with `A` and `B` too, the usage error `--baseline takes no A and B`. |
+| `rename OLD NEW` | Renames the key `OLD` to `NEW` in the history ([Renaming a key](#renaming-a-key)), then fills the page and writes the trends as `page` does, printing none of its lines, and prints `renamed {OLD} to {NEW} in {n} rows of {history}`. The row of `perfhistory.toml` is the user's to change, before or after. A `NEW` that is empty, or holds a tab or a line break, is the usage error `a key is text with no tab and no line break`, and a `NEW` that is `OLD` is the usage error `OLD and NEW are the same key`. |
 
 For `record`:
 
@@ -665,7 +665,9 @@ For `record`:
 
 ### `init`
 
-`init` writes two files into the root, each only when it is not there, and prints for each `wrote {path}` or `kept {path}`:
+`init` makes the root with its parents when it is not there, as it makes the page's directory, so that `perfhistory --root new-project init` starts a project in a new directory.
+A `--root` that is there and is not a directory is the error `{root} is not a directory`, with the option's text, found before anything is written.
+It writes two files into the root, each only when it is not there, and prints for each `wrote {path}` or `kept {path}`:
 
 - `perfhistory.toml`, from `templates/perfhistory.toml`;
 - the page, from `templates/page.md`: at `--page`; without it, at the `page` of the `perfhistory.toml` that is already there; and at `docs/dev/benchmarks/README.md` when there is none.
@@ -675,7 +677,11 @@ So `init` without `--page`, in a project that is set up, writes no page that its
 
 Then it prints the text of `templates/next.txt`.
 Each `{page}` of `templates/perfhistory.toml` and of `templates/next.txt` is replaced by the page's path, and the page's directory is made with its parents.
-`--page` must be a relative path with `/` between its parts, with no `\`, no `:`, no `"` and no part that is `..`, as the paths of [The rules](#the-rules): otherwise the usage error `--page must be a path below the root, with / between its parts`.
+`--page` must be a relative path that is not empty, with `/` between its parts, with no `\`, no `:` and no part that is `..`, as the paths of [The rules](#the-rules), and with no `"` and no control character, U+0000 to U+001F or U+007F: otherwise the usage error `--page must be a path below the root, with / between its parts`.
+The TOML text `page = "{page}"` can't hold a `"` or a control character as it is, but for the tab, which is refused with them, since no page's name needs one.
+Then `perfhistory.toml` as `init` would write it for that page must load: its text is read as [The rules](#the-rules) say, and an error of it is the usage error `--page {path} can't be the page: {problem}`, `{problem}` being that of [The errors](#the-errors), as `page is perfhistory.toml`, or `history is the same path as page` for `docs/history.csv`, whose `history` beside it is itself.
+So `init` never writes a `perfhistory.toml` that does not load.
+A path of the two that is there and is not a file, such as a directory, is the error `{path} is not a file`, found before anything is written: `perfhistory.toml` first, and then the page.
 
 `templates/perfhistory.toml` is the example of [The settings](#the-settings) with its `page` the text `{page}`, which `init` replaces, and no `history` and no `trends`, so that both are beside the page; the second run, the two sources after the first, the block and the artifact are there as comments; and the table has no `over` and one row with no `{}`.
 With its `{page}` replaced, it loads without error:
@@ -817,7 +823,7 @@ page = "docs/benchmarks.md"
 trends = "docs/trend"
 
 [[run]]
-command = "python3 -c \"import pathlib; pathlib.Path('ran-{id}').write_text('')\""
+command = "python3 -c \"import pathlib; pathlib.Path('ran-{id}').write_text('', encoding='utf-8')\""
 
 [[source]]
 reader = "criterion"

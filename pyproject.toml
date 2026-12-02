@@ -38,4 +38,4 @@ filterwarnings = ["error"]
 
 [tool.mutmut]
 source_paths = ["src/perfhistory/"]
-also_copy = ["examples/"]
+also_copy = ["examples/", "docs/"]

@@ -193,8 +193,13 @@ SAMPLE_SETTINGS = Settings(
     trends="docs/trend",
     runs=(
         Command(
-            "python3 -c \"import pathlib; pathlib.Path('ran-{id}').write_text('')\"",
-            ("python3", "-c", "import pathlib; pathlib.Path('ran-{id}').write_text('')"),
+            'python3 -c "import pathlib; '
+            "pathlib.Path('ran-{id}').write_text('', encoding='utf-8')\"",
+            (
+                "python3",
+                "-c",
+                "import pathlib; pathlib.Path('ran-{id}').write_text('', encoding='utf-8')",
+            ),
         ),
     ),
     sources=(

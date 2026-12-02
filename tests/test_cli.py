@@ -1,0 +1,1137 @@
+"""Tests of `cli`, from `docs/spec.md`, "The command", and the plan's sample project."""
+
+import json
+import os
+import re
+import shutil
+import sys
+from dataclasses import dataclass
+from datetime import datetime
+from importlib.metadata import version
+from pathlib import Path
+
+import pytest
+
+from perfhistory.cli import main
+from perfhistory.history import History, load_history
+from perfhistory.settings import load_settings
+
+EXPECTED = Path(__file__).parent / "expected"
+AFTER = (EXPECTED / "benchmarks.md").read_text(encoding="utf-8")
+
+PAGE = "docs/benchmarks.md"
+HISTORY = "docs/history.csv"
+TRENDS = "docs/trend"
+
+COMMANDS = ("init", "run", "report", "record", "page", "compare", "rename")
+
+# The line of the version, from the package's installed metadata, where `pyproject.toml` puts it
+# (docs/spec.md, "The command").
+VERSION = f"perfhistory {version('perfhistory')}"
+
+# The sample's criterion results of the baseline `first`, as in `tests/conftest.py`.
+CRITERION_FIRST = [
+    "target/criterion/query/t4/small/first",
+    "target/criterion/query/top10/small/first",
+    "target/criterion/query/t4/large/first",
+    "target/criterion/extra/first",
+]
+
+# The warnings of collecting the sample for the baseline `first` (docs/spec.md, "A worked
+# example").
+FIRST_WARNINGS = (
+    "warning: skipped extra: in no table\n"
+    "warning: the counts of query/t4/large are not of the baseline first\n"
+    "warning: skipped query/missing/small: in no table\n"
+)
+
+# The table of the region `search` once the entry `first` is recorded, as the expected page has it.
+SEARCH_TABLE = "".join(line for line in AFTER.splitlines(keepends=True) if line.startswith("|"))
+
+# The same table drawn with no history, every trend cell empty.
+SEARCH_TABLE_NO_TRENDS = (
+    "| List | Search | Time | 95% interval | Instructions | Peak | Trend |\n"
+    "|---|---|---:|---:|---:|---:|---|\n"
+    "| `small` | threshold 4 | 336 ns | 330 ns–343 ns | 2,049,880 | 455 KB |  |\n"
+    "| `small` | `top(10)` | 1.35 µs | 1.34 µs–1.37 µs |  |  |  |\n"
+    "| `large` | threshold 4 | 25.1 ms | 24.9 ms–25.3 ms | 123,456,789 | 1 MB |  |\n"
+)
+
+# The sample's first run command, as `perfhistory.toml` has it.
+FIRST_RUN = (
+    r"""command = "python3 -c \"import pathlib; """
+    r'''pathlib.Path('ran-{id}').write_text('', encoding='utf-8')\""'''
+)
+
+# A second run command, which renames what the first wrote.
+SECOND_RUN = (
+    r"""command = "python3 -c \"import pathlib; """
+    r'''pathlib.Path('ran-{id}').rename('then-{id}')\""'''
+)
+
+# A run command that writes to both of the terminal's streams.
+TERMINAL_RUN = (
+    r'''command = "python3 -c \"import sys; print('out'); print('err', file=sys.stderr)\""'''
+)
+
+WORDS_REGION = "<!-- perfhistory:begin words -->\n\nStale text.\n\n<!-- perfhistory:end words -->\n"
+
+# The region `words` once a record has filled it.
+WORDS_REGION_FILLED = (
+    "<!-- perfhistory:begin words -->\n\nThe small list has 1000 words.\n\n"
+    "<!-- perfhistory:end words -->\n"
+)
+
+NOT_UP_TO_DATE = "is not what the history gives; perfhistory page writes it"
+
+
+@dataclass(frozen=True)
+class Output:
+    """What the command returned and printed."""
+
+    status: int
+    out: str
+    err: str
+
+
+def perfhistory(capsys: pytest.CaptureFixture[str], *args: str) -> Output:
+    """Runs the command with `args` in the current directory."""
+    capsys.readouterr()
+    status = main(list(args))
+    captured = capsys.readouterr()
+    return Output(status, captured.out, captured.err)
+
+
+def usage_error(output: Output, message: str) -> None:
+    """Checks that `output` is the usage error `message`: 2, and its line last on standard error."""
+    assert output.status == 2
+    assert output.err.endswith(f"error: {message}\n")
+    assert output.out == ""
+
+
+def record(
+    capsys: pytest.CaptureFixture[str],
+    entry_id: str,
+    text: str,
+    date: str,
+    machine: str = "box",
+) -> Output:
+    """Runs `record` with a date and a machine, and checks that it succeeded."""
+    output = perfhistory(capsys, "record", entry_id, text, "--date", date, "--machine", machine)
+    assert output.status == 0, output.err
+    assert output.out == f"recorded {entry_id} in {HISTORY}\n"
+    return output
+
+
+def record_first(capsys: pytest.CaptureFixture[str], machine: str = "box") -> Output:
+    """Records the sample's entry `first`, as section 16 of the plan's design does."""
+    return record(capsys, "first", "The first entry", "2026-11-27 10:00", machine)
+
+
+def record_second(capsys: pytest.CaptureFixture[str], machine: str = "box") -> Output:
+    """Records the entry `second` of the fixture `second`, as section 16 of the plan does."""
+    return record(capsys, "second", "Faster", "2026-11-28 10:00", machine)
+
+
+def own_warnings(err: str) -> list[str]:
+    """The lines of standard error, less the warnings of collecting the sample's results.
+
+    Checks that the lines kept are the last of standard error, since collecting comes first.
+    """
+    collecting = ("warning: skipped ", "warning: the counts of ")
+    lines = err.splitlines()
+    own = [line for line in lines if not line.startswith(collecting)]
+    assert lines[len(lines) - len(own) :] == own, err
+    return own
+
+
+def history(root: Path) -> History:
+    """The sample's history, loaded."""
+    return load_history(root, load_settings(root))
+
+
+def files(root: Path) -> dict[str, bytes]:
+    """Every file under the root, by its path relative to it."""
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def change(path: Path, old: str, new: str) -> None:
+    """Changes a text file, `old` found once in it."""
+    text = path.read_text(encoding="utf-8")
+    assert text.count(old) == 1, old
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+def change_settings(root: Path, old: str, new: str) -> None:
+    """Changes the sample's `perfhistory.toml`, `old` found once in it."""
+    change(root / "perfhistory.toml", old, new)
+
+
+def report(table: str) -> str:
+    """What `report` prints of the sample's one shown table."""
+    return f"### search\n\n{table}\n"
+
+
+def page_with(table: str) -> str:
+    """The expected page with another table in the region `search`."""
+    return AFTER.replace(SEARCH_TABLE, table)
+
+
+# The arguments, and the options
+
+
+def test_version(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    for option in ("--version", "-V"):
+        assert perfhistory(capsys, option) == Output(0, f"{VERSION}\n", "")
+    # without arguments, `main` reads `sys.argv`, whatever its first is named
+    monkeypatch.setattr(sys, "argv", ["anything", "--version"])
+    capsys.readouterr()
+    assert main() == 0
+    assert capsys.readouterr().out == f"{VERSION}\n"
+    # a subcommand after the option is not run
+    assert perfhistory(capsys, "--version", "run", "first") == Output(0, f"{VERSION}\n", "")
+    assert not (sample / "ran-first").exists()
+    # a usage error that this page words is still that error, and the version is not printed
+    usage_error(perfhistory(capsys, "--version", "run", "new"), 'the entry id can\'t be "new"')
+    # after the subcommand's name, the option is a usage error of argparse's own
+    output = perfhistory(capsys, "run", "first", "--version")
+    assert output.status == 2
+    assert output.out == ""
+    assert not (sample / "ran-first").exists()
+
+
+def test_help(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    long = perfhistory(capsys, "--help")
+    short = perfhistory(capsys, "-h")
+    assert long.status == 0 and long.err == ""
+    assert short == long
+    assert VERSION in long.out.splitlines()
+    for command in COMMANDS:
+        long = perfhistory(capsys, command, "--help")
+        short = perfhistory(capsys, command, "-h")
+        assert long.status == 0 and long.err == "", command
+        assert short == long, command
+        assert long.out.startswith(f"usage: perfhistory {command}"), command
+        assert VERSION not in long.out.splitlines(), command
+    # the help is all that any of them did
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--help", "--version"],
+        ["--version", "--help"],
+        ["-h", "-V"],
+        ["-V", "-h"],
+    ],
+    ids=["help-version", "version-help", "h-V", "V-h"],
+)
+def test_help_wins_over_the_version(
+    args: list[str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    alone = perfhistory(capsys, "--help")
+    assert perfhistory(capsys, *args) == Output(0, alone.out, "")
+
+
+def test_no_subcommand(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    usage_error(perfhistory(capsys), "a command is required")
+
+
+# The root
+
+
+def test_the_root_is_found_from_a_directory_below(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    at_the_root = perfhistory(capsys, "report", "--baseline", "first")
+    assert at_the_root == Output(0, report(SEARCH_TABLE_NO_TRENDS), FIRST_WARNINGS)
+    monkeypatch.chdir(sample / "docs")
+    assert perfhistory(capsys, "report", "--baseline", "first") == at_the_root
+    deeper = sample / "docs/deeper"
+    deeper.mkdir()
+    monkeypatch.chdir(deeper)
+    assert perfhistory(capsys, "report", "--baseline", "first") == at_the_root
+    # the nearest directory that holds perfhistory.toml is the root, and not one further up
+    (sample / "docs/perfhistory.toml").write_text('color = "red"\n', encoding="utf-8")
+    assert perfhistory(capsys, "report", "--baseline", "first") == Output(
+        1, "", "error: perfhistory.toml: unknown key color\n"
+    )
+
+
+# Each command but `init`, its arguments valid.
+COMMANDS_WITH_A_ROOT = [
+    ["run", "first"],
+    ["report"],
+    ["record", "first", "The first entry"],
+    ["page"],
+    ["page", "--check"],
+    ["compare"],
+    ["compare", "--baseline", "other"],
+    ["rename", "query/t4/small", "query/t4/x"],
+]
+COMMAND_IDS = ["run", "report", "record", "page", "page-check", "compare", "compare-run", "rename"]
+
+
+@pytest.mark.parametrize("args", COMMANDS_WITH_A_ROOT, ids=COMMAND_IDS)
+def test_no_settings_above(
+    args: list[str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.chdir(empty)
+    directory = Path.cwd()
+    assert perfhistory(capsys, *args) == Output(
+        1,
+        "",
+        f"error: no perfhistory.toml in {directory} or above it; perfhistory init writes one\n",
+    )
+    assert list(empty.iterdir()) == []
+
+
+def test_root_option(
+    sample: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "nothing").mkdir(parents=True)
+    monkeypatch.chdir(elsewhere)
+    # a --root that holds no perfhistory.toml, or does not exist, named by the option's text, for
+    # every command
+    for args in COMMANDS_WITH_A_ROOT:
+        for text in ("nothing", "nothing/", str(elsewhere / "nothing"), "missing"):
+            assert perfhistory(capsys, "--root", text, *args) == Output(
+                1, "", f"error: no perfhistory.toml in {text}; perfhistory init writes one\n"
+            ), (args, text)
+    # and none is looked for above it, as the sample's docs/ shows
+    monkeypatch.chdir(sample)
+    for args in COMMANDS_WITH_A_ROOT:
+        assert perfhistory(capsys, "--root", "docs", *args) == Output(
+            1, "", "error: no perfhistory.toml in docs; perfhistory init writes one\n"
+        ), args
+    # given from elsewhere, absolute or relative
+    expected = Output(0, report(SEARCH_TABLE_NO_TRENDS), FIRST_WARNINGS)
+    monkeypatch.chdir(elsewhere)
+    assert perfhistory(capsys, "--root", str(sample), "report", "--baseline", "first") == expected
+    assert perfhistory(capsys, "--root", "../sample", "report", "--baseline", "first") == expected
+    # `run` and `record` act in the root, and not in the current directory
+    assert perfhistory(capsys, "--root", "../sample", "run", "first").status == 0
+    assert (sample / "ran-first").exists()
+    output = perfhistory(
+        capsys,
+        "--root",
+        "../sample",
+        "record",
+        "first",
+        "The first entry",
+        "--date",
+        "2026-11-27 10:00",
+        "--machine",
+        "box",
+    )
+    assert output == Output(0, f"recorded first in {HISTORY}\n", FIRST_WARNINGS)
+    assert (sample / HISTORY).read_bytes() == (EXPECTED / "history.csv").read_bytes()
+    assert list(elsewhere.iterdir()) == [elsewhere / "nothing"]
+    assert list((elsewhere / "nothing").iterdir()) == []
+
+
+# report
+
+
+def test_report(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    before = files(sample)
+    assert perfhistory(capsys, "report", "--baseline", "first") == Output(
+        0, report(SEARCH_TABLE_NO_TRENDS), FIRST_WARNINGS
+    )
+    assert files(sample) == before
+    # the trend cells are those of the history as it is
+    record_first(capsys)
+    before = files(sample)
+    assert perfhistory(capsys, "report", "--baseline", "first") == Output(
+        0, report(SEARCH_TABLE), FIRST_WARNINGS
+    )
+    assert files(sample) == before
+    # two shown tables, each in the settings' order
+    change_settings(
+        sample, "show = false\n", 'show = true\ncolumns = [{ head = "Words", metric = "words" }]\n'
+    )
+    before = files(sample)
+    assert perfhistory(capsys, "report", "--baseline", "first") == Output(
+        0,
+        report(SEARCH_TABLE) + "### inputs\n\n| Words |\n|---:|\n| 1,000 |\n\n",
+        FIRST_WARNINGS,
+    )
+    assert files(sample) == before
+
+
+def test_report_without_a_baseline_reads_new(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    before = files(sample)
+    assert perfhistory(capsys, "report") == Output(
+        1,
+        "",
+        "error: no criterion results for the baseline new under target/criterion; "
+        "run the benchmarks first\n",
+    )
+    assert files(sample) == before
+
+
+# record
+
+
+def test_record(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    output = record_first(capsys)
+    assert output.err == FIRST_WARNINGS
+    assert (sample / HISTORY).read_bytes() == (EXPECTED / "history.csv").read_bytes()
+    assert (sample / PAGE).read_bytes() == (EXPECTED / "benchmarks.md").read_bytes()
+    images = sorted(p.name for p in (sample / TRENDS).iterdir())
+    assert images == sorted(p.name for p in (EXPECTED / "trend").iterdir())
+    for name in images:
+        assert (sample / TRENDS / name).read_bytes() == (EXPECTED / "trend" / name).read_bytes()
+    assert (sample / "docs/bounds.tsv").read_bytes() == (sample / "target/bounds.tsv").read_bytes()
+
+
+def test_record_checks_the_page_first(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    change(sample / PAGE, WORDS_REGION, "")
+    before = files(sample)
+    output = perfhistory(
+        capsys,
+        "record",
+        "first",
+        "The first entry",
+        "--date",
+        "2026-11-27 10:00",
+        "--machine",
+        "box",
+    )
+    assert output == Output(1, "", FIRST_WARNINGS + f"error: {PAGE}: no region for words\n")
+    assert files(sample) == before
+    assert not (sample / HISTORY).exists()
+    assert not (sample / "docs/bounds.tsv").exists()
+    assert not (sample / TRENDS).exists()
+
+
+def test_record_warns_only_after_the_check(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    record_first(capsys)
+    change(sample / PAGE, WORDS_REGION_FILLED, "")
+    before = files(sample)
+    # `replacing the entry first` and the machine's warning would be due, after the check
+    output = perfhistory(
+        capsys,
+        "record",
+        "first",
+        "The first entry",
+        "--date",
+        "2026-11-27 10:00",
+        "--machine",
+        "other",
+    )
+    assert output == Output(1, "", FIRST_WARNINGS + f"error: {PAGE}: no region for words\n")
+    assert files(sample) == before
+
+
+def test_record_checks_the_formats(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    change(
+        sample / "target/memory.tsv",
+        "query/t4/small\tpeak_bytes\t455000",
+        "query/t4/small\tpeak_bytes\tbig",
+    )
+    change_settings(
+        sample,
+        '{ head = "Peak", metric = "peak_bytes" }',
+        '{ head = "Peak", metric = "peak_bytes", format = "bytes" }',
+    )
+    before = files(sample)
+    output = perfhistory(
+        capsys,
+        "record",
+        "first",
+        "The first entry",
+        "--date",
+        "2026-11-27 10:00",
+        "--machine",
+        "box",
+    )
+    assert output == Output(
+        1,
+        "",
+        FIRST_WARNINGS
+        + "error: query/t4/small: peak_bytes is text, and the column Peak is bytes\n",
+    )
+    assert files(sample) == before
+    assert not (sample / HISTORY).exists()
+
+
+def test_record_keeps_the_entry_when_a_block_fails(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    words = (sample / "words.py").read_bytes()
+    sample_page = (sample / PAGE).read_bytes()
+    (sample / "words.py").write_text("raise SystemExit(4)\n", encoding="utf-8")
+    # the check runs no block, so the entry is recorded and the artifact copied before the block
+    # fails; the page is not written, and the trends, which come after it, are not
+    output = perfhistory(
+        capsys,
+        "record",
+        "first",
+        "The first entry",
+        "--date",
+        "2026-11-27 10:00",
+        "--machine",
+        "box",
+    )
+    assert output == Output(1, "", FIRST_WARNINGS + "error: the block words failed: status 4\n")
+    assert (sample / HISTORY).read_bytes() == (EXPECTED / "history.csv").read_bytes()
+    assert (sample / "docs/bounds.tsv").read_bytes() == (sample / "target/bounds.tsv").read_bytes()
+    assert (sample / PAGE).read_bytes() == sample_page
+    assert not (sample / TRENDS).exists()
+    # the block put right, `page` fills the page and writes the trends
+    (sample / "words.py").write_bytes(words)
+    images = sorted(p.name for p in (EXPECTED / "trend").iterdir())
+    assert perfhistory(capsys, "page") == Output(
+        0, f"wrote {PAGE}\n" + "".join(f"wrote {TRENDS}/{name}\n" for name in images), ""
+    )
+    assert (sample / PAGE).read_bytes() == (EXPECTED / "benchmarks.md").read_bytes()
+    for name in images:
+        assert (sample / TRENDS / name).read_bytes() == (EXPECTED / "trend" / name).read_bytes()
+
+
+def test_record_warns_of_another_machine(
+    second: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(second)
+    assert own_warnings(record_first(capsys).err) == []
+    after_first = (second / HISTORY).read_bytes()
+    output = record_second(capsys, machine="other")
+    assert own_warnings(output.err) == [
+        "warning: the latest entry was measured on box and this one on other"
+    ]
+    latest = history(second).entries[-1]
+    assert (latest.id, latest.machine) == ("second", "other")
+    # the same machine: no warning
+    (second / HISTORY).write_bytes(after_first)
+    assert own_warnings(record_second(capsys).err) == []
+    assert [e.id for e in history(second).entries] == ["first", "second"]
+
+
+def test_record_warns_of_what_is_gone(
+    second: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(second)
+    record_first(capsys)
+    after_first = (second / HISTORY).read_bytes()
+    settings = (second / "perfhistory.toml").read_text(encoding="utf-8")
+    top10 = second / "target/criterion/query/top10/small/second"
+    shutil.rmtree(top10)
+    gone_top10 = [
+        "warning: time_ns of query/top10/small was in the latest entry and has no result now",
+        "warning: elements of query/top10/small was in the latest entry and has no result now",
+    ]
+    # after the machine's warning, when both are due
+    output = record_second(capsys, machine="other")
+    assert own_warnings(output.err) == [
+        "warning: the latest entry was measured on box and this one on other",
+        *gone_top10,
+    ]
+    latest = history(second).entries[-1]
+    assert latest.id == "second"
+    assert "query/top10/small" not in [r.key for r in latest.results]
+    (second / HISTORY).write_bytes(after_first)
+    assert own_warnings(record_second(capsys).err) == gone_top10
+    # no row of the settings stands for the key any longer
+    (second / HISTORY).write_bytes(after_first)
+    change_settings(second, '  { key = "query/top10/{}", label = ["`top(10)`"] },\n', "")
+    assert own_warnings(record_second(capsys).err) == []
+    # a key no row stands for does not end the warnings of the keys after it in the entry, as
+    # `query/t4/large` is after `query/top10/small`
+    (second / HISTORY).write_bytes(after_first)
+    t4_large = second / "target/criterion/query/t4/large/second"
+    shutil.move(t4_large, second / "t4-large-second")
+    assert own_warnings(record_second(capsys).err) == [
+        "warning: time_ns of query/t4/large was in the latest entry and has no result now",
+    ]
+    shutil.move(second / "t4-large-second", t4_large)
+    (second / "perfhistory.toml").write_text(settings, encoding="utf-8")
+    # a key whose time is gone and whose counts are still there
+    (second / HISTORY).write_bytes(after_first)
+    shutil.copytree(second / "target/criterion/query/top10/small/first", top10)
+    shutil.rmtree(second / "target/criterion/query/t4/small/second")
+    assert own_warnings(record_second(capsys).err) == [
+        "warning: time_ns of query/t4/small was in the latest entry and has no result now",
+        "warning: elements of query/t4/small was in the latest entry and has no result now",
+    ]
+
+
+def test_record_warns_of_replacing(
+    second: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(second)
+    record_first(capsys)
+    # an id the history lacks
+    assert own_warnings(record_second(capsys).err) == []
+    # before the machine's warning, when both are due
+    output = record_first(capsys, machine="other")
+    assert own_warnings(output.err) == [
+        "warning: replacing the entry first",
+        "warning: the latest entry was measured on box and this one on other",
+    ]
+    assert [e.id for e in history(second).entries] == ["second", "first"]
+    output = record_first(capsys, machine="other")
+    assert own_warnings(output.err) == ["warning: replacing the entry first"]
+    assert [e.id for e in history(second).entries] == ["second", "first"]
+
+
+def test_record_defaults(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+
+    def latest(*args: str) -> tuple[str, str]:
+        """Records `first` with `args`, and gives the date and the machine recorded."""
+        output = perfhistory(capsys, "record", "first", "The first entry", *args)
+        assert output.status == 0, output.err
+        entry = history(sample).entries[-1]
+        return entry.date, entry.machine
+
+    # no --date: now, in the history's form
+    start = datetime.now().replace(second=0, microsecond=0)
+    date, _ = latest("--machine", "box")
+    end = datetime.now()
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", date)
+    assert start <= datetime.strptime(date, "%Y-%m-%d %H:%M") <= end
+    # a date typed otherwise is recorded in the history's form
+    assert latest("--date", "2026-1-5 9:05")[0] == "2026-01-05 09:05"
+    # a year before 1000 keeps the form's four digits
+    assert latest("--date", "0999-01-05 09:05")[0] == "0999-01-05 09:05"
+    # the machine
+    assert latest()[1] == "unnamed"
+    monkeypatch.setenv("PERFHISTORY_MACHINE", "lab")
+    assert latest()[1] == "lab"
+    assert latest("--machine", "box")[1] == "box"
+    assert latest("--machine", "")[1] == "lab"
+    monkeypatch.setenv("PERFHISTORY_MACHINE", "")
+    assert latest()[1] == "unnamed"
+    monkeypatch.delenv("PERFHISTORY_MACHINE")
+    assert latest("--machine", "")[1] == "unnamed"
+    # the machine checked is the one chosen: the option's, when the environment's is not one line
+    monkeypatch.setenv("PERFHISTORY_MACHINE", "a\nb")
+    assert latest("--machine", "box")[1] == "box"
+
+
+def test_record_takes_a_version_as_an_id(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    for path in CRITERION_FIRST:
+        shutil.copytree(sample / path, sample / path.replace("/first", "/v0.2.0-rc_1"))
+    record(capsys, "v0.2.0-rc_1", "A release", "2026-11-27 10:00")
+    assert [e.id for e in history(sample).entries] == ["v0.2.0-rc_1"]
+
+
+@pytest.mark.parametrize(
+    ("args", "environment", "message"),
+    [
+        (
+            ["a/b", "x"],
+            None,
+            'the entry id a/b must be letters, digits, ".", "_" and "-", '
+            "and start with a letter or a digit",
+        ),
+        (
+            [".hidden", "x"],
+            None,
+            'the entry id .hidden must be letters, digits, ".", "_" and "-", '
+            "and start with a letter or a digit",
+        ),
+        (["new", "x"], None, 'the entry id can\'t be "new"'),
+        (["base", "x"], None, 'the entry id can\'t be "base"'),
+        (["change", "x"], None, 'the entry id can\'t be "change"'),
+        (["report", "x"], None, 'the entry id can\'t be "report"'),
+        (["first", "x", "--date", "2026-11-27"], None, '--date must be "YYYY-MM-DD HH:MM"'),
+        # the checks in the page's order: the id, the date, the machine, then the entry
+        (["new", ""], None, 'the entry id can\'t be "new"'),
+        (["first", "", "--date", "x"], None, '--date must be "YYYY-MM-DD HH:MM"'),
+        (["first", ""], None, "the entry must be one line of text"),
+        (["first", "a\nb"], None, "the entry must be one line of text"),
+        (["first", "a\rb"], None, "the entry must be one line of text"),
+        (["first", "x", "--machine", "a\nb"], None, "the machine must be one line of text"),
+        (["first", "x", "--machine", "a\rb"], None, "the machine must be one line of text"),
+        (["first", "x"], "a\nb", "the machine must be one line of text"),
+    ],
+    ids=[
+        "slash",
+        "dot-first",
+        "new",
+        "base",
+        "change",
+        "report",
+        "date-alone",
+        "id-before-entry",
+        "date-before-entry",
+        "entry-empty",
+        "entry-lf",
+        "entry-cr",
+        "machine-lf",
+        "machine-cr",
+        "environment-lf",
+    ],
+)
+def test_record_usage_errors(
+    args: list[str],
+    environment: str | None,
+    message: str,
+    sample: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(sample)
+    if environment is not None:
+        monkeypatch.setenv("PERFHISTORY_MACHINE", environment)
+    before = files(sample)
+    usage_error(perfhistory(capsys, "record", *args), message)
+    assert files(sample) == before
+
+
+# page
+
+
+def test_page(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    before = files(sample)
+    assert perfhistory(capsys, "page") == Output(
+        1, "", "error: the history has no entry; record one first\n"
+    )
+    assert files(sample) == before
+    record_first(capsys)
+    change(sample / PAGE, "| 336 ns |", "| 1 ns |")
+    assert perfhistory(capsys, "page") == Output(0, f"wrote {PAGE}\n", "")
+    assert (sample / PAGE).read_bytes() == (EXPECTED / "benchmarks.md").read_bytes()
+    assert perfhistory(capsys, "page") == Output(0, f"{PAGE} is up to date\n", "")
+    # a line outside every region is the project's own
+    change(sample / PAGE, "Between.\n", "Between, changed.\n")
+    assert perfhistory(capsys, "page") == Output(0, f"{PAGE} is up to date\n", "")
+    assert "Between, changed.\n" in (sample / PAGE).read_text(encoding="utf-8")
+    change(sample / PAGE, "Between, changed.\n", "Between.\n")
+    # `page` writes the trends too, and names each that was stale, in sorted order: here not the
+    # order the table shows them in, which has `query-top10-small` before `query-t4-large`
+    large = sample / TRENDS / "query-t4-large.time_ns.svg"
+    top10 = sample / TRENDS / "query-top10-small.time_ns.svg"
+    large.unlink()
+    top10.write_text("<svg/>\n", encoding="utf-8")
+    assert perfhistory(capsys, "page") == Output(
+        0,
+        f"{PAGE} is up to date\nwrote {TRENDS}/{large.name}\nwrote {TRENDS}/{top10.name}\n",
+        "",
+    )
+    for image in (large, top10):
+        assert image.read_bytes() == (EXPECTED / "trend" / image.name).read_bytes()
+    # the page and a trend both stale: the page's line first
+    change(sample / PAGE, "| 336 ns |", "| 1 ns |")
+    large.unlink()
+    assert perfhistory(capsys, "page") == Output(
+        0, f"wrote {PAGE}\nwrote {TRENDS}/{large.name}\n", ""
+    )
+    assert (sample / PAGE).read_bytes() == (EXPECTED / "benchmarks.md").read_bytes()
+    assert large.read_bytes() == (EXPECTED / "trend" / large.name).read_bytes()
+
+
+def test_page_check(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    assert perfhistory(capsys, "page", "--check") == Output(
+        1, "", "error: the history has no entry; record one first\n"
+    )
+    record_first(capsys)
+    for path in sample.rglob("*"):
+        os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+    before = files(sample)
+    assert perfhistory(capsys, "page", "--check") == Output(0, f"{PAGE} is up to date\n", "")
+    assert files(sample) == before
+    assert all(p.stat().st_mtime_ns == 1_000_000_000 for p in sample.rglob("*"))
+    # a line changed by hand inside a region
+    change(sample / PAGE, "| 336 ns |", "| 1 ns |")
+    edited = (sample / PAGE).read_bytes()
+    assert perfhistory(capsys, "page", "--check") == Output(
+        1, "", f"error: {PAGE} {NOT_UP_TO_DATE}\n"
+    )
+    assert (sample / PAGE).read_bytes() == edited
+    # the page is named before a stale trend
+    large = sample / TRENDS / "query-t4-large.time_ns.svg"
+    top10 = sample / TRENDS / "query-top10-small.time_ns.svg"
+    large.unlink()
+    assert perfhistory(capsys, "page", "--check") == Output(
+        1, "", f"error: {PAGE} {NOT_UP_TO_DATE}\n"
+    )
+    # the page right, and trend images missing or changed: the first in sorted order
+    shutil.copyfile(EXPECTED / "benchmarks.md", sample / PAGE)
+    top10.write_text("<svg/>\n", encoding="utf-8")
+    assert perfhistory(capsys, "page", "--check") == Output(
+        1, "", f"error: {TRENDS}/query-t4-large.time_ns.svg {NOT_UP_TO_DATE}\n"
+    )
+    assert not large.exists()
+    shutil.copyfile(EXPECTED / "trend" / large.name, large)
+    assert perfhistory(capsys, "page", "--check") == Output(
+        1, "", f"error: {TRENDS}/query-top10-small.time_ns.svg {NOT_UP_TO_DATE}\n"
+    )
+    assert top10.read_text(encoding="utf-8") == "<svg/>\n"
+    # it runs the blocks
+    shutil.copyfile(EXPECTED / "trend" / top10.name, top10)
+    (sample / "words.py").write_text("raise SystemExit(4)\n", encoding="utf-8")
+    assert perfhistory(capsys, "page", "--check") == Output(
+        1, "", "error: the block words failed: status 4\n"
+    )
+
+
+# compare
+
+COMPARE_HEAD = "| Key | Metric | first | second | Change |\n|---|---|---:|---:|---:|\n"
+COMPARE_ROW = "| `query/t4/small` | time_ns | 336 ns | 300 ns | -10.7% |\n"
+
+
+def test_compare(
+    second: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(second)
+    # no entry: without ids, too few; with them, the first that the history lacks
+    assert perfhistory(capsys, "compare") == Output(
+        1, "", "error: the history has fewer than two entries\n"
+    )
+    assert perfhistory(capsys, "compare", "first", "second") == Output(
+        1, "", f"error: no entry first in {HISTORY}\n"
+    )
+    record_first(capsys)
+    assert perfhistory(capsys, "compare") == Output(
+        1, "", "error: the history has fewer than two entries\n"
+    )
+    assert perfhistory(capsys, "compare", "first", "second") == Output(
+        1, "", f"error: no entry second in {HISTORY}\n"
+    )
+    record_second(capsys)
+    before = files(second)
+    expected = Output(0, COMPARE_HEAD + COMPARE_ROW, "")
+    assert perfhistory(capsys, "compare") == expected
+    assert perfhistory(capsys, "compare", "first", "second") == expected
+    assert perfhistory(capsys, "compare", "second", "first") == Output(
+        0,
+        "| Key | Metric | second | first | Change |\n"
+        "|---|---|---:|---:|---:|\n"
+        "| `query/t4/small` | time_ns | 300 ns | 336 ns | +12.0% |\n",
+        "",
+    )
+    usage_error(perfhistory(capsys, "compare", "first"), "compare takes two entries or none")
+    usage_error(
+        perfhistory(capsys, "compare", "--baseline", "other", "first"),
+        "compare takes two entries or none",
+    )
+    # the first of A and B that the history lacks
+    for args, missing in (
+        (["none", "first"], "none"),
+        (["first", "none"], "none"),
+        (["x", "y"], "x"),
+    ):
+        assert perfhistory(capsys, "compare", *args) == Output(
+            1, "", f"error: no entry {missing} in {HISTORY}\n"
+        )
+    assert files(second) == before
+
+
+def test_compare_warns_of_two_machines(
+    second: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(second)
+    record_first(capsys)
+    record_second(capsys, machine="other")
+    assert perfhistory(capsys, "compare") == Output(
+        0, COMPARE_HEAD + COMPARE_ROW, "warning: first was measured on box and second on other\n"
+    )
+
+
+def test_compare_warns_of_a_key_in_one_entry(
+    second: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(second)
+    record_first(capsys)
+    record_second(capsys)
+    assert perfhistory(capsys, "compare", "first", "second") == Output(
+        0, COMPARE_HEAD + COMPARE_ROW, ""
+    )
+    # `third`: no `query/top10/small`, and a key that `second` lacks
+    for path in CRITERION_FIRST:
+        if "top10" not in path:
+            shutil.copytree(
+                second / path.replace("/first", "/second"),
+                second / path.replace("/first", "/third"),
+            )
+    change_settings(
+        second,
+        'rows = [{ key = "inputs/small" }]',
+        'rows = [{ key = "inputs/small" }, { key = "extra" }]',
+    )
+    record(capsys, "third", "Another", "2026-11-29 10:00", machine="other")
+    expected = Output(
+        0,
+        "| Key | Metric | second | third | Change |\n|---|---|---:|---:|---:|\n",
+        "warning: second was measured on box and third on other\n"
+        "warning: query/top10/small is only in second\n"
+        "warning: extra is only in third\n",
+    )
+    assert perfhistory(capsys, "compare", "second", "third") == expected
+    assert perfhistory(capsys, "compare") == expected
+
+
+def test_compare_with_a_run(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    # with no entry, nothing is collected, and so nothing is warned of
+    assert perfhistory(capsys, "compare", "--baseline", "other") == Output(
+        1, "", "error: the history has no entry; record one first\n"
+    )
+    # a value that a records source wrote with more figures than `history_value` keeps
+    with (sample / "target/memory.tsv").open("a", encoding="utf-8") as memory:
+        memory.write("query/t4/large\tratio\t12.3456789\n")
+    record_first(capsys)
+    before = files(sample)
+    output = perfhistory(capsys, "compare", "--baseline", "other")
+    assert output.status == 0
+    assert output.out == (
+        "| Key | Metric | first | other | Change |\n"
+        "|---|---|---:|---:|---:|\n"
+        "| `query/t4/small` | time_ns | 336 ns | 300 ns | -10.7% |\n"
+    )
+    assert own_warnings(output.err) == ["warning: query/top10/small is only in first"]
+    assert files(sample) == before
+    # the run's interval, 295 ns to 332 ns, overlaps the entry's, 330 ns to 343 ns
+    estimates = sample / "target/criterion/query/t4/small/other/estimates.json"
+    data = json.loads(estimates.read_text(encoding="utf-8"))
+    data["mean"]["confidence_interval"]["upper_bound"] = 5312.0
+    estimates.write_text(json.dumps(data), encoding="utf-8")
+    output = perfhistory(capsys, "compare", "--baseline", "other")
+    assert output.status == 0
+    assert output.out == (
+        "| Key | Metric | first | other | Change |\n"
+        "|---|---|---:|---:|---:|\n"
+        "| `query/t4/small` | time_ns | 336 ns | 300 ns | -10.7% (intervals overlap) |\n"
+    )
+    usage_error(
+        perfhistory(capsys, "compare", "first", "second", "--baseline", "other"),
+        "--baseline takes no A and B",
+    )
+
+
+# rename
+
+RENAMED_SMALL = (
+    "| `small` | threshold 4 | 300 ns | 295 ns–305 ns | 2,049,880 | 455 KB "
+    "| ![trend](trend/query-threshold4-small.time_ns.svg) |\n"
+)
+TOP10_SMALL = (
+    "| `small` | `top(10)` | 1.35 µs | 1.34 µs–1.37 µs |  |  "
+    "| ![trend](trend/query-top10-small.time_ns.svg) |\n"
+)
+RENAMED_LARGE = (
+    "| `large` | threshold 4 | 25.1 ms | 24.9 ms–25.3 ms | 123,456,789 | 1 MB "
+    "| ![trend](trend/query-threshold4-large.time_ns.svg) |\n"
+)
+SEARCH_HEAD = (
+    "| List | Search | Time | 95% interval | Instructions | Peak | Trend |\n"
+    "|---|---|---:|---:|---:|---:|---|\n"
+)
+
+
+def test_rename(
+    second: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(second)
+    # no history: no row has the key
+    assert perfhistory(capsys, "rename", "query/t4/small", "query/t4/x") == Output(
+        1, "", f"error: no key query/t4/small in {HISTORY}\n"
+    )
+    assert not (second / HISTORY).exists()
+    record_first(capsys)
+    record_second(capsys)
+    change_settings(second, 'key = "query/t4/{}"', 'key = "query/threshold4/{}"')
+    before = files(second)
+    # errors, each writing nothing
+    assert perfhistory(capsys, "rename", "query/t4/x", "query/t4/y") == Output(
+        1, "", f"error: no key query/t4/x in {HISTORY}\n"
+    )
+    usage_error(
+        perfhistory(capsys, "rename", "query/t4/small", ""),
+        "a key is text with no tab and no line break",
+    )
+    for new in ("query/t4\tsmall", "query/t4\nsmall", "query/t4\rsmall"):
+        usage_error(
+            perfhistory(capsys, "rename", "query/t4/small", new),
+            "a key is text with no tab and no line break",
+        )
+    usage_error(
+        perfhistory(capsys, "rename", "query/t4/small", "query/t4/small"),
+        "OLD and NEW are the same key",
+    )
+    assert files(second) == before
+    # the row of `small` alone, under the new key, which keeps its trend
+    assert perfhistory(capsys, "rename", "query/t4/small", "query/threshold4/small") == Output(
+        0, f"renamed query/t4/small to query/threshold4/small in 12 rows of {HISTORY}\n", ""
+    )
+    assert (second / PAGE).read_text(encoding="utf-8") == page_with(
+        SEARCH_HEAD + RENAMED_SMALL + TOP10_SMALL
+    )
+    assert (second / TRENDS / "query-threshold4-small.time_ns.svg").read_text(encoding="utf-8") == (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20" viewBox="0 0 80 20">'
+        '<polyline points="3.0,3.0 77.0,17.0" fill="none" stroke="#888888" stroke-width="1.2"/>'
+        '<circle cx="77.0" cy="17.0" r="2.2" fill="#888888"/></svg>\n'
+    )
+    assert perfhistory(capsys, "rename", "query/t4/large", "query/threshold4/large") == Output(
+        0, f"renamed query/t4/large to query/threshold4/large in 10 rows of {HISTORY}\n", ""
+    )
+    assert (second / PAGE).read_text(encoding="utf-8") == page_with(
+        SEARCH_HEAD + RENAMED_SMALL + TOP10_SMALL + RENAMED_LARGE
+    )
+    keys = {r.key for e in history(second).entries for r in e.results}
+    assert "query/t4/small" not in keys and "query/t4/large" not in keys
+
+
+# run
+
+
+@pytest.mark.parametrize(
+    ("entry_id", "message"),
+    [
+        ("new", 'the entry id can\'t be "new"'),
+        ("base", 'the entry id can\'t be "base"'),
+        ("change", 'the entry id can\'t be "change"'),
+        ("report", 'the entry id can\'t be "report"'),
+        (
+            "a/b",
+            'the entry id a/b must be letters, digits, ".", "_" and "-", '
+            "and start with a letter or a digit",
+        ),
+    ],
+    ids=["new", "base", "change", "report", "slash"],
+)
+def test_run_usage_errors(
+    entry_id: str,
+    message: str,
+    sample: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(sample)
+    before = files(sample)
+    usage_error(perfhistory(capsys, "run", entry_id), message)
+    assert files(sample) == before
+
+
+def test_run(
+    sample: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `capfd` captures the process's own streams, which the commands write to, as `capsys` does
+    # not: so what they print is seen, and `run` prints nothing of its own
+    # in the root, from a directory below it
+    monkeypatch.chdir(sample / "docs")
+    assert perfhistory(capfd, "run", "first") == Output(0, "", "")
+    assert (sample / "ran-first").exists()
+    assert not (sample / "docs/ran-first").exists()
+    (sample / "ran-first").unlink()
+    # the second command renames what the first wrote, so it ran after it
+    change_settings(sample, FIRST_RUN, FIRST_RUN + "\n\n[[run]]\n" + SECOND_RUN)
+    assert perfhistory(capfd, "run", "first") == Output(0, "", "")
+    assert not (sample / "ran-first").exists()
+    assert (sample / "then-first").exists()
+    # the commands' output is the terminal's, not taken and dropped
+    change_settings(sample, FIRST_RUN + "\n\n[[run]]\n" + SECOND_RUN, TERMINAL_RUN)
+    assert perfhistory(capfd, "run", "first") == Output(0, "out\n", "err\n")
+
+
+def test_run_stops_at_a_failure(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    settings = (sample / "perfhistory.toml").read_text(encoding="utf-8")
+    failing = r'command = "python3 -c \"raise SystemExit(3)\" {id}"'
+    change_settings(sample, FIRST_RUN, failing + "\n\n[[run]]\n" + FIRST_RUN)
+    assert perfhistory(capsys, "run", "first") == Output(
+        1, "", 'error: the command python3 -c "raise SystemExit(3)" {id} failed: status 3\n'
+    )
+    assert not (sample / "ran-first").exists()
+    # a command that can't be started: the OSError's strerror
+    (sample / "perfhistory.toml").write_text(settings, encoding="utf-8")
+    missing = 'command = "perfhistory-no-such-program {id}"'
+    change_settings(sample, FIRST_RUN, missing + "\n\n[[run]]\n" + FIRST_RUN)
+    assert perfhistory(capsys, "run", "first") == Output(
+        1,
+        "",
+        "error: the command perfhistory-no-such-program {id} failed: No such file or directory\n",
+    )
+    assert not (sample / "ran-first").exists()
+
+
+def test_run_with_no_command(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    change_settings(sample, "[[run]]\n" + FIRST_RUN + "\n\n", "")
+    assert perfhistory(capsys, "run", "first") == Output(
+        1, "", "error: perfhistory.toml has no run command\n"
+    )
+
+
+# errors
+
+
+@pytest.mark.parametrize("args", COMMANDS_WITH_A_ROOT, ids=COMMAND_IDS)
+def test_an_error_is_printed_once(
+    args: list[str],
+    sample: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(sample)
+    settings = sample / "perfhistory.toml"
+    settings.write_text('color = "red"\n' + settings.read_text(encoding="utf-8"), encoding="utf-8")
+    before = files(sample)
+    assert perfhistory(capsys, *args) == Output(
+        1, "", "error: perfhistory.toml: unknown key color\n"
+    )
+    assert files(sample) == before

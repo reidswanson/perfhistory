@@ -1,0 +1,6 @@
+Next:
+  1. In perfhistory.toml, replace the examples with this project's benchmarks.
+  2. In {page}, write each section, with a region for each table.
+  3. perfhistory run baseline, then perfhistory record baseline "The baseline".
+  4. Tell the project's contributors: add to its CLAUDE.md or contributing page that a change
+     which moves the numbers records an entry in the same commit.
