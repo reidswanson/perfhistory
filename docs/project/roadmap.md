@@ -13,9 +13,6 @@ A finished task moves to [changelog.md](changelog.md) in the same commit as the 
 - **An explorer page,** one HTML file drawn with plotly and not committed: every key and metric of the history, each series shown or hidden, as it is or against the first entry.
 - **Both behind an extra,** `perfhistory[charts]`, so that a project with tables and trends alone installs nothing more.
   `page --check` compares a chart by a hash of what it was drawn from, kept in the image, since matplotlib's output differs between its versions.
-- **One rule for the paths written,** in the place of the list of pairs in [the specification](../spec.md#the-rules): of the places a command writes or must leave as they are (`page`, `history`, each artifact's `to`, the `.tmp` file of each, `trends`, a trend image's path and `perfhistory.toml`), none is another or below another, but for a page or a history inside `trends` that is not a trend image's path.
-  The list grew a pair at a time, and each review of it found a pair it had missed; the one rule changes some of the errors' messages.
-  The list now refuses exactly what that rule does; a property test that compares `read_settings` with a model of the places written, whether or not the settings load, shows the two agree, and is written first.
 
 ## Proposed
 

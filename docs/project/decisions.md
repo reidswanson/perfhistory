@@ -6,6 +6,14 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-02: One rule for the paths written
+
+- **Decided:** the paths that a command writes or must leave are a list of places, and no place is another, another's `.tmp` file, or inside either, but for a page, a history or `perfhistory.toml` inside `trends`.
+  Two forms of message, `is the same path as` and `is inside`, name every fault but a trend image's path.
+- **Why:** the list of pairs grew a pair at a time, and each review of it found a pair it had missed; a later kind of path is a place added, and no pair.
+- **Costs:** three messages changed their wording in 0.1.1, and which of two faults is reported first.
+- **Alternatives:** keeping every message as it was, which needs a special case of the rule for each; refusing a page inside `trends` too, which would refuse a project whose `trends` is its docs directory; allowing an artifact's `to` inside `trends` where it is no trend image's path, as a page is, which would make one exception for every file, but would load settings that 0.1.0 refused, where this release changes no outcome, and would let a project copy its own files into the directory that `perfhistory` draws into.
+
 ## 2026-12-01: A change is compared under an id of its own
 
 - **Decided:** a change is run under the id it would be recorded as, `perfhistory run <id>`, and compared with the latest entry by `perfhistory compare --baseline <id>`; if it moved the numbers, `perfhistory record <id>` records that run with no second one.

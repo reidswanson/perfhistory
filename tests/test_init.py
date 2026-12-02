@@ -123,10 +123,10 @@ def test_page_option(
         assert list(empty.iterdir()) == [], text
     # a --page whose perfhistory.toml would not load: the settings' problem
     for text, problem in (
-        ("perfhistory.toml", "page is perfhistory.toml"),
+        ("perfhistory.toml", "page is the same path as perfhistory.toml"),
         ("docs/history.csv", "history is the same path as page"),
-        # the page's own fault, holding trends, before its pair with the history
-        ("docs/", "trends is inside page"),
+        # the history beside the page is inside it, and is looked at before trends, which is too
+        ("docs/", "history is inside page"),
         # the root itself is not a file (docs/spec.md, "The rules")
         (".", "page must be a path below the root"),
         ("./", "page must be a path below the root"),

@@ -36,7 +36,7 @@ Tests come from [the specification](../spec.md), not from the code.
 - **The sample project,** `tests/sample/`, is a small project's files as a harness would leave them: a settings file, criterion's and gungraun's results, a records file and a page.
   A test copies it to a temporary directory and compares what the command writes, byte for byte, with the files of `tests/expected/`.
 - **Table tests** for a rule with many cases, as one `pytest.mark.parametrize` over the cases.
-- **Property tests** with [hypothesis](https://hypothesis.readthedocs.io/), for what holds on every input: that what the history writes of a number is read back as a number.
+- **Property tests** with [hypothesis](https://hypothesis.readthedocs.io/), for what holds on every input: that what the history writes of a number is read back as a number, and that `read_settings` refuses a set of paths exactly when a model of the places written does.
 
 ## Mutation testing
 

@@ -537,88 +537,91 @@ def _check_slugs(tables: tuple[Table, ...]) -> None:
                     _fail(f"the keys {other} and {key} share the trend image name {slug(key)}")
 
 
+@dataclass(frozen=True)
+class _Place:
+    """A path that a command writes or must leave as it is (`docs/spec.md`, "The rules")."""
+
+    name: str  # as a message gives it
+    path: str  # compared: normalized, and its case folded
+    kind: Literal["kept", "file", "directory"]
+    may_be_inside_images: bool  # perfhistory.toml, page and history: trends may hold it
+
+
 def _check_paths(page: str, history: str, trends: str, artifacts: tuple[Artifact, ...]) -> None:
-    """No file that perfhistory writes whole is one that another write replaces.
+    """No place is another, or another's `.tmp` file, or inside either.
 
-    None of the page, the history and the artifacts' `to` is `perfhistory.toml` or inside it;
-    an artifact's `to` is not inside `trends`, and neither the page nor the history is `trends`
-    or a trend image's path, or inside one; none holds `trends`, nor has a `.tmp` file that is
-    or holds it; no two are one file, and none is inside another or another's `.tmp` file; and
-    `trends` is neither `perfhistory.toml` nor inside it (`docs/spec.md`, "The rules").
+    But `perfhistory.toml`, the page and the history may be inside `trends` where none is a
+    trend image's path or inside one (`docs/spec.md`, "The rules").
     """
-    named = [("page", page, False), ("history", history, False)] + [
-        (f"artifact[{i}].to", artifact.to, True) for i, artifact in enumerate(artifacts)
+    _check_places(_places(page, history, trends, artifacts))
+
+
+def _places(page: str, history: str, trends: str, artifacts: tuple[Artifact, ...]) -> list[_Place]:
+    """The places of the settings, in the order they are looked at."""
+    return [
+        _Place(SETTINGS, SETTINGS, "kept", may_be_inside_images=True),
+        _Place("page", _compared(page), "file", may_be_inside_images=True),
+        _Place("history", _compared(history), "file", may_be_inside_images=True),
+        *(
+            _Place(f"artifact[{i}].to", _compared(artifact.to), "file", may_be_inside_images=False)
+            for i, artifact in enumerate(artifacts)
+        ),
+        _Place("trends", _compared(trends), "directory", may_be_inside_images=False),
     ]
-    folder = _compared(trends)
-    seen: list[tuple[str, str]] = []
-    # docs/spec.md, "The errors": one path at a time, each of its faults in turn, and then trends
-    for where, path, is_artifact in named:
-        compared = _compared(path)
-        tmp = f"{compared}.tmp"
-        if compared == SETTINGS:
-            _fail(f"{where} is {SETTINGS}")
-        if _is_below(compared, SETTINGS):
-            _fail(f"{where} is inside {SETTINGS}")
-        if is_artifact and _is_within(compared, folder):
-            _fail(f"{where} is inside trends")
-        if not is_artifact:
-            if compared == folder:
-                _fail(f"trends is the same path as {where}")
-            image = _trend_image(compared, folder)
+
+
+def _check_places(places: list[_Place]) -> None:
+    """Raises the first fault of two places, each looked at against those before it."""
+    for at, p in enumerate(places):
+        for q in places[:at]:
+            _check_pair(p, q)
+
+
+def _check_pair(p: _Place, q: _Place) -> None:
+    """Raises the first fault of a place `p` and a place `q` before it.
+
+    The faults are looked for in the order of `docs/spec.md`, "The errors".
+    """
+    p_tmp = f"{p.path}.tmp" if p.kind == "file" else None
+    q_tmp = f"{q.path}.tmp" if q.kind == "file" else None
+    if p.path == q.path:
+        _fail(f"{p.name} is the same path as {q.name}")
+    if p.path == q_tmp:
+        _fail(f"{p.name} is the same path as the .tmp file of {q.name}")
+    if q.path == p_tmp:
+        _fail(f"{q.name} is the same path as the .tmp file of {p.name}")
+    if _is_inside(p.path, q.path):
+        _fail(f"{p.name} is inside {q.name}")
+    if _is_inside(q.path, p.path):
+        if p.kind == "directory" and q.may_be_inside_images:
+            # a place that may be inside images, inside trends: allowed where it is no trend
+            # image's path (docs/spec.md, "The rules")
+            image = _trend_image(q.path, p.path)
             if image == "is":
-                _fail(f"{where} is a trend image's path")
+                _fail(f"{q.name} is a trend image's path")
             if image == "inside":
-                _fail(f"{where} is inside a trend image's path")
-        if _is_below(folder, compared):
-            _fail(f"trends is inside {where}")
-        if folder == tmp:
-            _fail(f"trends is the .tmp file of {where}")
-        if _is_below(folder, tmp):
-            _fail(f"trends is inside the .tmp file of {where}")
-        for other, before in seen:
-            if compared == before:
-                _fail(f"{where} is the same path as {other}")
-            if compared == f"{before}.tmp":
-                _fail(f"{where} is the .tmp file of {other}")
-            if before == tmp:
-                _fail(f"{other} is the .tmp file of {where}")
-            if _is_below(compared, before):
-                _fail(f"{where} is inside {other}")
-            if _is_below(before, compared):
-                _fail(f"{other} is inside {where}")
-            if _is_below(compared, f"{before}.tmp"):
-                _fail(f"{where} is inside the .tmp file of {other}")
-            if _is_below(before, tmp):
-                _fail(f"{other} is inside the .tmp file of {where}")
-        seen.append((where, compared))
-    if folder == SETTINGS:
-        _fail(f"trends is {SETTINGS}")
-    if _is_below(folder, SETTINGS):
-        _fail(f"trends is inside {SETTINGS}")
+                _fail(f"{q.name} is inside a trend image's path")
+        else:
+            _fail(f"{q.name} is inside {p.name}")
+    if q_tmp is not None and _is_inside(p.path, q_tmp):
+        _fail(f"{p.name} is inside the .tmp file of {q.name}")
+    if p_tmp is not None and _is_inside(q.path, p_tmp):
+        _fail(f"{q.name} is inside the .tmp file of {p.name}")
 
 
-def _is_within(path: str, folder: str) -> bool:
-    """Whether a compared path is the compared `folder` or below it; `.` holds every path."""
-    return folder == "." or path == folder or _is_below(path, folder)
-
-
-def _is_below(path: str, outer: str) -> bool:
-    """Whether a compared path is below the compared path `outer`, and not `outer` itself."""
-    return path.startswith(f"{outer}/")
+def _is_inside(path: str, outer: str) -> bool:
+    """Whether a compared path is below the compared `outer`; every path but `.` is inside `.`."""
+    return (outer == "." and path != ".") or path.startswith(f"{outer}/")
 
 
 def _trend_image(path: str, folder: str) -> Literal["is", "inside"] | None:
-    """Whether a compared path is a trend image's path, "is", or below one, "inside", or None.
+    """`"is"` when a compared path is a trend image's path, `"inside"` when inside one, or None.
 
-    A trend image's path is a file of `trends` itself whose name ends with `.svg`: the part of
-    the path right after the compared `folder` (`docs/spec.md`, "The rules").
+    The path is inside the compared `folder`, which is `trends`. A trend image's path is a file
+    of `trends` itself whose name ends with `.svg`: the part of the path right after `folder`
+    (`docs/spec.md`, "The rules").
     """
-    if folder == ".":
-        rest = path
-    elif _is_below(path, folder):
-        rest = path.removeprefix(f"{folder}/")
-    else:
-        return None
+    rest = path if folder == "." else path.removeprefix(f"{folder}/")
     parts = rest.split("/")
     if not parts[0].endswith(".svg"):
         return None

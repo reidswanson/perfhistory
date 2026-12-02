@@ -1,12 +1,15 @@
 """Tests of `settings`, from `docs/spec.md`, "The settings", and `tests/sample/`."""
 
 import json
+import posixpath
 import re
 import tomllib
 from importlib.resources import files
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from support import (
     FIRST_COLUMNS,
     FIRST_ROWS,
@@ -1608,8 +1611,8 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ),
         "artifact[1].to is the same path as artifact[0].to",
     ),
-    # a path's case is folded, a path and its `.tmp` are one file, none is perfhistory.toml, and
-    # no artifact's `to` is in trends (docs/spec.md, "The rules")
+    # a path's case is folded, a path and its `.tmp` are one file, none is the same path as
+    # perfhistory.toml, and no artifact's `to` is in trends (docs/spec.md, "The rules")
     (
         "artifact to the history in another case",
         SAMPLE,
@@ -1620,7 +1623,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         "artifact to the history's .tmp",
         SAMPLE,
         (('to = "docs/bounds.tsv"', 'to = "docs/history.csv.tmp"'),),
-        "artifact[0].to is the .tmp file of history",
+        "artifact[0].to is the same path as the .tmp file of history",
     ),
     (
         "the history an artifact's .tmp",
@@ -1631,19 +1634,19 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
                 'page = "docs/benchmarks.md"\nhistory = "docs/./bounds.tsv.TMP"\n',
             ),
         ),
-        "history is the .tmp file of artifact[0].to",
+        "history is the same path as the .tmp file of artifact[0].to",
     ),
     (
         "the page the .tmp of the history by default",
         SAMPLE,
         (('page = "docs/benchmarks.md"\n', 'page = "docs/history.csv.tmp"\n'),),
-        "page is the .tmp file of history",
+        "page is the same path as the .tmp file of history",
     ),
     (
         "artifact to perfhistory.toml",
         SAMPLE,
         (('to = "docs/bounds.tsv"', 'to = "perfhistory.toml"'),),
-        "artifact[0].to is perfhistory.toml",
+        "artifact[0].to is the same path as perfhistory.toml",
     ),
     (
         "history perfhistory.toml",
@@ -1654,13 +1657,13 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
                 'page = "docs/benchmarks.md"\nhistory = "./perfhistory.toml"\n',
             ),
         ),
-        "history is perfhistory.toml",
+        "history is the same path as perfhistory.toml",
     ),
     (
         "page perfhistory.toml in another case",
         SAMPLE,
         (('page = "docs/benchmarks.md"\n', 'page = "PerfHistory.toml"\n'),),
-        "page is perfhistory.toml",
+        "page is the same path as perfhistory.toml",
     ),
     (
         "artifact in trends",
@@ -1678,7 +1681,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         "artifact the trends' directory",
         SAMPLE,
         (('to = "docs/bounds.tsv"', 'to = "docs/trend/"'),),
-        "artifact[0].to is inside trends",
+        "trends is the same path as artifact[0].to",
     ),
     (
         "artifact in trends that are the root",
@@ -1693,16 +1696,16 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
             ('trends = "docs/trend"', 'trends = "."'),
             ('to = "docs/bounds.tsv"', 'to = "perfhistory.toml"'),
         ),
-        "artifact[0].to is perfhistory.toml",
+        "artifact[0].to is the same path as perfhistory.toml",
     ),
     (
-        "inside trends before the same path",
+        "an artifact the history before inside trends",
         SAMPLE,
         (
             ('trends = "docs/trend"', 'trends = "docs"'),
             ('to = "docs/bounds.tsv"', 'to = "docs/history.csv"'),
         ),
-        "artifact[0].to is inside trends",
+        "artifact[0].to is the same path as history",
     ),
     (
         # artifact[1].to has history as its .tmp, and is the .tmp of artifact[0].to
@@ -1718,10 +1721,9 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
                 'to = "docs/a"\n\n[[artifact]]\nfrom = "target/memory.tsv"\nto = "docs/a.tmp"',
             ),
         ),
-        "history is the .tmp file of artifact[1].to",
+        "history is the same path as the .tmp file of artifact[1].to",
     ),
-    # no path written is inside another, and no artifact's `to` holds trends (docs/spec.md,
-    # "The rules")
+    # no place is inside another (docs/spec.md, "The rules")
     (
         "artifact inside the history",
         SAMPLE,
@@ -1791,10 +1793,10 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         "trends is inside artifact[0].to",
     ),
     (
-        "holding trends before the page inside it",
+        "the page inside an artifact before the artifact holding trends",
         SAMPLE,
         (('to = "docs/bounds.tsv"', 'to = "docs"'),),
-        "trends is inside artifact[0].to",
+        "page is inside artifact[0].to",
     ),
     (
         "two keys of one slug before a path written twice",
@@ -1830,7 +1832,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         (('to = "docs/bounds.tsv"', 'to = "./."'),),
         "artifact[0].to must be a path below the root",
     ),
-    # neither the page nor the history is trends, holds it, or is a trend image's path
+    # trends is not the page or the history, nor inside either, and neither is a trend image's path
     (
         "trends the page",
         SAMPLE,
@@ -1838,13 +1840,13 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         "trends is the same path as page",
     ),
     (
-        "trends the page before an artifact the page",
+        "an artifact the page before trends the page",
         SAMPLE,
         (
             ('trends = "docs/trend"', 'trends = "docs/benchmarks.md"'),
             ('to = "docs/bounds.tsv"', 'to = "docs/benchmarks.md"'),
         ),
-        "trends is the same path as page",
+        "artifact[0].to is the same path as page",
     ),
     (
         "trends the page by default",
@@ -1894,13 +1896,13 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ),
         "page is a trend image's path",
     ),
-    # trends is not the .tmp file of a path written, nor below one, and not perfhistory.toml, nor
-    # below it (docs/spec.md, "The rules")
+    # trends is not the same path as a file's .tmp file or perfhistory.toml, nor inside either
+    # (docs/spec.md, "The rules")
     (
         "trends the history's .tmp",
         SAMPLE,
         (('trends = "docs/trend"', 'trends = "docs/history.csv.tmp"'),),
-        "trends is the .tmp file of history",
+        "trends is the same path as the .tmp file of history",
     ),
     (
         "trends inside the page's .tmp",
@@ -1912,13 +1914,13 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         "trends an artifact's .tmp",
         SAMPLE,
         (('trends = "docs/trend"', 'trends = "docs/bounds.tsv.tmp"'),),
-        "trends is the .tmp file of artifact[0].to",
+        "trends is the same path as the .tmp file of artifact[0].to",
     ),
     (
         "trends perfhistory.toml",
         SAMPLE,
         (('trends = "docs/trend"', 'trends = "perfhistory.toml"'),),
-        "trends is perfhistory.toml",
+        "trends is the same path as perfhistory.toml",
     ),
     (
         "trends inside perfhistory.toml in another case",
@@ -1926,7 +1928,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         (('trends = "docs/trend"', 'trends = "PerfHistory.toml/t"'),),
         "trends is inside perfhistory.toml",
     ),
-    # the order of one path's faults (docs/spec.md, "The errors")
+    # the order of the places (docs/spec.md, "The errors")
     (
         "the page perfhistory.toml before trends that are",
         SAMPLE,
@@ -1934,10 +1936,10 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
             ('page = "docs/benchmarks.md"', 'page = "perfhistory.toml"'),
             ('trends = "docs/trend"', 'trends = "perfhistory.toml"'),
         ),
-        "page is perfhistory.toml",
+        "page is the same path as perfhistory.toml",
     ),
     (
-        "trends the history before the page its .tmp",
+        "the page the history's .tmp before trends the history",
         SAMPLE,
         (
             (
@@ -1946,10 +1948,10 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
             ),
             ('trends = "docs/trend"', 'trends = "docs/x"'),
         ),
-        "trends is the same path as history",
+        "page is the same path as the .tmp file of history",
     ),
     (
-        "trends the history's .tmp before the history the page's",
+        "the history the page's .tmp before trends the history's .tmp",
         SAMPLE,
         (
             (
@@ -1958,10 +1960,10 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
             ),
             ('trends = "docs/trend"', 'trends = "docs/a.tmp.tmp"'),
         ),
-        "trends is the .tmp file of history",
+        "history is the same path as the .tmp file of page",
     ),
     (
-        "history a trend image's path before the page its .tmp",
+        "the page the history's .tmp before the history a trend image's path",
         SAMPLE,
         (
             (
@@ -1969,9 +1971,9 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
                 'page = "docs/trend/a.svg.tmp"\nhistory = "docs/trend/a.svg"\n',
             ),
         ),
-        "history is a trend image's path",
+        "page is the same path as the .tmp file of history",
     ),
-    # neither the page nor the history is below a trend image's path (docs/spec.md, "The rules")
+    # neither the page nor the history is inside a trend image's path (docs/spec.md, "The rules")
     (
         "history inside a trend image's path",
         SAMPLE,
@@ -1987,9 +1989,9 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ),
         "page is inside a trend image's path",
     ),
-    # the orders of holding trends, and of a root path (docs/spec.md, "The errors")
+    # the order of the places, and a path's own fault before them (docs/spec.md, "The errors")
     (
-        "trends inside the history before the page its .tmp",
+        "the page the history's .tmp before trends inside the history",
         SAMPLE,
         (
             (
@@ -1998,10 +2000,10 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
             ),
             ('trends = "docs/trend"', 'trends = "docs/h/t"'),
         ),
-        "trends is inside history",
+        "page is the same path as the .tmp file of history",
     ),
     (
-        "trends inside the history's .tmp before the history the page's",
+        "the history the page's .tmp before trends inside the history's .tmp",
         SAMPLE,
         (
             (
@@ -2010,7 +2012,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
             ),
             ('trends = "docs/trend"', 'trends = "docs/a.tmp.tmp/t"'),
         ),
-        "trends is inside the .tmp file of history",
+        "history is the same path as the .tmp file of page",
     ),
     (
         "history the root before trends the page",
@@ -2018,7 +2020,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         (with_history("."), ('trends = "docs/trend"', 'trends = "docs/benchmarks.md"')),
         "history must be a path below the root",
     ),
-    # no path written is inside another's .tmp file (docs/spec.md, "The rules")
+    # no place is inside a file's .tmp file (docs/spec.md, "The rules")
     (
         "the page inside the history's .tmp",
         SAMPLE,
@@ -2036,7 +2038,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         (('to = "docs/bounds.tsv"', 'to = "Docs/History.csv.TMP/x"'),),
         "artifact[0].to is inside the .tmp file of history",
     ),
-    # one path at a time, and trends after them all (docs/spec.md, "The errors")
+    # the places in their order, trends the last of them (docs/spec.md, "The errors")
     (
         "the history the page before trends an artifact's .tmp",
         SAMPLE,
@@ -2055,14 +2057,32 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ),
         "history is the same path as page",
     ),
-    # trends below an artifact's .tmp file (docs/spec.md, "The rules")
+    (
+        "the history the page before an artifact perfhistory.toml",
+        SAMPLE,
+        (
+            with_history("docs/benchmarks.md"),
+            ('to = "docs/bounds.tsv"', 'to = "perfhistory.toml"'),
+        ),
+        "history is the same path as page",
+    ),
+    (
+        "an artifact the history before trends the page",
+        SAMPLE,
+        (
+            ('trends = "docs/trend"', 'trends = "docs/benchmarks.md"'),
+            ('to = "docs/bounds.tsv"', 'to = "docs/history.csv"'),
+        ),
+        "artifact[0].to is the same path as history",
+    ),
+    # trends inside an artifact's .tmp file (docs/spec.md, "The rules")
     (
         "trends inside an artifact's .tmp",
         SAMPLE,
         (('trends = "docs/trend"', 'trends = "docs/bounds.tsv.tmp/t"'),),
         "trends is inside the .tmp file of artifact[0].to",
     ),
-    # no path written is below perfhistory.toml (docs/spec.md, "The rules")
+    # no place is inside perfhistory.toml (docs/spec.md, "The rules")
     (
         "page inside perfhistory.toml",
         SAMPLE,
@@ -2213,3 +2233,119 @@ def test_a_file_that_is_not_utf8(tmp_path: Path) -> None:
     with pytest.raises(UnicodeDecodeError) as decoded:
         content.decode("utf-8")
     assert str(error.value) == f"perfhistory.toml: {decoded.value}"
+
+
+# The property test of the paths written (docs/spec.md, "The rules"): a model of the places,
+# written from the rule's terms and not from its order, against `read_settings`.
+
+# The parts of a path: a .tmp file's name, a trend image's name, the settings' name, and each in
+# another case.
+PATH_PARTS = (
+    "a",
+    "B",
+    "x",
+    "a.tmp",
+    "b.tmp.tmp",
+    "a.svg",
+    "A.SVG",
+    "a.svg.tmp",
+    "perfhistory.toml",
+    "Perfhistory.toml.tmp",
+)
+
+
+@st.composite
+def paths(draw: st.DrawFn) -> str:
+    """A path below the root of one to three parts, sometimes as `./x` or `x//y`."""
+    path = "/".join(draw(st.lists(st.sampled_from(PATH_PARTS), min_size=1, max_size=3)))
+    if draw(st.booleans()):
+        path = path.replace("/", "//", 1)
+    if draw(st.booleans()):
+        path = f"./{path}"
+    return path
+
+
+@st.composite
+def trends_paths(draw: st.DrawFn) -> str:
+    """`trends`: the root, as `.` or `./`, in about one draw in ten, and otherwise a path.
+
+    Every artifact's `to` is inside the root, so a root drawn as often as a path would leave few
+    examples that load with an artifact.
+    """
+    if draw(st.integers(0, 9)) == 5:  # not 0 or 9, which hypothesis draws more often
+        return draw(st.sampled_from([".", "./"]))
+    return draw(paths())
+
+
+# A problem of the paths names a place first, in 0.1.0's wording and in the rule's
+# (docs/spec.md, "The errors"), so a refusal by another rule is told from it.
+PLACE_PROBLEM = re.compile(
+    r"perfhistory\.toml: (perfhistory\.toml|page|history|artifact\[\d+\]\.to|trends) is "
+)
+
+
+def compared(path: str) -> str:
+    """A path as it is compared: normalized, and its case folded."""
+    return posixpath.normpath(path).casefold()
+
+
+def is_inside(path: str, outer: str) -> bool:
+    """Whether a compared path is inside the compared `outer`: below it, or any path but `.`."""
+    return (outer == "." and path != ".") or path.startswith(f"{outer}/")
+
+
+def trend_image(path: str, trends: str) -> str | None:
+    """`"is"` of a compared path that is a trend image's path, `"inside"` of one inside one, or None."""
+    if trends == ".":
+        rest = path
+    elif is_inside(path, trends):
+        rest = path[len(trends) + 1 :]
+    else:
+        return None
+    first, *others = rest.split("/")
+    if not first.endswith(".svg"):
+        return None
+    return "inside" if others else "is"
+
+
+def model_refuses(page: str, history: str, trends: str, tos: list[str]) -> bool:
+    """Whether a model of the places written refuses these paths."""
+    files = [compared(path) for path in (page, history, *tos)]
+    # what each place claims: perfhistory.toml itself, and a file its path and its .tmp file
+    claims = [["perfhistory.toml"]] + [[path, f"{path}.tmp"] for path in files]
+    folder = compared(trends)
+    for i, these in enumerate(claims):
+        for j, those in enumerate(claims):
+            if i != j and any(a == b or is_inside(a, b) for a in these for b in those):
+                return True
+    if any(folder == claim or is_inside(folder, claim) for these in claims for claim in these):
+        return True
+    if any(is_inside(to, folder) for to in files[2:]):
+        return True
+    return any(trend_image(path, folder) is not None for path in files[:2])
+
+
+@settings(max_examples=500, deadline=None)
+@given(
+    page=paths(),
+    history=paths(),
+    trends=trends_paths(),
+    tos=st.lists(paths(), max_size=2),
+)
+def test_the_paths_written_are_refused_as_a_model_refuses_them(
+    page: str, history: str, trends: str, tos: list[str]
+) -> None:
+    text = (
+        f'page = "{page}"\nhistory = "{history}"\ntrends = "{trends}"\n\n'
+        '[[source]]\nreader = "criterion"\npath = "target/criterion"\n\n'
+        '[[table]]\nid = "inputs"\nshow = false\nrows = [{ key = "inputs/small" }]\n'
+    ) + "".join(f'\n[[artifact]]\nfrom = "target/bounds.tsv"\nto = "{to}"\n' for to in tos)
+    try:
+        loaded = read_settings(text)
+    except PerfhistoryError as error:
+        assert PLACE_PROBLEM.match(str(error)), str(error)
+        assert model_refuses(page, history, trends, tos), str(error)
+    else:
+        assert not model_refuses(page, history, trends, tos)
+        assert (loaded.page, loaded.history, loaded.trends) == (page, history, trends)
+        assert [artifact.to for artifact in loaded.artifacts] == tos
