@@ -3,12 +3,12 @@
 import json
 import posixpath
 import re
-import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from perfhistory.commands import run_command
 from perfhistory.errors import PerfhistoryError
 from perfhistory.records import Metric, Record, read_records, universal_newlines
 from perfhistory.settings import TEMPLATE_FIELD, Source
@@ -237,15 +237,4 @@ def _run(root: Path, source: Source, baseline: str) -> str:
     """What a records source's command writes to standard output, run in the root."""
     assert source.command is not None
     arguments = [argument.replace("{id}", baseline) for argument in source.command.arguments]
-    try:
-        # standard error is passed through, to this process's own
-        done = subprocess.run(arguments, cwd=root, stdout=subprocess.PIPE, check=False)
-    except OSError as error:
-        raise PerfhistoryError(
-            f"the command {source.command.text} failed: {error.strerror}"
-        ) from error
-    if done.returncode != 0:
-        raise PerfhistoryError(
-            f"the command {source.command.text} failed: status {done.returncode}"
-        )
-    return done.stdout.decode("utf-8")
+    return run_command(arguments, root, f"the command {source.command.text}").decode("utf-8")

@@ -1,17 +1,17 @@
-"""Tests of `collect`, from `docs/spec.md`, "Collecting", and the plan's sample project."""
+"""Tests of `collect`, from `docs/spec.md`, "Collecting", and `tests/sample/`."""
 
-import json
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from support import FIRST_TABLE, PIVOT_TABLE, SAMPLE, edit_json
 
-from perfhistory.collect import Result, collect
+from perfhistory.collect import Result, collect, sections
 from perfhistory.errors import PerfhistoryError
 from perfhistory.records import Metric
-from perfhistory.settings import Settings, Source, load_settings
+from perfhistory.settings import Settings, Source, load_settings, read_settings
 
 SAMPLE_WARNINGS = [
     "skipped extra: in no table",
@@ -62,30 +62,14 @@ SAMPLE_RESULTS = [
     ),
 ]
 
-PIVOT_TABLE = """[[table]]
-id = "search"
-over = ["small", "large"]
-over_head = "List"
-columns = [
-  { head = "Threshold 4", key = "query/t4/{}", metric = "time_ns" },
-  { head = "`top(10)`", key = "query/top10/{}", metric = "time_ns", format = "duration", unit = "us" },
-  { head = "Trend", key = "query/t4/{}", metric = "time_ns", format = "trend" },
-]
-
-"""
-
-# The pivot table with its first two columns swapped, so that a row's keys start with `top10`'s.
-PIVOT_TABLE_SWAPPED = """[[table]]
-id = "search"
-over = ["small", "large"]
-over_head = "List"
-columns = [
-  { head = "`top(10)`", key = "query/top10/{}", metric = "time_ns", format = "duration", unit = "us" },
-  { head = "Threshold 4", key = "query/t4/{}", metric = "time_ns" },
-  { head = "Trend", key = "query/t4/{}", metric = "time_ns", format = "trend" },
-]
-
-"""
+# The pivot file's table (`tests/support.py`) with its first two columns swapped, so that a
+# row's keys start with `top10`'s.
+T4_COLUMN = '  { head = "Threshold 4", key = "query/t4/{}", metric = "time_ns" },\n'
+TOP10_COLUMN = (
+    '  { head = "`top(10)`", key = "query/top10/{}", metric = "time_ns", format = "duration",'
+    ' unit = "us" },\n'
+)
+PIVOT_TABLE_SWAPPED = PIVOT_TABLE.replace(T4_COLUMN + TOP10_COLUMN, TOP10_COLUMN + T4_COLUMN) + "\n"
 
 SMALL_T4 = "target/criterion/query/t4/small/first"
 LARGE_T4 = "target/criterion/query/t4/large/first"
@@ -137,13 +121,6 @@ def add_records(root: Path, text: str) -> None:
     """Adds lines to the end of the sample's `target/memory.tsv`."""
     path = root / "target/memory.tsv"
     path.write_text(path.read_text(encoding="utf-8") + text, encoding="utf-8")
-
-
-def edit_json(path: Path, change: Callable[[dict[str, Any]], None]) -> None:
-    """Changes the JSON file at `path` by `change`, which edits the object it is given."""
-    data = json.loads(path.read_text(encoding="utf-8"))
-    change(data)
-    path.write_text(json.dumps(data), encoding="utf-8")
 
 
 def test_the_sample(sample: Path) -> None:
@@ -234,7 +211,7 @@ def test_two_sources_giving_elements_is_found_first(sample: Path) -> None:
 @pytest.mark.parametrize(
     ("table", "order"),
     [
-        (PIVOT_TABLE, [0, 1, 2, 3]),
+        (PIVOT_TABLE + "\n", [0, 1, 2, 3]),
         # a row's keys are in its columns' order
         (PIVOT_TABLE_SWAPPED, [1, 0, 2, 3]),
     ],
@@ -408,3 +385,20 @@ def test_a_key_no_source_gave_has_no_result(sample: Path) -> None:
     results, warnings = run(sample)
     assert "query/top10/large" not in [result.key for result in results]
     assert not any("query/top10/large" in warning for warning in warnings)
+
+
+def test_sections() -> None:
+    # docs/spec.md, "Collecting", step 5: the keys in the order the tables show them, each with
+    # the id of the table that lists it
+    expected = [
+        ("query/t4/small", "search"),
+        ("query/top10/small", "search"),
+        ("query/t4/large", "search"),
+        ("query/top10/large", "search"),
+        ("inputs/small", "inputs"),
+    ]
+    assert list(sections(read_settings(SAMPLE)).items()) == expected
+    # a pivot table's line shows `query/t4/{}` twice, and the key is there once
+    assert SAMPLE.count(FIRST_TABLE) == 1
+    pivot = read_settings(SAMPLE.replace(FIRST_TABLE, PIVOT_TABLE))
+    assert list(sections(pivot).items()) == expected

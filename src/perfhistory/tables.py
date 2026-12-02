@@ -23,7 +23,6 @@ def render_table(
     # docs/spec.md, "The page": each row's key is looked up among all of the results, whatever
     # their section
     found = {result.key: result for result in results}
-    pivot = any(column.key is not None for column in table.columns)
     heads = ([table.over_head] if table.over_head is not None else []) + list(table.labels)
     lines = [
         _line(heads + [column.head for column in table.columns]),
@@ -38,8 +37,7 @@ def render_table(
         if line.row is not None:
             cells += line.row.label
         for index, column in enumerate(table.columns):
-            key = line.keys[index] if pivot else line.keys[0]
-            cells.append(_cell(column, key, found, trend_cell))
+            cells.append(_cell(column, table.key(line, index), found, trend_cell))
         lines.append(_line(cells))
     return "".join(lines)
 

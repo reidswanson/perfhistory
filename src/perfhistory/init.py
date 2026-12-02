@@ -4,12 +4,10 @@ from importlib.resources import files
 from pathlib import Path
 
 from perfhistory.errors import PerfhistoryError
-from perfhistory.settings import load_settings, read_settings
+from perfhistory.settings import SETTINGS, load_settings, read_settings
 
 # The page when neither `--page` nor a `perfhistory.toml` names one (docs/spec.md, "`init`").
 DEFAULT_PAGE = "docs/dev/benchmarks/README.md"
-
-SETTINGS = "perfhistory.toml"
 
 
 def init(root: Path, page: str | None = None) -> list[str]:
@@ -52,7 +50,7 @@ def page_problem(page: str) -> str | None:
 
 def _settings_text(page: str) -> str:
     """The text of `perfhistory.toml` for the page `page`: the template, its `{page}` replaced."""
-    return _template("perfhistory.toml").replace("{page}", page)
+    return _template(SETTINGS).replace("{page}", page)
 
 
 def _check_file(root: Path, path: str) -> None:

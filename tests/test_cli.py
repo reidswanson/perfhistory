@@ -1,6 +1,5 @@
-"""Tests of `cli`, from `docs/spec.md`, "The command", and the plan's sample project."""
+"""Tests of `cli`, from `docs/spec.md`, "The command" and "A worked example", in `tests/sample/`."""
 
-import json
 import os
 import re
 import shutil
@@ -11,12 +10,12 @@ from importlib.metadata import version
 from pathlib import Path
 
 import pytest
+from support import CRITERION_FIRST, EXPECTED, edit_json, files
 
 from perfhistory.cli import main
 from perfhistory.history import History, load_history
 from perfhistory.settings import load_settings
 
-EXPECTED = Path(__file__).parent / "expected"
 AFTER = (EXPECTED / "benchmarks.md").read_text(encoding="utf-8")
 
 PAGE = "docs/benchmarks.md"
@@ -28,14 +27,6 @@ COMMANDS = ("init", "run", "report", "record", "page", "compare", "rename")
 # The line of the version, from the package's installed metadata, where `pyproject.toml` puts it
 # (docs/spec.md, "The command").
 VERSION = f"perfhistory {version('perfhistory')}"
-
-# The sample's criterion results of the baseline `first`, as in `tests/conftest.py`.
-CRITERION_FIRST = [
-    "target/criterion/query/t4/small/first",
-    "target/criterion/query/top10/small/first",
-    "target/criterion/query/t4/large/first",
-    "target/criterion/extra/first",
-]
 
 # The warnings of collecting the sample for the baseline `first` (docs/spec.md, "A worked
 # example").
@@ -124,12 +115,12 @@ def record(
 
 
 def record_first(capsys: pytest.CaptureFixture[str], machine: str = "box") -> Output:
-    """Records the sample's entry `first`, as section 16 of the plan's design does."""
+    """Records the sample's entry `first`, as docs/spec.md, "A worked example", does."""
     return record(capsys, "first", "The first entry", "2026-11-27 10:00", machine)
 
 
 def record_second(capsys: pytest.CaptureFixture[str], machine: str = "box") -> Output:
-    """Records the entry `second` of the fixture `second`, as section 16 of the plan does."""
+    """Records the entry `second` of the fixture `second`, on the day after `first`."""
     return record(capsys, "second", "Faster", "2026-11-28 10:00", machine)
 
 
@@ -148,11 +139,6 @@ def own_warnings(err: str) -> list[str]:
 def history(root: Path) -> History:
     """The sample's history, loaded."""
     return load_history(root, load_settings(root))
-
-
-def files(root: Path) -> dict[str, bytes]:
-    """Every file under the root, by its path relative to it."""
-    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
 def change(path: Path, old: str, new: str) -> None:
@@ -966,9 +952,9 @@ def test_compare_with_a_run(
     assert files(sample) == before
     # the run's interval, 295 ns to 332 ns, overlaps the entry's, 330 ns to 343 ns
     estimates = sample / "target/criterion/query/t4/small/other/estimates.json"
-    data = json.loads(estimates.read_text(encoding="utf-8"))
-    data["mean"]["confidence_interval"]["upper_bound"] = 5312.0
-    estimates.write_text(json.dumps(data), encoding="utf-8")
+    edit_json(
+        estimates, lambda data: data["mean"]["confidence_interval"].update(upper_bound=5312.0)
+    )
     output = perfhistory(capsys, "compare", "--baseline", "other")
     assert output.status == 0
     assert output.out == (

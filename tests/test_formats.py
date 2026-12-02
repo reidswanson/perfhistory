@@ -1,4 +1,4 @@
-"""Tests of `formats`, from `docs/spec.md`, "Formats", and the plan's cases of `formats`."""
+"""Tests of `formats`, from `docs/spec.md`, "Formats", "Records" and "The history"."""
 
 from types import FunctionType
 
@@ -19,6 +19,7 @@ from perfhistory.formats import (
     sig3,
     size,
     slug,
+    value_field,
 )
 from perfhistory.records import Metric, read_field
 
@@ -49,7 +50,7 @@ EXAMPLES: list[tuple[FunctionType, tuple[object, ...], str]] = [
     (slug, ("pair_estimate/top1000/2of12",), "pair-estimate-top1000-2of12"),
     (count, (-0.4,), "0"),
     (history_value, (-0.0,), "0"),
-    # the plan's cases of `formats`
+    # docs/spec.md, "Formats": rounding, signs, slugs, the history's form of a value, and units
     (sig3, (999.6,), "1,000"),
     (sig3, (0.012345,), "0.0123"),
     (duration, (999.4,), "999 ns"),
@@ -136,7 +137,7 @@ CELLS: list[tuple[str, str, Metric, str, str | None, str | None]] = [
     ("text, no interval", "time_ns", Metric(1354.0), "text", None, "1354"),
     ("code", "time_ns", Metric(1354.0, 1340.0, 1370.0), "code", None, "`1354`"),
     ("code, no interval", "time_ns", Metric(1354.0), "code", None, "`1354`"),
-    # the plan's four cases of `interval`: by the metric's name, and by a unit
+    # `interval`, by the metric's name, and by a unit
     ("interval of _ns", "time_ns", Metric(336.0, 330.0, 343.0), "interval", None, "330 ns–343 ns"),
     (
         "interval of _bytes",
@@ -191,7 +192,7 @@ CELLS: list[tuple[str, str, Metric, str, str | None, str | None]] = [
     ("bytes in MB", "peak_bytes", Metric(500000), "bytes", "MB", "0.5 MB"),
     # a text under each numeric format
     *[(f"text under {f}", "file", Metric("small.txt"), f, None, None) for f in NUMERIC_FORMATS],
-    # the plan's cases of `cell` under text and code
+    # `text` and `code`: the value's field, its `|` escaped
     ("text with a bar", "file", Metric("a|b"), "text", None, "a\\|b"),
     ("text that is kept", "n", Metric(7, text="007"), "text", None, "007"),
     ("text of a number with none", "n", Metric(336.0), "text", None, "336"),
@@ -270,3 +271,20 @@ def test_the_micro_sign() -> None:
 )
 def test_default_format(metric: str, value: int | float | str, expected: str) -> None:
     assert default_format(metric, value) == expected
+
+
+@pytest.mark.parametrize(
+    ("metric", "expected"),
+    [
+        # docs/spec.md, "Records": a value read is written back as it was read
+        (Metric(7, text="007"), "007"),
+        # docs/spec.md, "The history": a value with no text is written as `history_value` writes it
+        (Metric(336.0), "336"),
+        (Metric(0.00005), "0.00005"),
+        # a text, with no `\` before its `|`, which only a cell escapes
+        (Metric("a|b"), "a|b"),
+    ],
+    ids=["kept-text", "float-336", "small-float", "text-with-a-bar"],
+)
+def test_value_field(metric: Metric, expected: str) -> None:
+    assert value_field(metric) == expected

@@ -6,10 +6,13 @@ import shlex
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, NoReturn
+from typing import Final, Literal, NoReturn
 
 from perfhistory.errors import PerfhistoryError
 from perfhistory.formats import SIZE_UNITS, TIME_UNITS, slug
+
+# The settings file's name, the one place it is written.
+SETTINGS: Final = "perfhistory.toml"
 
 
 @dataclass(frozen=True)
@@ -78,7 +81,7 @@ class Table:
         overs: tuple[str | None, ...] = self.over if self.over is not None else (None,)
         lines = []
         for over in overs:
-            if _is_pivot(self.columns):
+            if self.pivot:
                 rows: tuple[Row | None, ...] = self.rows if self.rows else (None,)
                 for row in rows:
                     keys = tuple(
@@ -91,6 +94,19 @@ class Table:
                 for row in self.rows:
                     lines.append(Line(over, row, (_key_of(row.key, over, None),)))
         return lines
+
+    @property
+    def pivot(self) -> bool:
+        """Whether a column of the table names its key."""
+        return _is_pivot(self.columns)
+
+    def key(self, line: Line, column: int) -> str:
+        """The key that the column shows in the line.
+
+        `column` counts the table's columns from 0, and `line` is one of `lines()`; the key is
+        `line.keys[column]` in a pivot table, and `line.keys[0]` in a plain one.
+        """
+        return line.keys[column] if self.pivot else line.keys[0]
 
 
 @dataclass(frozen=True)
@@ -220,7 +236,7 @@ def read_settings(text: str) -> Settings:
 def load_settings(root: Path) -> Settings:
     """The settings of `root/perfhistory.toml`, checked."""
     try:
-        text = (root / "perfhistory.toml").read_text(encoding="utf-8")
+        text = (root / SETTINGS).read_text(encoding="utf-8")
     except UnicodeDecodeError as error:
         # a file that is not UTF-8 is not TOML (docs/spec.md, "The errors")
         _fail(str(error))
@@ -355,7 +371,7 @@ def _over(data: Data, where: str) -> tuple[str, ...] | None:
         _must(here, "a list of texts that are not empty")
     if any("|" in text or "`" in text for text in over):
         _must(here, 'a list of texts with no "|" and no backtick')
-    if any(_has_break(text) for text in over):
+    if any(_has_tab_or_break(text) for text in over):
         _must(here, "a list of texts with no tab and no line break")
     return over
 
@@ -514,10 +530,8 @@ def _check_slugs(tables: tuple[Table, ...]) -> None:
         trends = [i for i, column in enumerate(table.columns) if column.format == "trend"]
         if not trends:
             continue
-        pivot = _is_pivot(table.columns)
         for line in table.lines():
-            keys = [line.keys[i] for i in trends] if pivot else [line.keys[0]]
-            for key in keys:
+            for key in (table.key(line, i) for i in trends):
                 other = seen.setdefault(slug(key), key)
                 if other != key:
                     _fail(f"the keys {other} and {key} share the trend image name {slug(key)}")
@@ -541,10 +555,10 @@ def _check_paths(page: str, history: str, trends: str, artifacts: tuple[Artifact
     for where, path, is_artifact in named:
         compared = _compared(path)
         tmp = f"{compared}.tmp"
-        if compared == "perfhistory.toml":
-            _fail(f"{where} is perfhistory.toml")
-        if _is_below(compared, "perfhistory.toml"):
-            _fail(f"{where} is inside perfhistory.toml")
+        if compared == SETTINGS:
+            _fail(f"{where} is {SETTINGS}")
+        if _is_below(compared, SETTINGS):
+            _fail(f"{where} is inside {SETTINGS}")
         if is_artifact and _is_within(compared, folder):
             _fail(f"{where} is inside trends")
         if not is_artifact:
@@ -577,10 +591,10 @@ def _check_paths(page: str, history: str, trends: str, artifacts: tuple[Artifact
             if _is_below(before, tmp):
                 _fail(f"{other} is inside the .tmp file of {where}")
         seen.append((where, compared))
-    if folder == "perfhistory.toml":
-        _fail("trends is perfhistory.toml")
-    if _is_below(folder, "perfhistory.toml"):
-        _fail("trends is inside perfhistory.toml")
+    if folder == SETTINGS:
+        _fail(f"trends is {SETTINGS}")
+    if _is_below(folder, SETTINGS):
+        _fail(f"trends is inside {SETTINGS}")
 
 
 def _is_within(path: str, folder: str) -> bool:
@@ -621,7 +635,7 @@ def _compared(path: str) -> str:
 
 def _fail(problem: str) -> NoReturn:
     """Raises the error of the settings whose problem is `problem`."""
-    raise PerfhistoryError(f"perfhistory.toml: {problem}")
+    raise PerfhistoryError(f"{SETTINGS}: {problem}")
 
 
 def _must(where: str, what: str) -> NoReturn:
@@ -651,7 +665,7 @@ def _unknown(data: Data, where: str, known: tuple[str, ...]) -> None:
             _fail(f"unknown key {_at(where, key)}")
 
 
-def _has_break(text: str) -> bool:
+def _has_tab_or_break(text: str) -> bool:
     """Whether `text` holds a tab or a line break."""
     return any(character in text for character in "\t\n\r")
 
@@ -685,7 +699,7 @@ def _not_empty(data: Data, where: str, key: str) -> str | None:
 def _key(data: Data, where: str, name: str) -> str | None:
     """A key of a row or a column: not empty, with no tab and no line break."""
     key = _not_empty(data, where, name)
-    if key is not None and _has_break(key):
+    if key is not None and _has_tab_or_break(key):
         _must(_at(where, name), "a key with no tab and no line break")
     return key
 
@@ -713,7 +727,7 @@ def _cell_text(data: Data, where: str, key: str) -> str | None:
     text = _text(data, where, key)
     if text is not None and "|" in text:
         _must(_at(where, key), 'a text with no "|"')
-    if text is not None and _has_break(text):
+    if text is not None and _has_tab_or_break(text):
         _must(_at(where, key), "a text with no tab and no line break")
     return text
 
@@ -731,7 +745,7 @@ def _cell_texts(data: Data, where: str, key: str) -> tuple[str, ...]:
     texts = _texts(data, where, key)
     if any("|" in text for text in texts):
         _must(_at(where, key), 'a list of texts with no "|"')
-    if any(_has_break(text) for text in texts):
+    if any(_has_tab_or_break(text) for text in texts):
         _must(_at(where, key), "a list of texts with no tab and no line break")
     return texts
 

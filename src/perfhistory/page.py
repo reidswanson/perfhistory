@@ -2,13 +2,13 @@
 
 import os
 import re
-import subprocess
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
 from perfhistory.collect import Result
+from perfhistory.commands import run_command
 from perfhistory.errors import PerfhistoryError
-from perfhistory.history import Entry, History
+from perfhistory.history import Entry, History, write_all
 from perfhistory.records import Record, universal_newlines, write_records
 from perfhistory.settings import OWN_REGIONS, Block, Settings
 from perfhistory.tables import render_table
@@ -99,21 +99,14 @@ def run_block(root: Path, settings: Settings, block: Block, entry: Entry) -> str
         "PERFHISTORY_ENTRY_TEXT": entry.text,
         "PERFHISTORY_HISTORY": settings.history,
     }
-    try:
-        # standard error is passed through, to this process's own
-        done = subprocess.run(
-            block.command.arguments,
-            cwd=root,
-            input=write_records(records).encode("utf-8"),
-            stdout=subprocess.PIPE,
-            env=environment,
-            check=False,
-        )
-    except OSError as error:
-        raise PerfhistoryError(f"the block {block.id} failed: {error.strerror}") from error
-    if done.returncode != 0:
-        raise PerfhistoryError(f"the block {block.id} failed: status {done.returncode}")
-    lines = _lines(done.stdout.decode("utf-8"))
+    output = run_command(
+        block.command.arguments,
+        root,
+        f"the block {block.id}",
+        input=write_records(records).encode("utf-8"),
+        env=environment,
+    )
+    lines = _lines(output.decode("utf-8"))
     # docs/spec.md, "Blocks": put inside its region, a marker line would leave a page that no
     # command can fill
     if any(MARKER.fullmatch(line) for line in lines):
@@ -160,7 +153,7 @@ def fill_page(root: Path, settings: Settings, history: History, write: bool = Tr
     if new == data:
         return False
     if write:
-        _write_beside(root / settings.page, new)
+        write_all([(root / settings.page, new)])
     return True
 
 
@@ -208,17 +201,3 @@ def _entry_row(entry: Entry) -> str:
     machine = entry.machine.replace("|", "\\|")
     text = entry.text.replace("|", "\\|")
     return f"| `{entry.id}` | {entry.date} | {machine} | {text} |\n"
-
-
-def _write_beside(path: Path, data: bytes) -> None:
-    """Writes a file beside itself as `{name}.tmp`, flushed to disk, then moves it over itself."""
-    temporary = path.with_name(f"{path.name}.tmp")
-    try:
-        with open(temporary, "wb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.replace(path)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise

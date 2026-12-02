@@ -1,7 +1,10 @@
-"""Tests of `trend`, from `docs/spec.md`, "The trends", and the plan's sample project."""
+"""Tests of `trend`, from `docs/spec.md`, "The trends", and `tests/sample/`."""
 
+import os
 from dataclasses import replace
 from pathlib import Path
+
+from support import EXPECTED, FIRST_TABLE, PIVOT_ROWS_TABLE, PIVOT_TABLE, SAMPLE
 
 from perfhistory.collect import Result, collect
 from perfhistory.history import Entry, History
@@ -16,10 +19,6 @@ from perfhistory.trend import (
     write_trends,
 )
 
-EXPECTED = Path(__file__).parent / "expected"
-SAMPLE_ROOT = Path(__file__).parent / "sample"
-SAMPLE = (SAMPLE_ROOT / "perfhistory.toml").read_text(encoding="utf-8")
-
 SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20" viewBox="0 0 80 20">'
 END = "</svg>\n"
 
@@ -29,52 +28,12 @@ THREE = [
     "docs/trend/query-top10-small.time_ns.svg",
 ]
 
-# The sample's first table, as its settings give it, for `changed`.
-FIRST_TABLE = """[[table]]
-id = "search"
-over = ["small", "large"]
-over_head = "List"
-labels = ["Search"]
-columns = [
-  { head = "Time", metric = "time_ns" },
-  { head = "95% interval", metric = "time_ns", format = "interval" },
-  { head = "Instructions", metric = "instructions", format = "count" },
-  { head = "Peak", metric = "peak_bytes" },
-  { head = "Trend", metric = "time_ns", format = "trend" },
-]
-rows = [
-  { key = "query/t4/{}", label = ["threshold 4"] },
-  { key = "query/top10/{}", label = ["`top(10)`"] },
-]
-"""
-
-# The plan's pivot file: the sample's with its first table made this one.
-PIVOT_TABLE = """[[table]]
-id = "search"
-over = ["small", "large"]
-over_head = "List"
-columns = [
-  { head = "Threshold 4", key = "query/t4/{}", metric = "time_ns" },
-  { head = "`top(10)`", key = "query/top10/{}", metric = "time_ns", format = "duration", unit = "us" },
-  { head = "Trend", key = "query/t4/{}", metric = "time_ns", format = "trend" },
-]
-"""
-
-# The plan's pivot file with rows, given a trend column of its one key.
-PIVOT_ROWS_TABLE = """[[table]]
-id = "search"
-over = ["small", "large"]
-over_head = "List"
-labels = ["Search"]
-columns = [
-  { head = "Time", key = "query/{row}/{}", metric = "time_ns" },
-  { head = "Trend", key = "query/{row}/{}", metric = "time_ns", format = "trend" },
-]
-rows = [
-  { key = "t4", label = ["threshold 4"] },
-  { key = "top10", label = ["`top(10)`"] },
-]
-"""
+# The pivot file with rows (`tests/support.py`), given a trend column of its one key.
+PIVOT_ROWS_TREND_TABLE = PIVOT_ROWS_TABLE.replace(
+    '  { head = "Time", key = "query/{row}/{}", metric = "time_ns" },\n',
+    '  { head = "Time", key = "query/{row}/{}", metric = "time_ns" },\n'
+    '  { head = "Trend", key = "query/{row}/{}", metric = "time_ns", format = "trend" },\n',
+)
 
 # A plain table with no `over`, whose rows are two of the sample's keys.
 PLAIN_TABLE = """[[table]]
@@ -99,7 +58,7 @@ def changed(old: str, new: str) -> Settings:
 
 
 def pivot() -> Settings:
-    """The settings of the plan's pivot file, whose table has no rows."""
+    """The settings of the pivot file (`tests/support.py`), whose table has no rows."""
     return changed(FIRST_TABLE, PIVOT_TABLE)
 
 
@@ -235,7 +194,7 @@ def test_the_trends_directory_is_made_with_its_parents(sample: Path) -> None:
 
 
 def test_writing_the_trends_of_two_entries(second: Path) -> None:
-    # the plan's section 16: `query/t4/small` is 336 and then 300, and the other two keys the
+    # the fixture `second`: `query/t4/small` is 336 and then 300, and the other two keys the
     # same in both entries
     settings = load_settings(second)
     history = History(
@@ -325,7 +284,7 @@ def test_the_trends_of_the_pivot_file(sample: Path) -> None:
 def test_the_trends_of_a_pivot_file_with_rows(sample: Path) -> None:
     # the column's key with its `{row}` and its `{}` replaced: the sample's three, and none of
     # `query/top10/large`, which has no point
-    settings = changed(FIRST_TABLE, PIVOT_ROWS_TABLE)
+    settings = changed(FIRST_TABLE, PIVOT_ROWS_TREND_TABLE)
     assert write_trends(sample, settings, first(sample, settings)) == THREE
     assert svgs(sample) == THREE
 
@@ -418,8 +377,24 @@ def test_stale_trends(sample: Path) -> None:
     # finding them writes nothing
     assert not removed.exists()
     assert altered.read_bytes() == text
-    # writing them again puts both right; an image that no column shows is not stale
+    # writing them again puts both right, and gives those two alone; an image that no column
+    # shows is not stale
     (sample / "docs/trend/old.time_ns.svg").write_text("old", encoding="utf-8")
-    assert write_trends(sample, settings, history) == THREE
+    assert write_trends(sample, settings, history) == [THREE[0], THREE[2]]
     assert stale_trends(sample, settings, history) == []
     assert (sample / "docs/trend/old.time_ns.svg").read_text(encoding="utf-8") == "old"
+
+
+def test_an_image_that_has_not_changed_is_not_written(sample: Path) -> None:
+    # docs/spec.md, "The command", `page`: each file that changed is named by a `wrote` line, and
+    # no other is; so an image that is as it would be written is not written again, and keeps
+    # its time of modification
+    settings = load_settings(sample)
+    history = first(sample, settings)
+    assert write_trends(sample, settings, history) == THREE
+    past = 1_000_000_000
+    for path in THREE:
+        os.utime(sample / path, ns=(past, past))
+    assert write_trends(sample, settings, history) == []
+    for path in THREE:
+        assert (sample / path).stat().st_mtime_ns == past

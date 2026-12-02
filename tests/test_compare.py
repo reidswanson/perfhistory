@@ -1,6 +1,8 @@
-"""Tests of `compare`, from `docs/spec.md`, "Comparing", and the plan's sample project."""
+"""Tests of `compare`, from `docs/spec.md`, "Comparing", and `tests/sample/`."""
 
 from pathlib import Path
+
+from support import entry, result
 
 from perfhistory.collect import Result, collect
 from perfhistory.compare import compare
@@ -15,16 +17,6 @@ def sample_entry(root: Path, baseline: str) -> Entry:
     """The sample's results for a baseline, collected, as an entry on the machine `box`."""
     results = collect(root, load_settings(root), baseline, lambda _: None)
     return Entry(baseline, "2026-11-27 10:00", "box", baseline, tuple(results))
-
-
-def entry(id: str, *results: Result) -> Entry:
-    """An entry made by hand."""
-    return Entry(id, "2026-11-27 10:00", "box", "t", results)
-
-
-def result(key: str, **metrics: Metric) -> Result:
-    """A result of the section `s`, made by hand."""
-    return Result("s", key, dict(metrics))
 
 
 def one(key: str, metric: str, a: Metric, b: Metric) -> str:

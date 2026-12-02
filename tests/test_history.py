@@ -1,18 +1,28 @@
-"""Tests of `history`, from `docs/spec.md`, "The history", and the plan's sample project."""
+"""Tests of `history`, from `docs/spec.md`, "The history", and `tests/sample/`."""
 
+import errno
 import os
+import stat
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from support import EXPECTED, entry, result
 
 from perfhistory.collect import Result, collect
 from perfhistory.errors import PerfhistoryError
-from perfhistory.history import Entry, History, load_history, read_history, record_entry, rename_key
+from perfhistory.history import (
+    Entry,
+    History,
+    as_recorded,
+    load_history,
+    read_history,
+    record_entry,
+    rename_key,
+    write_all,
+)
 from perfhistory.records import Metric, read_records
 from perfhistory.settings import Artifact, Settings, load_settings
-
-EXPECTED = Path(__file__).parent / "expected"
 
 HISTORY = "docs/history.csv"
 HEADER = "id,date,machine,entry,section,key,metric,value,low,high\n"
@@ -28,23 +38,13 @@ def sample_entry(root: Path, baseline: str, date: str, text: str) -> Entry:
 
 
 def first_entry(root: Path) -> Entry:
-    """The sample's entry `first`, as section 16 of the plan's design records it."""
+    """The sample's entry `first`, as docs/spec.md, "A worked example", records it."""
     return sample_entry(root, "first", "2026-11-27 10:00", "The first entry")
 
 
 def second_entry(root: Path) -> Entry:
     """The sample's entry `second`, of the baseline that the fixture `second` makes."""
     return sample_entry(root, "second", "2026-11-28 10:00", "Faster")
-
-
-def entry(id: str, *results: Result, text: str = "t") -> Entry:
-    """An entry made by hand, of the date `2026-11-27 10:00` on the machine `box`."""
-    return Entry(id, "2026-11-27 10:00", "box", text, results)
-
-
-def result(key: str, **metrics: Metric) -> Result:
-    """A result of the section `s`, made by hand."""
-    return Result("s", key, dict(metrics))
 
 
 def history_file(root: Path) -> Path:
@@ -699,3 +699,162 @@ def test_the_file_is_utf_8(sample: Path) -> None:
     record(sample, entry("e", result("k", m=Metric(1)), text=text))
     assert text.encode("utf-8") in history_file(sample).read_bytes()
     assert load(sample).entries[0].text == text
+
+
+def test_as_recorded_is_what_the_history_gives(sample: Path) -> None:
+    # docs/spec.md, "Comparing": a run's results are compared as the history would give them
+    recorded = first_entry(sample)
+    record(sample, recorded)
+    [read] = load(sample).entries
+    expected = [as_recorded(r) for r in recorded.results]
+    assert expected == list(read.results)
+    for got, want in zip(expected, read.results, strict=True):
+        assert list(got.metrics) == list(want.metrics)
+        for name, metric in got.metrics.items():
+            other = want.metrics[name]
+            assert type(metric.value) is type(other.value), (got.key, name)
+            assert type(metric.low) is type(other.low), (got.key, name)
+            assert type(metric.high) is type(other.high), (got.key, name)
+            assert metric.text == other.text, (got.key, name)
+
+
+AS_RECORDED: list[tuple[str, Metric, Metric, type, str]] = [
+    # a float of a whole number is written `336`, which reads as an int
+    ("whole-float", Metric(336.0), Metric(336), int, "336"),
+    # six significant digits
+    ("six-digits", Metric(0.1234567), Metric(0.123457), float, "0.123457"),
+    # each bound as the history writes it, read back
+    ("bounds", Metric(1.5, 1.0000004, 2.0), Metric(1.5, 1, 2), float, "1.5"),
+    ("text", Metric("small.txt"), Metric("small.txt"), str, "small.txt"),
+    # a value read is written as it was read
+    ("kept-text", Metric(7, text="007"), Metric(7), int, "007"),
+]
+
+
+@pytest.mark.parametrize(
+    ("metric", "expected", "kind", "text"),
+    [case[1:] for case in AS_RECORDED],
+    ids=[case[0] for case in AS_RECORDED],
+)
+def test_as_recorded(metric: Metric, expected: Metric, kind: type, text: str) -> None:
+    # docs/spec.md, "Comparing" and "Formats"
+    got = as_recorded(Result("search", "query/t4/small", {"m": metric}))
+    assert (got.section, got.key, list(got.metrics)) == ("search", "query/t4/small", ["m"])
+    [read] = got.metrics.values()
+    assert read == expected
+    assert type(read.value) is kind
+    assert read.text == text
+    for bound, want in ((read.low, expected.low), (read.high, expected.high)):
+        assert type(bound) is type(want)
+
+
+def test_write_all(tmp_path: Path) -> None:
+    # docs/spec.md, "Writing": a file's directory is made with its parents, and no `.tmp` is left
+    one = tmp_path / "a/b/one.txt"
+    two = tmp_path / "c/d/two.txt"
+    write_all([(one, b"one\n"), (two, b"two\n")])
+    assert one.read_bytes() == b"one\n"
+    assert two.read_bytes() == b"two\n"
+    assert list(tmp_path.rglob("*.tmp")) == []
+    # a directory that is not empty, which no file can be moved over; the error is Python's own,
+    # the moves stop there, and the `.tmp` of the file not yet moved is removed too
+    (tmp_path / "full").mkdir()
+    (tmp_path / "full/kept.txt").write_bytes(b"kept\n")
+    with pytest.raises(OSError):
+        write_all([(tmp_path / "full", b"x\n"), (one, b"again\n")])
+    assert (tmp_path / "full/kept.txt").read_bytes() == b"kept\n"
+    assert one.read_bytes() == b"one\n"
+    assert list(tmp_path.rglob("*.tmp")) == []
+    # a file that can't be written, its parent being a file: the `.tmp` written before it is
+    # removed, and nothing is moved
+    with pytest.raises(OSError):
+        write_all([(one, b"again\n"), (one / "x", b"x\n")])
+    assert one.read_bytes() == b"one\n"
+    assert list(tmp_path.rglob("*.tmp")) == []
+    # a `.tmp` that can't be opened, its name too long, in a directory that is there: the
+    # `.tmp` written before it is removed, nothing is moved, and the error is the write's own,
+    # raised while handling no other
+    with pytest.raises(OSError) as raised:
+        write_all([(one, b"again\n"), (tmp_path / ("x" * 300), b"x\n")])
+    assert raised.value.__context__ is None
+    assert one.read_bytes() == b"one\n"
+    assert list(tmp_path.rglob("*.tmp")) == []
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0, reason="root opens a read-only file"
+)
+def test_write_all_leaves_a_tmp_it_did_not_open(tmp_path: Path) -> None:
+    # docs/spec.md, "Writing": a `.tmp` is the call's once it is opened, so one that was there
+    # before the call and could not be opened is left as it was found, and the error is the
+    # write's own, raised while handling no other
+    one = tmp_path / "one.txt"
+    one.write_bytes(b"one\n")
+    two = tmp_path / "two.txt"
+    left = tmp_path / "two.txt.tmp"
+    left.write_bytes(b"left\n")
+    left.chmod(stat.S_IRUSR)
+    with pytest.raises(PermissionError) as raised:
+        write_all([(one, b"again\n"), (two, b"two\n")])
+    assert raised.value.__context__ is None
+    assert left.read_bytes() == b"left\n"
+    assert one.read_bytes() == b"one\n"
+    assert not two.exists()
+    assert list(tmp_path.rglob("*.tmp")) == [left]
+
+
+def test_write_all_when_a_removal_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # docs/spec.md, "Writing": an error of a removal itself is raised, with the write's as its
+    # context, and the removals after it are not made, so the user is told a `.tmp` is left;
+    # `Path.unlink` calls `os.unlink`, and the order of the two removals is not pinned
+    one = tmp_path / "one.txt"
+    two = tmp_path / "two.txt"
+    tried: list[object] = []
+
+    def denied(path: object, *args: object, **kwargs: object) -> None:
+        """Counts a removal, and refuses it."""
+        tried.append(path)
+        raise OSError(errno.EACCES, "denied")
+
+    monkeypatch.setattr(os, "unlink", denied)
+    monkeypatch.setattr(os, "remove", denied)
+    with pytest.raises(OSError) as raised:
+        write_all([(one, b"one\n"), (two, b"two\n"), (tmp_path / ("x" * 300), b"x\n")])
+    monkeypatch.undo()
+    assert raised.value.strerror == "denied"
+    context = raised.value.__context__
+    assert isinstance(context, OSError)
+    assert str(context.filename).endswith("x" * 300 + ".tmp")
+    assert len(tried) == 1
+    assert (tmp_path / "one.txt.tmp").read_bytes() == b"one\n"
+    assert (tmp_path / "two.txt.tmp").read_bytes() == b"two\n"
+    assert not one.exists()
+    assert not two.exists()
+
+
+def test_write_all_removes_no_tmp_it_moved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # docs/spec.md, "Writing": when a move fails, the `.tmp` of each file not yet moved is removed,
+    # and no other: the removal of a `.tmp` that was moved is not tried; `Path.unlink` calls
+    # `os.unlink`
+    one = tmp_path / "one.txt"
+    two = tmp_path / "two.txt"
+    full = tmp_path / "full"
+    full.mkdir()
+    (full / "kept.txt").write_bytes(b"kept\n")
+    tried: list[str] = []
+    unlink = os.unlink
+
+    def counted(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> None:
+        """Counts a removal, and makes it."""
+        tried.append(os.path.basename(path))
+        unlink(path, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "unlink", counted)
+    with pytest.raises(OSError):
+        write_all([(one, b"one\n"), (two, b"two\n"), (full, b"x\n")])
+    monkeypatch.undo()
+    assert tried == ["full.tmp"]
+    assert one.read_bytes() == b"one\n"
+    assert two.read_bytes() == b"two\n"
+    assert (full / "kept.txt").read_bytes() == b"kept\n"
+    assert list(tmp_path.rglob("*.tmp")) == []

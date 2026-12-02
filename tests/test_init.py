@@ -1,10 +1,11 @@
-"""Tests of `init`, from `docs/spec.md`, "Starting a project", and the plan's sample project."""
+"""Tests of `init`, from `docs/spec.md`, "Starting a project", and `tests/sample/`."""
 
 import shutil
 from importlib.resources import files as resources
 from pathlib import Path
 
 import pytest
+from support import SAMPLE_ROOT
 
 from perfhistory.cli import main
 from perfhistory.errors import PerfhistoryError
@@ -13,7 +14,6 @@ from perfhistory.init import init
 from perfhistory.page import fill_page
 from perfhistory.settings import load_settings
 
-SAMPLE_ROOT = Path(__file__).parent / "sample"
 SPEC = Path(__file__).parent.parent / "docs/spec.md"
 
 TEMPLATES = resources("perfhistory") / "templates"

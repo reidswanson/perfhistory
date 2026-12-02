@@ -22,13 +22,13 @@ class Result:
 
 def collect(root: Path, settings: Settings, baseline: str, warn: Warn) -> list[Result]:
     """Every source read for a baseline, made the results to record, in the tables' order."""
-    sections = _sections(settings)
+    listed = sections(settings)
     # each key's records, with the source of each, in the sources' order
     kept: dict[str, list[tuple[Source, Record]]] = {}
     for source in settings.sources:
         skipped: list[str] = []
         for record in read_source(root, source, baseline, warn):
-            if record.key in sections:
+            if record.key in listed:
                 kept.setdefault(record.key, []).append((source, record))
             elif record.key not in skipped:
                 skipped.append(record.key)
@@ -36,20 +36,24 @@ def collect(root: Path, settings: Settings, baseline: str, warn: Warn) -> list[R
             warn(f"skipped {key}: in no table")
 
     # docs/spec.md, "Collecting", step 5: the keys in the tables' order
-    keys = [key for key in sections if key in kept]
+    keys = [key for key in listed if key in kept]
     elements = _check(keys, kept)
-    return [Result(sections[key], key, _divided(key, kept[key], elements.get(key))) for key in keys]
+    return [Result(listed[key], key, _divided(key, kept[key], elements.get(key))) for key in keys]
 
 
-def _sections(settings: Settings) -> dict[str, str]:
-    """The section of each key that a table lists, in the order the tables show them."""
-    sections: dict[str, str] = {}
+def sections(settings: Settings) -> dict[str, str]:
+    """The section of each key that a row of the settings stands for, each key once.
+
+    A key's section is the id of the table that lists it, and the keys are in the order of
+    `docs/spec.md`, "Collecting", step 5.
+    """
+    found: dict[str, str] = {}
     for table in settings.tables:
         for line in table.lines():
             for key in line.keys:
                 # a pivot table's two columns may show one key, which is listed once
-                sections.setdefault(key, table.id)
-    return sections
+                found.setdefault(key, table.id)
+    return found
 
 
 def _check(keys: list[str], kept: dict[str, list[tuple[Source, Record]]]) -> dict[str, int | float]:

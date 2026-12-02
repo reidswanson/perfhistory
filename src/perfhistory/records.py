@@ -84,12 +84,12 @@ def _read_line(line: str) -> Record | None:
 def write_records(records: Iterable[Record]) -> str:
     """The records text of `records`, every line of five fields."""
     # imported here, since formats imports this module
-    from perfhistory.formats import history_value
+    from perfhistory.formats import history_value, value_field
 
     lines = []
     for record in records:
         metric = record.value
-        value = metric.text if metric.text is not None else history_value(metric.value)
+        value = value_field(metric)
         low = history_value(metric.low)
         high = history_value(metric.high)
         lines.append(f"{record.key}\t{record.metric}\t{value}\t{low}\t{high}\n")

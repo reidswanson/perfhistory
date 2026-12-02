@@ -124,6 +124,15 @@ def history_value(value: Value | None) -> str:
     return _written_out(format(value, ".6g"))
 
 
+def value_field(metric: Metric) -> str:
+    """How a metric's value is written to a field, of a records text or of the history.
+
+    Also what a `text` cell shows before its `|` is escaped: the metric's `text` when it has one,
+    and otherwise `history_value(metric.value)`.
+    """
+    return metric.text if metric.text is not None else history_value(metric.value)
+
+
 def default_format(metric: str, value: Value) -> str:
     """The format of a metric named `metric` of `value` in a column that gives none."""
     if isinstance(value, str):
@@ -162,8 +171,7 @@ def cell(name: str, metric: Metric, format: str, unit: str | None = None) -> str
     """The metric `name` in every format but trend; None for a text under a numeric one."""
     value = metric.value
     if format in ("text", "code"):
-        text = metric.text if metric.text is not None else history_value(value)
-        text = text.replace("|", "\\|")
+        text = value_field(metric).replace("|", "\\|")
         return text if format == "text" else _code_span(text)
     if format not in NUMERIC_FORMATS:
         raise ValueError(f"cell does not draw the format {format}")

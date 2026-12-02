@@ -1,4 +1,4 @@
-"""Tests of `records`, from `docs/spec.md`, "Records", and the plan's cases of `records`."""
+"""Tests of `records`, from `docs/spec.md`, "Records"."""
 
 import pytest
 

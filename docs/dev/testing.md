@@ -16,15 +16,17 @@ CI sets it on both of its test steps.
 | `settings` | `perfhistory.toml`, read and checked |
 | `readers` | criterion's, gungraun's and records' results, read |
 | `collect` | a project's sources, made the results to record |
-| `history` | the history file, written and read; the artifacts |
+| `history` | the history file, written and read; the artifacts; a file written beside itself, and a run's results as the history would give them |
 | `compare` | the table of what changed between two entries |
 | `tables` | a table's text from results |
 | `page` | the page's regions, filled; a block's command |
 | `trend` | a trend image, and which are written where |
 | `cli` | the command: its arguments, what it prints and its exit status |
 | `init` | the files a new project is given |
+| `commands` | a command of the settings, run, and its failure worded |
 
 The programs of `examples/` are tested by `tests/test_examples.py`, each run as a command on a file of `tests/examples/`.
+`tests/support.py` holds what the test files share.
 
 ## Which test to write
 

@@ -3,13 +3,14 @@
 import csv
 import io
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from perfhistory.collect import Result
 from perfhistory.errors import PerfhistoryError
-from perfhistory.formats import history_value
+from perfhistory.formats import history_value, value_field
 from perfhistory.records import Metric, Value, read_field
 from perfhistory.settings import Settings
 
@@ -29,7 +30,7 @@ HEADER: Final = [
 # (docs/spec.md, "The history").
 
 # The machine of every entry of a file with no `machine` column (docs/spec.md, "Reading").
-UNNAMED = "unnamed"
+UNNAMED: Final = "unnamed"
 
 # The longest field that csv reads, set before reading the history (docs/spec.md, "Reading").
 FIELD_SIZE_LIMIT: Final = 2**31 - 1
@@ -97,7 +98,6 @@ def record_entry(root: Path, settings: Settings, entry: Entry) -> None:
     rows = [row for row in file.rows if row["id"] != entry.id]
     for result in entry.results:
         for name, metric in result.metrics.items():
-            value = metric.text if metric.text is not None else history_value(metric.value)
             fields = [
                 entry.id,
                 entry.date,
@@ -106,7 +106,7 @@ def record_entry(root: Path, settings: Settings, entry: Entry) -> None:
                 result.section,
                 result.key,
                 name,
-                value,
+                value_field(metric),
                 history_value(metric.low),
                 history_value(metric.high),
             ]
@@ -117,7 +117,7 @@ def record_entry(root: Path, settings: Settings, entry: Entry) -> None:
     ]
     # the history last, so that a move that fails leaves it as it was
     writes.append((root / settings.history, _write(file.columns, rows).encode("utf-8")))
-    _write_all(writes)
+    write_all(writes)
 
 
 def rename_key(root: Path, settings: Settings, old: str, new: str) -> int:
@@ -132,7 +132,7 @@ def rename_key(root: Path, settings: Settings, old: str, new: str) -> int:
             raise PerfhistoryError(f"the entry {entry.id} has both {old} and {new}")
     rows = [row | {"key": new} if row["key"] == old else row for row in file.rows]
     text = _write(file.columns, rows)
-    _write_all([(root / settings.history, text.encode("utf-8"))])
+    write_all([(root / settings.history, text.encode("utf-8"))])
     return changed
 
 
@@ -244,28 +244,56 @@ def _write(columns: list[str], rows: list[dict[str, str]]) -> str:
     return stream.getvalue()
 
 
-def _write_all(writes: list[tuple[Path, bytes]]) -> None:
+def as_recorded(result: Result) -> Result:
+    """A result of a run, each metric as reading the history would give it.
+
+    Each metric's field is `value_field` of it, and its `low` and `high` are `history_value` of
+    each, and the three are read as a row's are (`docs/spec.md`, "Comparing"); the metric given
+    has the field as its `text`, and the result keeps its section and its key. A result that
+    `collect` gave raises nothing.
+    """
+    metrics = {}
+    for name, metric in result.metrics.items():
+        row = {
+            "value": value_field(metric),
+            "low": history_value(metric.low),
+            "high": history_value(metric.high),
+        }
+        metrics[name] = _metric(row, f"{result.key} {name}")
+    return Result(result.section, result.key, metrics)
+
+
+def write_all(writes: Sequence[tuple[Path, bytes]]) -> None:
     """Writes each file beside itself as `{name}.tmp`, then moves each over itself, in order.
 
-    Every `.tmp` is written and flushed to disk before any is moved, and none is left when a
-    write or a move fails.
+    A file's directory is made with its parents (`docs/spec.md`, "Writing"). Every `.tmp` is
+    written and flushed to disk before any is moved. A `.tmp` is the call's once it is opened:
+    when a write or a move fails, each `.tmp` that the call opened and has not moved is removed,
+    and no other, and the exception of the write or the move is raised as it is. An error of a
+    removal itself is raised with the first as its context, and the removals after it are not
+    made.
     """
-    written: list[tuple[Path, Path]] = []
+    # each `.tmp` the call opened, with its file, in order; the first `moved` of them are moved
+    opened: list[tuple[Path, Path]] = []
+    moved = 0
     try:
         for path, data in writes:
             path.parent.mkdir(parents=True, exist_ok=True)
             temporary = path.with_name(f"{path.name}.tmp")
-            written.append((temporary, path))
             # docs/spec.md, "Writing": flushed to disk, so that a crash after the move can't
             # leave the file empty
             with open(temporary, "wb") as stream:
+                # the call's from here: one that could not be opened is left as it was found
+                opened.append((temporary, path))
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
-        for temporary, path in written:
+        for temporary, path in opened:
             temporary.replace(path)
+            moved += 1
     except BaseException:
-        # docs/spec.md, "Writing": a `.tmp` that was moved is gone, and the others are removed
-        for temporary, _ in written:
+        # docs/spec.md, "Writing": a `.tmp` that was moved is gone, and the others are removed;
+        # an error of a removal is raised, with this one as its context
+        for temporary, _ in opened[moved:]:
             temporary.unlink(missing_ok=True)
         raise

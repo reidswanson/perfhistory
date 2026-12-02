@@ -1,4 +1,4 @@
-"""Tests of `settings`, from `docs/spec.md`, "The settings", and the plan's cases of `settings`."""
+"""Tests of `settings`, from `docs/spec.md`, "The settings", and `tests/sample/`."""
 
 import json
 import re
@@ -7,6 +7,15 @@ from importlib.resources import files
 from pathlib import Path
 
 import pytest
+from support import (
+    FIRST_COLUMNS,
+    FIRST_ROWS,
+    FIRST_TABLE,
+    PIVOT_ROWS_TABLE,
+    PIVOT_TABLE,
+    SAMPLE,
+    SAMPLE_ROOT,
+)
 
 from perfhistory.errors import PerfhistoryError
 from perfhistory.settings import (
@@ -22,9 +31,6 @@ from perfhistory.settings import (
     load_settings,
     read_settings,
 )
-
-SAMPLE_ROOT = Path(__file__).parent / "sample"
-SAMPLE = (SAMPLE_ROOT / "perfhistory.toml").read_text(encoding="utf-8")
 
 
 def changed(text: str, *changes: tuple[str, str]) -> str:
@@ -56,32 +62,8 @@ path = "target/memory.tsv"
 
 """
 
-FIRST_COLUMNS = """columns = [
-  { head = "Time", metric = "time_ns" },
-  { head = "95% interval", metric = "time_ns", format = "interval" },
-  { head = "Instructions", metric = "instructions", format = "count" },
-  { head = "Peak", metric = "peak_bytes" },
-  { head = "Trend", metric = "time_ns", format = "trend" },
-]
-"""
-
-FIRST_ROWS = """rows = [
-  { key = "query/t4/{}", label = ["threshold 4"] },
-  { key = "query/top10/{}", label = ["`top(10)`"] },
-]
-"""
-
-FIRST_TABLE = (
-    """[[table]]
-id = "search"
-over = ["small", "large"]
-over_head = "List"
-labels = ["Search"]
-"""
-    + FIRST_COLUMNS
-    + FIRST_ROWS
-    + "\n"
-)
+# The sample's first table with the blank line after it.
+FIRST_TABLE_BLOCK = FIRST_TABLE + "\n"
 
 HIDDEN_TABLE = """[[table]]
 id = "inputs"
@@ -92,46 +74,11 @@ rows = [{ key = "inputs/small" }]
 
 RUN_LINE = next(line for line in SAMPLE.splitlines() if line.startswith('command = "python3 -c'))
 
-# The plan's pivot file: the sample's with its first table made this one.
-PIVOT = changed(
-    SAMPLE,
-    (
-        FIRST_TABLE,
-        """[[table]]
-id = "search"
-over = ["small", "large"]
-over_head = "List"
-columns = [
-  { head = "Threshold 4", key = "query/t4/{}", metric = "time_ns" },
-  { head = "`top(10)`", key = "query/top10/{}", metric = "time_ns", format = "duration", unit = "us" },
-  { head = "Trend", key = "query/t4/{}", metric = "time_ns", format = "trend" },
-]
+# The pivot file (`tests/support.py`): the sample with its first table made `PIVOT_TABLE`.
+PIVOT = changed(SAMPLE, (FIRST_TABLE_BLOCK, PIVOT_TABLE + "\n"))
 
-""",
-    ),
-)
-
-# The plan's pivot file with rows.
-PIVOT_ROWS = changed(
-    SAMPLE,
-    (
-        FIRST_TABLE,
-        """[[table]]
-id = "search"
-over = ["small", "large"]
-over_head = "List"
-labels = ["Search"]
-columns = [
-  { head = "Time", key = "query/{row}/{}", metric = "time_ns" },
-]
-rows = [
-  { key = "t4", label = ["threshold 4"] },
-  { key = "top10", label = ["`top(10)`"] },
-]
-
-""",
-    ),
-)
+# The pivot file with rows: the sample with its first table made `PIVOT_ROWS_TABLE`.
+PIVOT_ROWS = changed(SAMPLE, (FIRST_TABLE_BLOCK, PIVOT_ROWS_TABLE + "\n"))
 
 # Texts that each occur once in the sample, or in the pivot file named, for `changed`.
 FIRST_COLUMN = '{ head = "Time", metric = "time_ns" }'
@@ -442,10 +389,10 @@ def test_paths_near_one_another_load() -> None:
             "docs/history.csv",
             "docs",
         ),
-        # tests review 1: in a directory whose name starts with that of trends, and beside trends
+        # in a directory whose name starts with that of trends, and beside trends
         ((with_history("docs/trendy/h.svg"),), "docs/trendy/h.svg", "docs/trend"),
         ((with_history("docs/trend.svg"),), "docs/trend.svg", "docs/trend"),
-        # tests review 3: below trends that are the root, with no artifact, which would be in them
+        # below trends that are the root, with no artifact, which would be in them
         (
             (
                 with_history("docs/h.svg"),
@@ -660,6 +607,40 @@ def test_lines() -> None:
     ]
 
 
+def test_pivot() -> None:
+    # docs/spec.md, "The rules": a table is a pivot table when a column of it has a `key`
+    search, inputs = read_settings(SAMPLE).tables
+    assert search.pivot is False
+    assert inputs.pivot is False
+    assert read_settings(PIVOT).tables[0].pivot is True
+    assert read_settings(PIVOT_ROWS).tables[0].pivot is True
+
+
+def test_key() -> None:
+    # docs/spec.md, "The rules": a plain table's line stands for one key, which each of its
+    # columns shows
+    search = read_settings(SAMPLE).tables[0]
+    assert len(search.columns) == 5
+    lines = search.lines()
+    assert [line.keys for line in lines] == [
+        ("query/t4/small",),
+        ("query/top10/small",),
+        ("query/t4/large",),
+        ("query/top10/large",),
+    ]
+    for line in lines:
+        assert [search.key(line, column) for column in range(5)] == [line.keys[0]] * 5
+    # a pivot table's column shows its own key, and two columns may show the same one
+    pivot = read_settings(PIVOT).tables[0]
+    small = pivot.lines()[0]
+    assert small.over == "small"
+    assert [pivot.key(small, column) for column in range(3)] == [
+        "query/t4/small",
+        "query/top10/small",
+        "query/t4/small",
+    ]
+
+
 MINIMAL = """page = "{page}"
 
 [[source]]
@@ -850,7 +831,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ((f"rows = [{HIDDEN_ROW}]", "rows = []"),),
         "table[1].rows is missing",
     ),
-    ("no table", SAMPLE, ((FIRST_TABLE + HIDDEN_TABLE, ""),), "table is missing"),
+    ("no table", SAMPLE, ((FIRST_TABLE_BLOCK + HIDDEN_TABLE, ""),), "table is missing"),
     (
         "hidden table with columns",
         SAMPLE,
@@ -1236,7 +1217,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         SAMPLE,
         (
             (SOURCES, ""),
-            (FIRST_TABLE + HIDDEN_TABLE, FIRST_TABLE + HIDDEN_TABLE + SOURCES),
+            (FIRST_TABLE_BLOCK + HIDDEN_TABLE, FIRST_TABLE_BLOCK + HIDDEN_TABLE + SOURCES),
             ('reader = "criterion"', 'reader = "junit"'),
             (SEARCH_ID, 'id = "Search"\n'),
         ),
@@ -1627,8 +1608,8 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ),
         "artifact[1].to is the same path as artifact[0].to",
     ),
-    # implementation review 2 of piece 05: a path's case is folded, a path and its `.tmp` are
-    # one file, none is perfhistory.toml, and no artifact's `to` is in trends
+    # a path's case is folded, a path and its `.tmp` are one file, none is perfhistory.toml, and
+    # no artifact's `to` is in trends (docs/spec.md, "The rules")
     (
         "artifact to the history in another case",
         SAMPLE,
@@ -1739,8 +1720,8 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ),
         "history is the .tmp file of artifact[1].to",
     ),
-    # implementation review 3 of piece 05: no path written is inside another, and no artifact's
-    # `to` holds trends
+    # no path written is inside another, and no artifact's `to` holds trends (docs/spec.md,
+    # "The rules")
     (
         "artifact inside the history",
         SAMPLE,
@@ -1824,7 +1805,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ),
         "the keys query/t4/small and Query/T4/small share the trend image name query-t4-small",
     ),
-    # piece 09: a file written is not the root itself (docs/spec.md, "The rules")
+    # a file written is not the root itself (docs/spec.md, "The rules")
     (
         "page the root",
         SAMPLE,
@@ -1849,7 +1830,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         (('to = "docs/bounds.tsv"', 'to = "./."'),),
         "artifact[0].to must be a path below the root",
     ),
-    # piece 09: neither the page nor the history is trends, holds it, or is a trend image's path
+    # neither the page nor the history is trends, holds it, or is a trend image's path
     (
         "trends the page",
         SAMPLE,
@@ -1913,8 +1894,8 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ),
         "page is a trend image's path",
     ),
-    # piece 09, tests review 1: trends is not the .tmp file of a path written, nor below one, and
-    # not perfhistory.toml, nor below it (docs/spec.md, "The rules")
+    # trends is not the .tmp file of a path written, nor below one, and not perfhistory.toml, nor
+    # below it (docs/spec.md, "The rules")
     (
         "trends the history's .tmp",
         SAMPLE,
@@ -1945,7 +1926,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         (('trends = "docs/trend"', 'trends = "PerfHistory.toml/t"'),),
         "trends is inside perfhistory.toml",
     ),
-    # piece 09, tests review 1: the order of one path's faults (docs/spec.md, "The errors")
+    # the order of one path's faults (docs/spec.md, "The errors")
     (
         "the page perfhistory.toml before trends that are",
         SAMPLE,
@@ -1990,8 +1971,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ),
         "history is a trend image's path",
     ),
-    # piece 09, tests review 2: neither the page nor the history is below a trend image's path
-    # (docs/spec.md, "The rules")
+    # neither the page nor the history is below a trend image's path (docs/spec.md, "The rules")
     (
         "history inside a trend image's path",
         SAMPLE,
@@ -2007,8 +1987,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ),
         "page is inside a trend image's path",
     ),
-    # piece 09, tests review 2: the orders of holding trends, and of a root path (docs/spec.md,
-    # "The errors")
+    # the orders of holding trends, and of a root path (docs/spec.md, "The errors")
     (
         "trends inside the history before the page its .tmp",
         SAMPLE,
@@ -2039,8 +2018,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         (with_history("."), ('trends = "docs/trend"', 'trends = "docs/benchmarks.md"')),
         "history must be a path below the root",
     ),
-    # piece 09, tests review 3: no path written is inside another's .tmp file (docs/spec.md,
-    # "The rules")
+    # no path written is inside another's .tmp file (docs/spec.md, "The rules")
     (
         "the page inside the history's .tmp",
         SAMPLE,
@@ -2058,8 +2036,7 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         (('to = "docs/bounds.tsv"', 'to = "Docs/History.csv.TMP/x"'),),
         "artifact[0].to is inside the .tmp file of history",
     ),
-    # piece 09, tests review 3: one path at a time, and trends after them all (docs/spec.md,
-    # "The errors")
+    # one path at a time, and trends after them all (docs/spec.md, "The errors")
     (
         "the history the page before trends an artifact's .tmp",
         SAMPLE,
@@ -2078,15 +2055,14 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ),
         "history is the same path as page",
     ),
-    # piece 09, tests review 3: trends below an artifact's .tmp file (docs/spec.md, "The rules")
+    # trends below an artifact's .tmp file (docs/spec.md, "The rules")
     (
         "trends inside an artifact's .tmp",
         SAMPLE,
         (('trends = "docs/trend"', 'trends = "docs/bounds.tsv.tmp/t"'),),
         "trends is inside the .tmp file of artifact[0].to",
     ),
-    # piece 09, implementation review 1: no path written is below perfhistory.toml (docs/spec.md,
-    # "The rules")
+    # no path written is below perfhistory.toml (docs/spec.md, "The rules")
     (
         "page inside perfhistory.toml",
         SAMPLE,
@@ -2099,7 +2075,8 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         (('to = "docs/bounds.tsv"', 'to = "PerfHistory.toml/x"'),),
         "artifact[0].to is inside perfhistory.toml",
     ),
-    # tests review 3: a tab or a line break in an over_head and in a pivot column's key
+    # a tab or a line break in an over_head and in a pivot column's key (docs/spec.md,
+    # "The rules")
     (
         "over_head with a tab",
         SAMPLE,

@@ -67,41 +67,50 @@ def trend_cell(settings: Settings, history: History) -> Callable[[str, str], str
 
 
 def write_trends(root: Path, settings: Settings, history: History) -> list[str]:
-    """Writes the trend of each key a shown table's trend column shows: the paths, sorted, once."""
+    """Writes the trend images that `stale_trends` would name, and no other: their paths.
+
+    The paths are sorted, each once; an image that is as it would be written is left as it is.
+    """
     images = _images(settings, history)
-    for path, text in images.items():
+    stale = _stale(root, images)
+    for path in stale:
         file = root / path
         # docs/spec.md, "The trends": the directory is made only when an image is written to it
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_bytes(text.encode("utf-8"))
-    return sorted(images)
+        file.write_bytes(images[path])
+    return stale
 
 
 def stale_trends(root: Path, settings: Settings, history: History) -> list[str]:
     """The paths of the trend images that are not as they would be written, sorted, each once."""
+    return _stale(root, _images(settings, history))
+
+
+def _stale(root: Path, images: dict[str, bytes]) -> list[str]:
+    """The paths of the images whose file under `root` is not their bytes, sorted, each once."""
     stale = []
-    for path, text in _images(settings, history).items():
+    for path, data in images.items():
         file = root / path
-        if not file.is_file() or file.read_bytes() != text.encode("utf-8"):
+        if not file.is_file() or file.read_bytes() != data:
             stale.append(path)
     return sorted(stale)
 
 
-def _images(settings: Settings, history: History) -> dict[str, str]:
-    """The text of each trend image to write, by its path, for each key and metric with a point."""
-    images: dict[str, str] = {}
+def _images(settings: Settings, history: History) -> dict[str, bytes]:
+    """The bytes of each trend image to write, by its path, for each key and metric with a point."""
+    images: dict[str, bytes] = {}
     for table in settings.tables:
         if not table.show:
             continue
-        pivot = any(column.key is not None for column in table.columns)
         for index, column in enumerate(table.columns):
             if column.format != "trend":
                 continue
             # docs/spec.md, "The rules": a trend column shows each key its rows stand for in a
             # plain table, and its own key in a pivot table
             for line in table.lines():
-                key = line.keys[index] if pivot else line.keys[0]
+                key = table.key(line, index)
                 points = history.points(key, column.metric)
                 if points:
-                    images[trend_path(settings, key, column.metric)] = trend_svg(points)
+                    path = trend_path(settings, key, column.metric)
+                    images[path] = trend_svg(points).encode("utf-8")
     return images

@@ -1,9 +1,10 @@
-"""Tests of `tables`, from `docs/spec.md`, "The tables" and "Formats", and the plan's sample."""
+"""Tests of `tables`, from `docs/spec.md`, "The tables" and "Formats", and `tests/sample/`."""
 
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from support import FIRST_TABLE, PIVOT_ROWS_TABLE, PIVOT_TABLE, SAMPLE
 
 from perfhistory.collect import Result, collect
 from perfhistory.errors import PerfhistoryError
@@ -11,55 +12,6 @@ from perfhistory.formats import slug
 from perfhistory.records import Metric
 from perfhistory.settings import Column, Row, Settings, Table, load_settings, read_settings
 from perfhistory.tables import render_table
-
-SAMPLE_ROOT = Path(__file__).parent / "sample"
-SAMPLE = (SAMPLE_ROOT / "perfhistory.toml").read_text(encoding="utf-8")
-
-# The sample's first table, as its settings give it, for `changed`.
-FIRST_TABLE = """[[table]]
-id = "search"
-over = ["small", "large"]
-over_head = "List"
-labels = ["Search"]
-columns = [
-  { head = "Time", metric = "time_ns" },
-  { head = "95% interval", metric = "time_ns", format = "interval" },
-  { head = "Instructions", metric = "instructions", format = "count" },
-  { head = "Peak", metric = "peak_bytes" },
-  { head = "Trend", metric = "time_ns", format = "trend" },
-]
-rows = [
-  { key = "query/t4/{}", label = ["threshold 4"] },
-  { key = "query/top10/{}", label = ["`top(10)`"] },
-]
-"""
-
-# The plan's pivot file: the sample's with its first table made this one.
-PIVOT_TABLE = """[[table]]
-id = "search"
-over = ["small", "large"]
-over_head = "List"
-columns = [
-  { head = "Threshold 4", key = "query/t4/{}", metric = "time_ns" },
-  { head = "`top(10)`", key = "query/top10/{}", metric = "time_ns", format = "duration", unit = "us" },
-  { head = "Trend", key = "query/t4/{}", metric = "time_ns", format = "trend" },
-]
-"""
-
-# The plan's pivot file with rows.
-PIVOT_ROWS_TABLE = """[[table]]
-id = "search"
-over = ["small", "large"]
-over_head = "List"
-labels = ["Search"]
-columns = [
-  { head = "Time", key = "query/{row}/{}", metric = "time_ns" },
-]
-rows = [
-  { key = "t4", label = ["threshold 4"] },
-  { key = "top10", label = ["`top(10)`"] },
-]
-"""
 
 SAMPLE_HEAD = (
     "| List | Search | Time | 95% interval | Instructions | Peak | Trend |\n"

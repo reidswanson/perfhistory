@@ -3,7 +3,6 @@
 import argparse
 import os
 import re
-import subprocess
 import sys
 from collections.abc import Sequence
 from datetime import datetime
@@ -11,15 +10,22 @@ from pathlib import Path
 from typing import Final
 
 from perfhistory import __version__
-from perfhistory.collect import Result, collect
+from perfhistory.collect import Result, collect, sections
+from perfhistory.commands import run_command
 from perfhistory.compare import compare
 from perfhistory.errors import PerfhistoryError
-from perfhistory.formats import history_value
-from perfhistory.history import Entry, History, load_history, record_entry, rename_key
-from perfhistory.init import SETTINGS, init, page_problem
+from perfhistory.history import (
+    UNNAMED,
+    Entry,
+    History,
+    as_recorded,
+    load_history,
+    record_entry,
+    rename_key,
+)
+from perfhistory.init import init, page_problem
 from perfhistory.page import check_page, fill_page
-from perfhistory.records import Metric, read_field
-from perfhistory.settings import Settings, load_settings
+from perfhistory.settings import SETTINGS, Settings, load_settings
 from perfhistory.tables import render_table
 from perfhistory.trend import stale_trends, trend_cell, write_trends
 
@@ -30,8 +36,7 @@ RESERVED_IDS: Final = ("new", "base", "change", "report")
 # The history's form of a date (docs/spec.md, "The history").
 DATE_FORMAT: Final = "%Y-%m-%d %H:%M"
 
-# The machine when neither `--machine` nor the environment names one (docs/spec.md, "The command").
-UNNAMED_MACHINE: Final = "unnamed"
+# The variable that names the machine when `--machine` does not (docs/spec.md, "The command").
 MACHINE_VARIABLE: Final = "PERFHISTORY_MACHINE"
 
 # The errors of `page`, `page --check` and `compare --baseline` (docs/spec.md, "The command").
@@ -76,12 +81,12 @@ def _parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParse
     parser.add_argument(
         "--root",
         metavar="DIR",
-        help="the project's root; default: the nearest directory with perfhistory.toml",
+        help=f"the project's root; default: the nearest directory with {SETTINGS}",
     )
     parser.add_argument("-V", "--version", action="store_true", help="print the version and exit")
     subparsers = parser.add_subparsers(dest="command", metavar="<command>")
 
-    init = subparsers.add_parser("init", help="write perfhistory.toml and the page")
+    init = subparsers.add_parser("init", help=f"write {SETTINGS} and the page")
     init.add_argument("--page", metavar="PATH", help="the page's path below the root")
 
     run = subparsers.add_parser("run", help="run the benchmarks, saved under an id")
@@ -99,7 +104,7 @@ def _parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParse
     record.add_argument(
         "--machine",
         metavar="NAME",
-        help=f"the machine; default: ${MACHINE_VARIABLE}, or {UNNAMED_MACHINE}",
+        help=f"the machine; default: ${MACHINE_VARIABLE}, or {UNNAMED}",
     )
 
     page = subparsers.add_parser("page", help="fill the page and write the trends")
@@ -145,7 +150,7 @@ def _check(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
                 args.date = _history_date(datetime.strptime(args.date, DATE_FORMAT))
             except ValueError:
                 parser.error('--date must be "YYYY-MM-DD HH:MM"')
-        machine = args.machine or os.environ.get(MACHINE_VARIABLE) or UNNAMED_MACHINE
+        machine = args.machine or os.environ.get(MACHINE_VARIABLE) or UNNAMED
         if _has_break(machine):
             parser.error("the machine must be one line of text")
         args.machine = machine
@@ -259,16 +264,11 @@ def _run(root: str | None, entry_id: str) -> None:
     directory = _find_root(root)
     settings = load_settings(directory)
     if not settings.runs:
-        raise PerfhistoryError("perfhistory.toml has no run command")
+        raise PerfhistoryError(f"{SETTINGS} has no run command")
     for run in settings.runs:
         arguments = [argument.replace("{id}", entry_id) for argument in run.arguments]
-        try:
-            # the terminal's own input and output, which none of the three is taken from
-            done = subprocess.run(arguments, cwd=directory, check=False)
-        except OSError as error:
-            raise PerfhistoryError(f"the command {run.text} failed: {error.strerror}") from error
-        if done.returncode != 0:
-            raise PerfhistoryError(f"the command {run.text} failed: status {done.returncode}")
+        # the terminal's own input and output, which none of the three is taken from
+        run_command(arguments, directory, f"the command {run.text}", capture=False)
 
 
 def _report(root: str | None, baseline: str) -> None:
@@ -322,10 +322,8 @@ def _page(root: str | None, check: bool) -> None:
         print(f"{settings.page} is up to date")
         return
     changed = fill_page(directory, settings, history)
-    # docs/spec.md, "The command": a `wrote` line for each trend that was stale before it was
-    # written, since `write_trends` writes every one
-    trends = stale_trends(directory, settings, history)
-    write_trends(directory, settings, history)
+    # docs/spec.md, "The command": a `wrote` line for each trend written, those that were stale
+    trends = write_trends(directory, settings, history)
     print(f"wrote {settings.page}" if changed else f"{settings.page} is up to date")
     for path in trends:
         print(f"wrote {path}")
@@ -346,7 +344,7 @@ def _compare(root: str | None, a: str | None, b: str | None, baseline: str | Non
             raise PerfhistoryError(NO_ENTRY)
         results = collect(directory, settings, baseline, _warn)
         entry_a = entries[-1]
-        entry_b = Entry(baseline, "", "", "", tuple(_as_recorded(result) for result in results))
+        entry_b = Entry(baseline, "", "", "", tuple(as_recorded(result) for result in results))
     elif a is None or b is None:
         if len(entries) < 2:
             raise PerfhistoryError("the history has fewer than two entries")
@@ -423,7 +421,7 @@ def _warn_of_record(
     latest = history.entries[-1]
     if latest.machine != machine:
         _warn(f"the latest entry was measured on {latest.machine} and this one on {machine}")
-    standing = {key for table in settings.tables for line in table.lines() for key in line.keys}
+    standing = sections(settings)
     now = {result.key: result.metrics for result in results}
     for result in latest.results:
         if result.key not in standing:
@@ -431,30 +429,3 @@ def _warn_of_record(
         for metric in result.metrics:
             if metric not in now.get(result.key, {}):
                 _warn(f"{metric} of {result.key} was in the latest entry and has no result now")
-
-
-def _as_recorded(result: Result) -> Result:
-    """A result of a run, each number as reading the history would give it.
-
-    docs/spec.md, "Comparing": what the history writes for a metric, read back as a field is.
-    """
-    metrics = {}
-    for name, metric in result.metrics.items():
-        field = metric.text if metric.text is not None else history_value(metric.value)
-        metrics[name] = Metric(
-            read_field(field),
-            _bound_as_recorded(metric.low),
-            _bound_as_recorded(metric.high),
-            field,
-        )
-    return Result(result.section, result.key, metrics)
-
-
-def _bound_as_recorded(bound: float | None) -> float | None:
-    """A `low` or `high` as reading the history would give it."""
-    if bound is None:
-        return None
-    read = read_field(history_value(bound))
-    # `history_value` writes a finite number in a number's form, which is read back as one
-    assert not isinstance(read, str)
-    return read

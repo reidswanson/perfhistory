@@ -1,10 +1,11 @@
-"""Tests of `page`, from `docs/spec.md`, "The page" and "Blocks", and the plan's sample project."""
+"""Tests of `page`, from `docs/spec.md`, "The page" and "Blocks", and `tests/sample/`."""
 
 import os
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from support import EXPECTED, SAMPLE_ROOT, files
 
 from perfhistory.collect import Result, collect
 from perfhistory.errors import PerfhistoryError
@@ -12,9 +13,6 @@ from perfhistory.history import Entry, History, load_history, record_entry
 from perfhistory.page import check_page, entries_table, entry_table, fill, fill_page, run_block
 from perfhistory.records import Metric
 from perfhistory.settings import Settings, load_settings
-
-EXPECTED = Path(__file__).parent / "expected"
-SAMPLE_ROOT = Path(__file__).parent / "sample"
 
 PAGE = "docs/benchmarks.md"
 BEFORE = (SAMPLE_ROOT / PAGE).read_text(encoding="utf-8")
@@ -84,7 +82,7 @@ def record(root: Path, baseline: str, date: str, text: str) -> History:
 
 
 def first(root: Path) -> History:
-    """The sample's history once its entry `first` is recorded, as the plan's section 16 does."""
+    """The sample's history with its entry `first` (docs/spec.md, "A worked example")."""
     return record(root, "first", "2026-11-27 10:00", "The first entry")
 
 
@@ -92,11 +90,6 @@ def both(root: Path) -> History:
     """The history of the fixture `second`, once the entries `first` and `second` are recorded."""
     first(root)
     return record(root, "second", "2026-11-28 10:00", "Faster")
-
-
-def files(root: Path) -> dict[str, bytes]:
-    """Every file under the root, by its path relative to it."""
-    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
 def fill_error(root: Path, history: History) -> str:

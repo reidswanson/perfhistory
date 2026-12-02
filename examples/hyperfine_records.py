@@ -19,8 +19,7 @@ def main() -> None:
     lines = []
     for result in data["results"]:
         key = result["command"]
-        times = result
-        mean, low, high = (nanoseconds(times[name]) for name in ("mean", "min", "max"))
+        mean, low, high = (nanoseconds(result[name]) for name in ("mean", "min", "max"))
         lines.append(f"{key}\ttime_ns\t{mean}\t{low}\t{high}\n")
     # the records text is UTF-8 with `\n` line ends, whatever the platform's own
     sys.stdout.buffer.write("".join(lines).encode("utf-8"))

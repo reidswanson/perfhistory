@@ -1,21 +1,11 @@
 """Fixtures shared by the tests."""
 
-import json
 import os
 import shutil
 from pathlib import Path
 
 import pytest
-
-SAMPLE_ROOT = Path(__file__).parent / "sample"
-
-# The criterion results of the baseline `first`, each of which the baseline `second` copies.
-CRITERION_FIRST = [
-    "target/criterion/query/t4/small/first",
-    "target/criterion/query/top10/small/first",
-    "target/criterion/query/t4/large/first",
-    "target/criterion/extra/first",
-]
+from support import CRITERION_FIRST, SAMPLE_ROOT, edit_json
 
 
 @pytest.fixture
@@ -36,12 +26,11 @@ def second(sample: Path) -> Path:
     for path in CRITERION_FIRST:
         shutil.copytree(sample / path, sample / path.replace("/first", "/second"))
     estimates = sample / "target/criterion/query/t4/small/second/estimates.json"
-    data = json.loads(estimates.read_text(encoding="utf-8"))
-    data["mean"] = {
+    mean = {
         "point_estimate": 4800.0,
         "confidence_interval": {"lower_bound": 4720.0, "upper_bound": 4880.0},
     }
-    estimates.write_text(json.dumps(data), encoding="utf-8")
+    edit_json(estimates, lambda data: data.update(mean=mean))
     return sample
 
 

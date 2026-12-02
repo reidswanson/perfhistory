@@ -1,6 +1,5 @@
-"""Tests of `readers`, from `docs/spec.md`, "The readers", and the plan's sample project."""
+"""Tests of `readers`, from `docs/spec.md`, "The readers", and `tests/sample/`."""
 
-import json
 import re
 import shlex
 import shutil
@@ -11,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from support import edit_json
 
 from perfhistory.errors import PerfhistoryError
 from perfhistory.readers import read_source
@@ -80,13 +80,6 @@ def error(root: Path, source: Source, baseline: str = "first") -> str:
     with pytest.raises(PerfhistoryError) as raised:
         read_source(root, source, baseline, lambda _: None)
     return str(raised.value)
-
-
-def edit_json(path: Path, change: Callable[[dict[str, Any]], None]) -> None:
-    """Changes the JSON file at `path` by `change`, which edits the object it is given."""
-    data = json.loads(path.read_text(encoding="utf-8"))
-    change(data)
-    path.write_text(json.dumps(data), encoding="utf-8")
 
 
 def of_key(result: list[Record], key: str) -> list[Record]:
@@ -476,7 +469,7 @@ def test_a_records_command_with_carriage_returns(sample: Path) -> None:
     [
         # a \r inside a field ends its line, and what follows it is a line of its own
         (b"inputs/small\tfile\tsmall\rtxt\n", "target/memory.tsv:2: unexpected line 'txt'"),
-        # tests review 3: a \r\n is one line end, so the line after it is the second
+        # a \r\n is one line end, so the line after it is the second
         (b"inputs/small\tfile\tsmall\r\nbad\r\n", "target/memory.tsv:2: unexpected line 'bad'"),
     ],
     ids=["CR in a field", "the line after a CRLF"],
