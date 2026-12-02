@@ -1,6 +1,6 @@
 # The specification
 
-Status: **planned**: nothing below is built yet.
+Status: **built**.
 
 `perfhistory` records a project's benchmark results over time and shows them in its docs: a history of entries, the tables of a page, and a trend image for each row.
 A project keeps its own benchmarks, in whatever harness suits its language.
@@ -804,13 +804,18 @@ Its steps, in order:
 2. It reads the project.
 3. It asks the user which operations decide the project's speed or size, and on which inputs, proposing a list from the code.
 4. It chooses the harness for the language: for Rust, criterion, with gungraun for counts where `valgrind` is there; for Python, pytest-benchmark, and for a whole command's time, hyperfine, each with a copy of its program of [Programs that print records](#programs-that-print-records); otherwise whatever the language has, printing records, with a file for each run named by `{id}`.
+   A column computed from others, as a total or a share, is a [block](#blocks), or is dropped.
+   Each run's files go in a directory that the project's `.gitignore` ignores.
 5. It plans the work as the project's own workflow says.
-6. It writes the benchmarks, on fixed inputs.
-7. It runs `perfhistory init`, and writes the settings and the page.
-8. It records the baseline, with `perfhistory run baseline` and `perfhistory record baseline "The baseline"`.
-9. It adds to the project's conventions that a change which moves the numbers records an entry in the same commit.
+6. It writes the benchmarks, on fixed inputs, keeping those the project has.
+7. It runs `perfhistory init`, and writes the settings and the page, or adds the regions to a page that was there in place of its hand-written tables.
+   To such a page it adds the template's sections "Machine" and "History", with the region `entries`, and the region `entry`, where it lacks them.
+   Then it runs the benchmarks with `perfhistory run baseline`, and shows the tables with `perfhistory report --baseline baseline`.
+8. It asks the user to name the machine in `PERFHISTORY_MACHINE`, and records the baseline with `perfhistory record baseline "The baseline"`.
+   It changes the status line of a page that `init` wrote, which says the first entry is not yet recorded.
+9. It adds to the project's conventions that `perfhistory run <id>` and then `perfhistory compare --baseline <id>`, under the id the change would be recorded as, say whether a change moved the numbers, and that a change which moved them records that run as an entry in the same commit.
    In a project that takes pull requests, the maintainer records the entry after the merge, on the machine the history names.
-10. It adds too that `perfhistory page --check`, which compares no time, is run before a commit and in CI, in a job given no secret, since the check runs the project's blocks.
+10. It adds too that `perfhistory page --check`, which compares no time, is run before a commit and in CI, in a job given no secret, since the check runs the project's blocks, and, with the user's agreement, adds the job to the project's CI where it has one.
 
 ## A worked example
 

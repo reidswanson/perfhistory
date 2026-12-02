@@ -6,6 +6,15 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-01: A change is compared under an id of its own
+
+- **Decided:** a change is run under the id it would be recorded as, `perfhistory run <id>`, and compared with the latest entry by `perfhistory compare --baseline <id>`; if it moved the numbers, `perfhistory record <id>` records that run with no second one.
+  The README and the skill `add-benchmarks` give this to every project.
+- **Why:** `run` runs every command and saves every source's files under the id, so what is compared is the change's run, whatever the sources; `record` collects from the saved run, so the run that was compared is the one recorded.
+- **Costs:** an id is chosen before it is known whether the change will be recorded; `try` stands in when none is in mind, and is then run again under the entry's id.
+- **Alternatives:** `perfhistory compare --baseline new`, criterion's latest run, which needs no `run`; but collecting for `new` reads every source for it, so a records source whose path or command has `{id}` fails, and criterion's `new` is whatever `cargo bench` ran last, which after a filtered run holds some keys of an older run, compared without a word.
+  A run under `try` and a second run under the entry's id, which costs a full run on each recorded change.
+
 ## 2026-12-01: The tests run with `PYTHONWARNDEFAULTENCODING=1`
 
 - **Decided:** CI's two test steps set `PYTHONWARNDEFAULTENCODING=1`, and `CLAUDE.md` gives the same command for a local run, so that an `open` that names no encoding raises `EncodingWarning`, which `filterwarnings = ["error"]` makes a failure.
