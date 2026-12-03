@@ -1,6 +1,6 @@
 # Workflow
 
-<!-- A copy of the shared page workflow.md at b60aa23d1808: never edit it here -->
+<!-- A copy of the shared page workflow.md at 012df4666cd4: never edit it here -->
 
 Status: **built**.
 
@@ -321,7 +321,7 @@ The `test-checklist` skill holds the checklist for all of this: a session that w
 - **A branch per piece**, off the feature branch's tip, with one piece open at a time unless two are independent.
 - **A commit per step** on the piece branch, for each step that changes the repository.
   These commits need not pass the tests.
-  Their messages name the piece and the step: `Piece 3 (stubs)`, `Piece 3 (tests): write`, `Piece 3 (tests): revise after review 2`, `Piece 3 (impl): write`, `Piece 3 (impl): revise after review 1`, `Piece 3 (gate): add tests`, `Piece 3 (finish)`.
+  Their messages name the piece and the step, as [Commit messages](#commit-messages) says.
 - **A finished piece is squashed into the feature branch** (`git merge --squash`, then one commit whose message describes the piece), once it is Done.
   That commit passes every check, and holds the records the piece moved: its changelog entry, its decisions, and its benchmark entry where the repository keeps benchmarks.
   Its branch is then deleted (`git branch -D`), and the next piece starts from the feature branch's tip, never from an old piece branch.
@@ -330,3 +330,61 @@ The `test-checklist` skill holds the checklist for all of this: a session that w
   The roadmap's task moves to the changelog in the plan's last piece; a piece the plan's review adds corrects that entry if it changes what was built.
 - **If `main` moves while a feature branch is open**, merge `main` into it between pieces.
 - **An agent asks before it commits, merges or deletes a branch**, each time.
+
+### Commit messages
+
+Every commit's message follows [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) and the 50/72 rule: a subject of at most 50 characters, a blank line, and a body wrapped at 72 columns.
+
+```text
+<type>[(<scope>)][!]: <description>
+
+[body]
+
+[footers]
+```
+
+As in:
+
+```text
+fix(parser): read a last line with no newline
+
+`parse` dropped the last record of a file that did not end in a
+newline, so a count of its records was one short, with no error.
+```
+
+- **The subject** is a type, an optional scope in parentheses, an optional `!`, a colon, a space and a description.
+  It is at most 50 characters in all, its type and scope included; what does not fit goes in the body.
+  The description is in the imperative mood, as in `add` and not `added` or `adds`, starts with a lowercase letter unless its first word is a name, and ends with no full stop.
+- **The type** is one from the table below, and a commit that fits more than one takes the first that fits, in the table's order.
+- **The scope** is optional, and names the part of the repository the commit changes, such as a crate, a module or a page.
+  A repository's `CLAUDE.md` may list its scopes.
+- **The body** is optional: a subject that says everything needs none.
+  It follows a blank line, is wrapped at 72 columns, and says what changed and why, not how.
+  One sentence per line is the rule for Markdown, not for a commit's message; a line that cannot be broken, such as a URL, may be longer than 72.
+- **The footers** follow the body after a blank line, each a git trailer, such as `Co-Authored-By:`.
+- **A breaking change** has `!` before the colon of its subject, and a footer `BREAKING CHANGE: <what breaks>`.
+
+| Type | The commit |
+|---|---|
+| `revert` | undoes an earlier commit, which its body names by hash |
+| `feat` | adds or changes a behavior that a user of the code can see |
+| `fix` | corrects a fault in a behavior |
+| `perf` | makes the code faster or smaller, with the same behavior |
+| `refactor` | restructures the code, with the same behavior |
+| `test` | adds or changes tests only |
+| `docs` | changes only docs, comments, records or the shared pages |
+| `build` | changes the build, the dependencies or a tool's version |
+| `ci` | changes the CI's settings |
+| `style` | changes formatting only |
+| `chore` | is none of the above, such as a change to `.gitignore` |
+
+The commits of a plan:
+
+- **A step's commit** has the piece as its scope, and its description names the step.
+  The steps that write or revise tests have the type `test`, the finish has `docs`, and the others have the piece's type, which is the type of its squash commit.
+  For a piece whose type is `feat`: `feat(piece-3): write stubs`, `test(piece-3): write tests`, `test(piece-3): revise tests after review 2`, `feat(piece-3): write impl`, `feat(piece-3): revise impl after review 1`, `test(piece-3): add gate tests`, `docs(piece-3): finish`.
+  A piece with no code has `write` and `revise after review 1`, as in `docs(piece-1): write`.
+- **A piece's squash commit** says what the piece adds, with the type that fits the piece as a whole, and never names the piece by its number: `feat(parser): report each malformed record`, not `feat: piece 3`.
+- **The merge of a plan** has a message in the same form, given with `git merge --no-ff -m`, which says what the plan adds.
+- **A merge of `main` into a feature branch** keeps the message git gives it.
+- **A commit made before the repository followed this rule** keeps its message: history is not rewritten.
