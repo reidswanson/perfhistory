@@ -833,8 +833,8 @@ It is made from its view, with the chart's metrics, `keys`, `last` and `panels`,
    So a band is given in the settings as the history holds the metric: `band = [100, 500]` is 100 to 500 ns of a `time_ns`, whatever the axis's unit.
 5. **The label** of a panel's y-axis is its unit, `us` written `µs` with U+00B5; or with no unit the metrics' names, as they are given, with a comma and a space between two: `at_most_ratio, at_least_ratio`.
 6. **`y_log`** is whether the chart's `y_scale` is `log`.
-   On such a chart, a point whose value is not above 0 is the error `the chart {id} is log, and {metric} of {label} is {value} at {x}`; the first such point is reported, the panels in order, each one's series in order and each one's points in order.
-   A point whose `low` is not above 0 loses its `low` and its `high`, since a log axis has no place for the bound.
+   On such a chart, a point whose value, as the history holds it, is not above 0 is the error `the chart {id} is log, and {metric} of {label} is {value} at {x}`; the first such point is reported, the panels in order, each one's series in order and each one's points in order.
+   A point whose `low` or `high` is not above 0 loses both, since a log axis has no place for the bound.
 7. **The bands:** a series' band is the chart's pair, or the pair that the chart's `band` gives its label; in a chart of several metrics, each series of a label has that label's band.
    A panel's bands are those of its series, each different pair once, in the order in which they are met.
 8. **The positions:** with `x_scale`, `positions` is Python's `float` of each x text, and `x_log` is whether `x_scale` is `log`; without it, `positions` is `None` and `x_log` is `False`.
