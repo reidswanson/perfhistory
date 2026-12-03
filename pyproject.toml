@@ -24,6 +24,8 @@ build-backend = "uv_build"
 
 [tool.ruff]
 line-length = 100
+# The plans are not in git, and their code blocks are sketches, laid out to be read.
+extend-exclude = [".claude/plans"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "D", "ANN"]

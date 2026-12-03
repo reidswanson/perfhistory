@@ -1,6 +1,6 @@
 # Workflow
 
-<!-- A copy of the shared page workflow.md at b20720190035: never edit it here -->
+<!-- A copy of the shared page workflow.md at b60aa23d1808: never edit it here -->
 
 Status: **built**.
 
@@ -311,6 +311,8 @@ Whether a review is repeated is the user's judgment, which the severities of its
 - **Unit tests** for what those two can't reach or pin down cheaply: a private helper with intricate logic, a limit that is hard to hit from outside.
   One test over a table of cases, not many tests that differ by a value.
 - **The mutation tool decides what is redundant:** a unit test that catches no mutant the integration tests miss is a candidate to remove.
+
+The `test-checklist` skill holds the checklist for all of this: a session that writes a test specification, writes tests or reviews either loads it before it starts.
 
 ## Branches and commits
 

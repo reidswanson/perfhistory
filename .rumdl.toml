@@ -1,6 +1,10 @@
 # rumdl (https://rumdl.dev), the Markdown linter and formatter, pinned to 0.3.0 in pyproject.toml.
 # `rumdl check` lints, `rumdl fmt` fixes.
 
+# The plans are not in git, and they quote malformed Markdown and other pages' links on purpose.
+[global]
+exclude = [".claude/plans"]
+
 # One sentence per line: a changed sentence is a changed line in a diff. Lines have no
 # length limit, so editors should soft-wrap Markdown.
 [MD013]
