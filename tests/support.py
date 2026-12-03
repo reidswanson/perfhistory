@@ -81,6 +81,32 @@ rows = [
 ]
 """
 
+# A chart of the sample's first table, appended to the sample's settings.
+CHART = """
+[[chart]]
+id = "times"
+table = "search"
+metric = "time_ns"
+"""
+
+# A pivot table with rows, appended to the sample's settings: a number for each list, mode and
+# length.
+PAIRS_TABLE = """
+[[table]]
+id = "pairs"
+over = ["4", "5"]
+over_head = "Length"
+labels = ["Mode"]
+columns = [
+  { head = "`a`", key = "pairs/{row}/a/{}", metric = "at_most_ratio" },
+  { head = "`b`", key = "pairs/{row}/b/{}", metric = "at_most_ratio" },
+]
+rows = [
+  { key = "whole", label = ["whole"] },
+  { key = "internal", label = ["internal"] },
+]
+"""
+
 
 def edit_json(path: Path, change: Callable[[dict[str, Any]], None]) -> None:
     """Changes the JSON file at `path` by `change`, which edits the object it is given."""

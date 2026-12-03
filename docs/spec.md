@@ -190,6 +190,7 @@ Each is checked when the file is loaded.
 - An `over`, when given, has one text at least.
 - A row's `key`, a column's `metric` and `key`, a source's `path`, an artifact's `from` and `to`, and `page`, `history`, `images` and `explorer` are each not empty, and neither is any text of `over`.
   A row's `key` and a column's `key` hold no tab and no line break, which no key has.
+  They hold no `*` either, and neither does a text of `over`: a chart's label shows a key's `over` text as `*` ([The labels](#the-labels)), so a `*` of the key's own would make one label stand for two keys.
 - In a pivot table, a column's `key` holds `{}` exactly once when the table has `over`, and none otherwise; and `{row}` exactly once when the table has `rows`, and none otherwise.
   In a pivot table, a row's `key` is the text put in place of `{row}`: it is not empty, and holds no `{}`.
   So a row of a pivot table stands for one key for each column, and two columns of it may show the same key, as a time and its trend do.
@@ -225,6 +226,7 @@ Each is checked when the file is loaded.
 - No two different keys that `trend` columns show have the same slug, in one table or two, since the two would share an image; one key that two `trend` columns show, each of its own metric, is no such pair.
 - A chart's `table` is the id of a table of the file, shown or hidden.
 - A chart's `metric` is a text that is not empty, or a list of one to three such texts, of which one given twice counts once.
+  A repeat is dropped where it stands before the texts are counted, so `["time_ns", "cpu_ns", "time_ns", "wall_ns"]` is the three metrics `time_ns`, `cpu_ns` and `wall_ns`.
   With more than one they share a y-axis, unless the chart's `panels` is `metrics`, so they are of one kind: every name ends with `_ns`, or every name ends with `_bytes`, or none ends with either.
   With `panels` of `metrics` each metric has a panel and a y-axis of its own, and they may be of any kinds.
 - A chart's `x` is `entries` or `over`, and is `over` only when its table has `over`.
@@ -238,15 +240,15 @@ Each is checked when the file is loaded.
 - A chart's `last`, given only when its `x` is `entries`, is a TOML integer above 0; `true` is none.
 - A chart's `relative`, given only when its `x` is `entries`, is `true` or `false`.
 - A chart's `x_scale`, given only when its `x` is `over`, is `linear` or `log`.
-  Every `over` text of its table is then a number: it matches the form of a number of [Records](#records), and Python's `float` of it is finite.
-  The numbers increase, each greater than the one before it, since a line joins its points in the texts' order.
+  Every `over` text of its table is then a number: it matches the pattern of a number of [Records](#records), whatever its count of digits, and Python's `float` of it is finite.
+  The numbers increase, each one's `float` greater than the one before it, since a line joins its points in the texts' order.
   With an `x_scale` of `log`, each of those numbers is above 0.
 - A chart's `unit` is one of `s`, `ms`, `us`, `ns`, `GB`, `MB`, `KB` and `B`, and is not given when `relative` is `true` or `panels` is `metrics`, whose panels each choose their own.
 - A chart's `y_scale` is `linear` or `log`, and `linear` when it is not given.
 - A chart's `band` is a pair, or a TOML table of one label at least with a pair for each; it is not given when `relative` is `true` or `panels` is `metrics`, since a pair is in one metric's unit.
-  A pair is a list of two numbers, the first not greater than the second, and both above 0 when `y_scale` is `log`.
+  A pair is a list of two numbers, the first's `float` not greater than the second's, and both above 0 when `y_scale` is `log`.
   A pair of two equal numbers is a **reference line**: it is drawn as a line, and `record` warns of nothing against it ([The command](#the-command)).
-  A number is a TOML integer or float that is finite; `true` is none.
+  A number is a TOML integer or float whose Python `float` is finite; `true` is none, and neither is an integer too large for a `float`, as a 1 followed by 400 zeros.
   Each label of a `band` that is a table is one that the chart keeps: a label that its table has along the chart's `x`, and one of its `keys` when it has them.
 - `noise` is a TOML table that gives a number to a metric's name: the metric's **noise**, in percent, which is how far its value differs between two runs of the same code on the project's machine ([What a time comes with](#what-a-time-comes-with), [Comparing](#comparing)).
   The number is a TOML integer or float that is finite and above 0; `true` is none.
@@ -307,9 +309,11 @@ Each is `perfhistory.toml: {problem}`, where `{where}` names the place as `table
 | `page` or `history` that is inside an image's path | `{where} is inside an image's path` |
 
 A chart's other faults have the messages that this table gives their kind: `chart[0].id is missing`, `chart[0].id must be letters a to z, digits and _`, `chart[0].id is a region of perfhistory's own`, `the id {id} is used twice`, `chart[0].metric must be a text that is not empty`, for a `metric` that is no list, `chart[0].keys must be a list of texts`, `chart[0].share_y must be true or false`, `chart[0].relative must be true or false` and `unknown key chart[0].colour`; and so do those of `explorer`, as `explorer must be a path below the root`, and of the places, as `explorer is inside images`.
+A TOML key of a chart whose fault has a row of its own in the table above reports that row's message whatever its value, one that is not a text included, as `metric`'s does, and the rule of two faults below does not apply to it: `x = 1` is `chart[0].x must be one of entries, over`, and `table = 1` is `chart[0].table must be a table's id`.
+A chart's `id` is as a table's, so `id = 1` is `chart[0].id must be a text`.
 
 A place of [The rules](#the-rules) is named `perfhistory.toml`, `page`, `history`, `artifact[0].to`, counting from 0, `explorer` or `images`.
-`{what}` is, by the kind of value: `a text`, `a text that is not empty`, `true or false`, `a list of texts`, `a list of texts that are not empty`, `a list of tables`, `a list of pairs of texts`, `a regular expression`, `a replacement its expression takes`, `one of {values}` with the values in the order this page lists them and `, ` between them (the readers as the example's comment gives them, the formats as [Formats](#formats) gives them, and the units as [The rules](#the-rules) gives them), `letters a to z, digits and _`, `letters, digits and _`, `a command`, `a key with no tab and no line break`, `a key with "{}" once`, `a key with no "{}"`, `a key with "{row}" once`, `a key with no "{row}"`, `a list of {n} texts`, `a template of {function}, {id}, {group} and {module}`, `a text with no "|"`, `a list of texts with no "|"`, `a list of texts with no "|" and no backtick`, `a text with no tab and no line break`, `a list of texts with no tab and no line break`, `a path below the root`, `a key with a letter or a digit`, `a table's id`, `a list of one to three texts that are not empty`, `metrics of one unit`, `one of entries, over`, `one of rows, columns, over, metrics`, `one of linear, log`, `a whole number above 0`, `two numbers, the first not the greater`, `two numbers above 0`, `a table of a number for each metric`, `a number above 0`.
+`{what}` is, by the kind of value: `a text`, `a text that is not empty`, `true or false`, `a list of texts`, `a list of texts that are not empty`, `a list of tables`, `a list of pairs of texts`, `a regular expression`, `a replacement its expression takes`, `one of {values}` with the values in the order this page lists them and `, ` between them (the readers as the example's comment gives them, the formats as [Formats](#formats) gives them, and the units as [The rules](#the-rules) gives them), `letters a to z, digits and _`, `letters, digits and _`, `a command`, `a key with no tab and no line break`, `a key with no "*"`, `a key with "{}" once`, `a key with no "{}"`, `a key with "{row}" once`, `a key with no "{row}"`, `a list of {n} texts`, `a template of {function}, {id}, {group} and {module}`, `a text with no "|"`, `a list of texts with no "|"`, `a list of texts with no "|" and no backtick`, `a text with no tab and no line break`, `a list of texts with no tab and no line break`, `a list of texts with no "*"`, `a path below the root`, `a key with a letter or a digit`, `a table's id`, `a list of one to three texts that are not empty`, `metrics of one unit`, `one of entries, over`, `one of rows, columns, over, metrics`, `one of linear, log`, `a whole number above 0`, `two numbers, the first not the greater`, `two numbers above 0`, `a table of a number for each metric`, `a number above 0`.
 Of two faults in one value, the one this list names first is reported.
 The first error found is the one reported, the parts checked in the order of the example of [The settings](#the-settings), whatever their order in the file.
 In each part of the file (the top level, and each run, source, table, column, row, chart, block and artifact), a TOML key that is not known is looked for before anything else of that part, and the first of them in the file's order is the one reported.
@@ -327,7 +331,7 @@ The charts are checked after the tables and before the blocks, each chart whole 
   - at `keys`: each being a label of the table along the `x`;
   - at `panels`, given or not: its value; its being `over` beside an `x` of `over`; its being a dimension that the table has; then, unless it is `metrics`, the kinds of the chart's metrics, and then the number of its lines, both reported with `{where}` the chart's `metric`;
   - at `x_scale`: the table's `over` texts being numbers, then their increasing, then, with `log`, their being above 0;
-  - at `band`, which is after `y_scale`: a pair's two numbers and their order, then their being above 0; of a table, its having a label, and then each label in the file's order, its pair first, then its being a label of the chart's table, then its being among the chart's `keys`.
+  - at `band`, which is after `y_scale`: its value, checked before its being allowed, is its being a pair or a table and, when it is a pair, its two numbers and their order; after its being allowed, a pair's being above 0; of a table, its having a label, and then each label in the file's order, its pair first, then its being a label of the chart's table, then its being among the chart's `keys`.
 
 The conditions of the whole file are looked for last, in the order of the table above: an id used twice, a table's, a chart's or a block's; a key in two rows; two keys of one slug; and then the paths.
 The places are looked at in their order, from the second, each against every place before it, in their order, and the first fault found is reported.

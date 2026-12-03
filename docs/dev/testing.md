@@ -13,7 +13,7 @@ CI sets it on both of its test steps.
 | `errors` | `PerfhistoryError` |
 | `formats` | numbers, durations and sizes as text; a key's slug; a value as the history writes it |
 | `records` | the records format, read and written |
-| `settings` | `perfhistory.toml`, read and checked |
+| `settings` | `perfhistory.toml`, read and checked; a table's labels, its panels' titles and its lines |
 | `readers` | criterion's, gungraun's and records' results, read |
 | `collect` | a project's sources, made the results to record |
 | `history` | the history file, written and read; the artifacts; a file written beside itself, and a run's results as the history would give them |

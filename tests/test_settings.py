@@ -4,6 +4,8 @@ import json
 import posixpath
 import re
 import tomllib
+from collections.abc import Callable
+from dataclasses import replace
 from importlib.resources import files
 from pathlib import Path
 
@@ -11,9 +13,11 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from support import (
+    CHART,
     FIRST_COLUMNS,
     FIRST_ROWS,
     FIRST_TABLE,
+    PAIRS_TABLE,
     PIVOT_ROWS_TABLE,
     PIVOT_TABLE,
     SAMPLE,
@@ -24,14 +28,21 @@ from perfhistory.errors import PerfhistoryError
 from perfhistory.settings import (
     Artifact,
     Block,
+    Chart,
     Column,
     Command,
+    Label,
     Line,
     Row,
     Settings,
     Source,
     Table,
+    label_key,
+    labels,
+    line_label,
+    line_parts,
     load_settings,
+    panel_title,
     read_settings,
 )
 
@@ -506,6 +517,24 @@ def test_rules_bind_only_their_own_parts() -> None:
     assert pivot.tables[0].over == ("-", "large")
 
 
+def test_a_star_loads_beside_the_keys_and_the_over_texts() -> None:
+    # docs/spec.md, "The rules": only a key and an over text hold no *; this test passes before
+    # the rule of * is built, and is kept so that the rule is not applied to every text
+    loaded = read_settings(
+        changed(
+            SAMPLE,
+            (FIRST_ROW, '{ key = "query/t4/{}", label = ["threshold *"] }'),
+            ('labels = ["Search"]', 'labels = ["Search *"]'),
+            ('over_head = "List"', 'over_head = "List *"'),
+            (FIRST_COLUMN, '{ head = "Time", metric = "time*ns" }'),
+        )
+    )
+    search = loaded.tables[0]
+    assert search.rows[0] == Row("query/t4/{}", ("threshold *",))
+    assert (search.labels, search.over_head) == (("Search *",), "List *")
+    assert search.columns[0] == Column("Time", "time*ns", None, None, None)
+
+
 def test_a_slug_is_of_the_key_a_trend_shows() -> None:
     # docs/spec.md, "The rules": the slug rule binds each key a trend column shows, which is its
     # template with "{}" made the over text, so a template with no letter of its own loads
@@ -776,6 +805,31 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         SAMPLE,
         ((FIRST_ROW, '{ key = "query\\tt4/{}", label = ["threshold 4"] }'),),
         "table[0].rows[0].key must be a key with no tab and no line break",
+    ),
+    # a key holds no *, which a chart's label shows for its over text (docs/spec.md, "The rules")
+    (
+        "row key with a star",
+        SAMPLE,
+        ((FIRST_ROW, '{ key = "query/t*4/{}", label = ["threshold 4"] }'),),
+        'table[0].rows[0].key must be a key with no "*"',
+    ),
+    (
+        "hidden row key with a star",
+        SAMPLE,
+        ((HIDDEN_ROW, '{ key = "inputs/*" }'),),
+        'table[1].rows[0].key must be a key with no "*"',
+    ),
+    (
+        "pivot key with a star",
+        PIVOT,
+        ((PIVOT_FIRST_KEY, '{ head = "Threshold 4", key = "query/t*4/{}"'),),
+        'table[0].columns[0].key must be a key with no "*"',
+    ),
+    (
+        "pivot row key with a star",
+        PIVOT_ROWS,
+        ((PIVOT_ROWS_FIRST_ROW, '{ key = "t*4", label'),),
+        'table[0].rows[0].key must be a key with no "*"',
     ),
     (
         "column metric empty",
@@ -1267,6 +1321,12 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         ((OVER, 'over = ["sm`all", "large"]'),),
         'table[0].over must be a list of texts with no "|" and no backtick',
     ),
+    (
+        "over with a star",
+        SAMPLE,
+        ((OVER, 'over = ["small", "*"]'),),
+        'table[0].over must be a list of texts with no "*"',
+    ),
     # the order of the errors (docs/spec.md, "The errors")
     (
         "parts in the example's order, not the file's",
@@ -1302,6 +1362,47 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
         SAMPLE,
         ((FIRST_ROW, '{ key = "query\\tt4", label = ["threshold 4"] }'),),
         "table[0].rows[0].key must be a key with no tab and no line break",
+    ),
+    # of a key: a tab before a *, and a * before a missing {}; the first passes before the rule
+    # of * is built, and is kept so that the rule is not checked before a tab
+    (
+        "a key's tab before its star",
+        SAMPLE,
+        ((FIRST_ROW, '{ key = "query\\tt*4/{}", label = ["threshold 4"] }'),),
+        "table[0].rows[0].key must be a key with no tab and no line break",
+    ),
+    (
+        "a key's star before its missing {}",
+        SAMPLE,
+        ((FIRST_ROW, '{ key = "query/t*4", label = ["threshold 4"] }'),),
+        'table[0].rows[0].key must be a key with no "*"',
+    ),
+    # of a pivot column's key, a * before a missing {row}; of a pivot row's key, a * before a {}
+    (
+        "a pivot column key's star before its missing {row}",
+        PIVOT_ROWS,
+        ((PIVOT_ROWS_COLUMN, '{ head = "Time", key = "query/t*4/{}"'),),
+        'table[0].columns[0].key must be a key with no "*"',
+    ),
+    (
+        "a pivot row key's star before its {}",
+        PIVOT_ROWS,
+        ((PIVOT_ROWS_FIRST_ROW, '{ key = "t*{}", label'),),
+        'table[0].rows[0].key must be a key with no "*"',
+    ),
+    # of an over text: a tab before a *, and a | before a *; both pass before the rule of * is
+    # built, and are kept so that the rule is not checked before the others
+    (
+        "an over text's tab before its star",
+        SAMPLE,
+        ((OVER, 'over = ["sm\\tall*", "large"]'),),
+        "table[0].over must be a list of texts with no tab and no line break",
+    ),
+    (
+        "an over text's bar before its star",
+        SAMPLE,
+        ((OVER, 'over = ["small", "*|"]'),),
+        'table[0].over must be a list of texts with no "|" and no backtick',
     ),
     (
         "an id used twice before a key in two rows",
@@ -2637,3 +2738,1591 @@ def test_the_paths_written_are_refused_as_a_model_refuses_them(
         assert (loaded.page, loaded.history, loaded.images) == (page, history, images)
         assert [artifact.to for artifact in loaded.artifacts] == tos
         assert loaded.explorer == explorer
+
+
+# The charts (docs/spec.md, "The settings", "The rules" and "The errors", and "Charts", "The view").
+
+# The sample with the table `pairs` appended, a pivot table with rows.
+PAIRS = SAMPLE + PAIRS_TABLE
+
+# The two metrics of the chart `bounds`, as a TOML value.
+BOUNDS_METRIC = '["at_most_ratio", "at_least_ratio"]'
+
+
+def chart(*lines: str, table: str = "search", metric: str = '"time_ns"', base: str = SAMPLE) -> str:
+    """`base` with `CHART` appended, of the table and the metric given, and each line after it.
+
+    `metric` is a TOML value, and `table` the id it names.
+    """
+    text = changed(
+        CHART,
+        ('table = "search"', f'table = "{table}"'),
+        ('metric = "time_ns"', f"metric = {metric}"),
+    )
+    return base + text + "".join(f"{line}\n" for line in lines)
+
+
+def numbered(text: str, over: str = '["10", "100"]') -> str:
+    """`text`, the sample with a chart, with the over texts of its first table made `over`."""
+    return changed(text, (OVER, f"over = {over}"))
+
+
+# `CHART` as it loads (docs/spec.md, "The settings").
+TIMES = Chart(
+    "times",
+    "search",
+    ("time_ns",),
+    "entries",
+    None,
+    None,
+    True,
+    None,
+    False,
+    None,
+    None,
+    "linear",
+    None,
+    (),
+)
+
+# The six labels of `pairs` along the entries that a chart keeps to have six lines.
+SIX_PAIRS = (
+    '["pairs/whole/a/4", "pairs/whole/b/4", "pairs/internal/a/4", "pairs/internal/b/4", '
+    '"pairs/whole/a/5", "pairs/whole/b/5"]'
+)
+
+# Seven of them, for seven lines.
+SEVEN_PAIRS = SIX_PAIRS[:-1] + ', "pairs/internal/a/5"]'
+
+# A pivot table with rows, appended to the sample: sixteen labels along the entries, which are
+# eight lines with panels of rows, one for each column and over text.
+MODES_TABLE = """
+[[table]]
+id = "modes"
+over = ["4", "5"]
+over_head = "Length"
+columns = [
+  { head = "a", key = "modes/{row}/a/{}", metric = "at_most_ratio" },
+  { head = "b", key = "modes/{row}/b/{}", metric = "at_most_ratio" },
+  { head = "c", key = "modes/{row}/c/{}", metric = "at_most_ratio" },
+  { head = "d", key = "modes/{row}/d/{}", metric = "at_most_ratio" },
+]
+rows = [{ key = "whole" }, { key = "internal" }]
+"""
+
+# The twelve labels of `modes` along the entries of its columns a, b and c: six lines with
+# panels of rows, one for each of those columns and over text.
+TWELVE_MODES = [
+    f"modes/{row}/{column}/{over}"
+    for over in ("4", "5")
+    for row in ("whole", "internal")
+    for column in ("a", "b", "c")
+]
+
+# Those twelve and one of the column d, for seven lines.
+THIRTEEN_MODES = [*TWELVE_MODES, "modes/whole/d/4"]
+
+# An over text of more than 640 digits, which is still a number: 1.0.
+LONG_ONE = "1." + "0" * 700
+
+# A second chart, `other`, appended after a first.
+OTHER = changed(CHART, ('id = "times"', 'id = "other"'))
+
+
+def test_the_sample_with_a_chart_loads() -> None:
+    # docs/spec.md, "The settings": the chart's defaults, after the artifacts and with no
+    # explorer
+    assert read_settings(SAMPLE + CHART) == replace(SAMPLE_SETTINGS, charts=(TIMES,))
+
+
+def test_two_charts_load_in_the_files_order() -> None:
+    # docs/spec.md, "The settings": every chart, in the file's order and not by its id
+    other = replace(TIMES, id="other", y_scale="log")
+    assert read_settings(chart() + OTHER + 'y_scale = "log"\n').charts == (TIMES, other)
+    assert read_settings(SAMPLE + OTHER + 'y_scale = "log"\n' + CHART).charts == (other, TIMES)
+
+
+def test_a_chart_beside_an_explorer_loads() -> None:
+    loaded = read_settings(changed(chart(), with_explorer("target/benchmarks/index.html")))
+    assert (loaded.charts, loaded.explorer) == ((TIMES,), "target/benchmarks/index.html")
+
+
+# Each case: its id, the file, and the one chart it loads as.
+CHARTS_LOADED: list[tuple[str, str, Chart]] = [
+    # each TOML key of the example, one at a time, beside what it needs
+    ("x entries", chart('x = "entries"'), TIMES),
+    ("x over", chart('x = "over"'), replace(TIMES, x="over")),
+    ("keys", chart('keys = ["query/t4/small"]'), replace(TIMES, keys=("query/t4/small",))),
+    ("panels", chart('panels = "rows"'), replace(TIMES, panels="rows")),
+    (
+        "share_y false beside panels",
+        chart('panels = "rows"', "share_y = false"),
+        replace(TIMES, panels="rows", share_y=False),
+    ),
+    (
+        "share_y true beside panels",
+        chart('panels = "rows"', "share_y = true"),
+        replace(TIMES, panels="rows", share_y=True),
+    ),
+    ("last", chart("last = 30"), replace(TIMES, last=30)),
+    ("last 1", chart("last = 1"), replace(TIMES, last=1)),
+    ("relative", chart("relative = true"), replace(TIMES, relative=True)),
+    (
+        "x_scale log",
+        numbered(chart('x = "over"', 'x_scale = "log"')),
+        replace(TIMES, x="over", x_scale="log"),
+    ),
+    (
+        "x_scale linear",
+        numbered(chart('x = "over"', 'x_scale = "linear"')),
+        replace(TIMES, x="over", x_scale="linear"),
+    ),
+    # numbers of the form of a record's, below 0 and with a fraction, with a linear scale
+    (
+        "x_scale linear of -1, 0 and 2.5",
+        numbered(chart('x = "over"', 'x_scale = "linear"'), '["-1", "0", "2.5"]'),
+        replace(TIMES, x="over", x_scale="linear"),
+    ),
+    # a number with an exponent, and numbers whose texts sort otherwise than their values
+    (
+        "x_scale log of 9, 1e1 and 100",
+        numbered(chart('x = "over"', 'x_scale = "log"'), '["9", "1e1", "100"]'),
+        replace(TIMES, x="over", x_scale="log"),
+    ),
+    ("unit", chart('unit = "us"'), replace(TIMES, unit="us")),
+    ("y_scale linear", chart('y_scale = "linear"'), TIMES),
+    ("y_scale log", chart('y_scale = "log"'), replace(TIMES, y_scale="log")),
+    ("band", chart("band = [100, 500]"), replace(TIMES, band=(100.0, 500.0))),
+    # a band not above 0 with a linear scale, which only a log scale refuses
+    ("band below 0", chart("band = [-1, 0]"), replace(TIMES, band=(-1.0, 0.0))),
+    # every key that one x allows, at once
+    (
+        "every key along the entries",
+        chart(
+            'x = "entries"',
+            'keys = ["query/t4/small"]',
+            'panels = "rows"',
+            "share_y = false",
+            "last = 30",
+            "relative = false",
+            'unit = "us"',
+            'y_scale = "log"',
+            "band = [100, 500]",
+        ),
+        replace(
+            TIMES,
+            keys=("query/t4/small",),
+            panels="rows",
+            share_y=False,
+            last=30,
+            unit="us",
+            y_scale="log",
+            band=(100.0, 500.0),
+        ),
+    ),
+    (
+        "every key along over",
+        numbered(
+            chart(
+                'x = "over"',
+                'keys = ["query/t4/*"]',
+                'panels = "rows"',
+                "share_y = false",
+                'x_scale = "log"',
+                'unit = "us"',
+                'y_scale = "log"',
+                "band = [100, 500]",
+            )
+        ),
+        replace(
+            TIMES,
+            x="over",
+            keys=("query/t4/*",),
+            panels="rows",
+            share_y=False,
+            x_scale="log",
+            unit="us",
+            y_scale="log",
+            band=(100.0, 500.0),
+        ),
+    ),
+    # a hidden table, and with its one key and a panel for each row: its table has no over
+    (
+        "a hidden table",
+        chart(table="inputs", metric='"words"'),
+        replace(TIMES, table="inputs", metrics=("words",)),
+    ),
+    (
+        "a hidden table with keys and panels",
+        chart('keys = ["inputs/small"]', 'panels = "rows"', table="inputs", metric='"words"'),
+        replace(TIMES, table="inputs", metrics=("words",), keys=("inputs/small",), panels="rows"),
+    ),
+    # along over, a label with * for its over text
+    (
+        "keys along over",
+        chart('x = "over"', 'keys = ["query/t4/*"]'),
+        replace(TIMES, x="over", keys=("query/t4/*",)),
+    ),
+    # metric as a list: of one; of one given twice, which counts once; of three of one kind, in
+    # the order given
+    ("metric a list of one", chart(metric='["time_ns"]'), TIMES),
+    ("metric given twice", chart(metric='["time_ns", "time_ns"]'), TIMES),
+    (
+        "metric three of one kind",
+        chart(metric='["time_ns", "cpu_ns", "wall_ns"]'),
+        replace(TIMES, metrics=("time_ns", "cpu_ns", "wall_ns")),
+    ),
+    # two sizes are of one kind
+    (
+        "metric two sizes",
+        chart(metric='["peak_bytes", "heap_bytes"]'),
+        replace(TIMES, metrics=("peak_bytes", "heap_bytes")),
+    ),
+    # one metric given twice is one, so the rule of six does not apply to its eight lines
+    (
+        "metric given twice of eight lines",
+        chart(table="pairs", metric='["at_most_ratio", "at_most_ratio"]', base=PAIRS),
+        replace(TIMES, table="pairs", metrics=("at_most_ratio",)),
+    ),
+    # four names with one given twice are three metrics, the repeat dropped where it stands
+    (
+        "metric four with one twice",
+        chart(metric='["time_ns", "cpu_ns", "time_ns", "wall_ns"]'),
+        replace(TIMES, metrics=("time_ns", "cpu_ns", "wall_ns")),
+    ),
+    # panels of each dimension a table has
+    ("panels over", chart('panels = "over"'), replace(TIMES, panels="over")),
+    (
+        "panels rows along over",
+        chart('x = "over"', 'panels = "rows"'),
+        replace(TIMES, x="over", panels="rows"),
+    ),
+    (
+        "panels columns of pairs",
+        chart('panels = "columns"', table="pairs", metric='"at_most_ratio"', base=PAIRS),
+        replace(TIMES, table="pairs", metrics=("at_most_ratio",), panels="columns"),
+    ),
+    (
+        "panels rows of pairs",
+        chart('panels = "rows"', table="pairs", metric='"at_most_ratio"', base=PAIRS),
+        replace(TIMES, table="pairs", metrics=("at_most_ratio",), panels="rows"),
+    ),
+    # panels of metrics: share_y false, along each x, of any table, of metrics of any kind, and
+    # with any number of lines
+    (
+        "panels metrics",
+        chart('panels = "metrics"'),
+        replace(TIMES, panels="metrics", share_y=False),
+    ),
+    (
+        "panels metrics along over",
+        chart('x = "over"', 'panels = "metrics"'),
+        replace(TIMES, x="over", panels="metrics", share_y=False),
+    ),
+    (
+        "panels metrics of a hidden table",
+        chart('panels = "metrics"', table="inputs", metric='"words"'),
+        replace(TIMES, table="inputs", metrics=("words",), panels="metrics", share_y=False),
+    ),
+    (
+        "panels metrics of three kinds",
+        chart('panels = "metrics"', metric='["time_ns", "instructions", "peak_bytes"]'),
+        replace(
+            TIMES,
+            metrics=("time_ns", "instructions", "peak_bytes"),
+            panels="metrics",
+            share_y=False,
+        ),
+    ),
+    (
+        "panels metrics of eight lines",
+        chart('panels = "metrics"', table="pairs", metric=BOUNDS_METRIC, base=PAIRS),
+        replace(
+            TIMES,
+            table="pairs",
+            metrics=("at_most_ratio", "at_least_ratio"),
+            panels="metrics",
+            share_y=False,
+        ),
+    ),
+    # band as a table: of one label, and of two in the file's order, which is not the table's
+    (
+        "band of one label",
+        chart('band = { "query/t4/small" = [100, 500] }'),
+        replace(TIMES, bands=(("query/t4/small", (100.0, 500.0)),)),
+    ),
+    (
+        "band of two labels",
+        chart("[chart.band]", '"query/top10/small" = [20, 100]', '"query/t4/small" = [100, 500]'),
+        replace(
+            TIMES,
+            bands=(("query/top10/small", (20.0, 100.0)), ("query/t4/small", (100.0, 500.0))),
+        ),
+    ),
+    (
+        "band of one label along over",
+        chart('x = "over"', 'band = { "query/t4/*" = [1, 2] }'),
+        replace(TIMES, x="over", bands=(("query/t4/*", (1.0, 2.0)),)),
+    ),
+    (
+        "band of two labels along over",
+        chart('x = "over"', 'band = { "query/top10/*" = [1, 2], "query/t4/*" = [3, 4] }'),
+        replace(TIMES, x="over", bands=(("query/top10/*", (1.0, 2.0)), ("query/t4/*", (3.0, 4.0)))),
+    ),
+    (
+        "band of a label among the keys",
+        chart(
+            'keys = ["query/t4/small", "query/t4/large"]', 'band = { "query/t4/large" = [1, 2] }'
+        ),
+        replace(
+            TIMES,
+            keys=("query/t4/small", "query/t4/large"),
+            bands=(("query/t4/large", (1.0, 2.0)),),
+        ),
+    ),
+    # the rule of six: two lines, four, and six, each of two metrics
+    (
+        "bounds, of two lines",
+        chart('x = "over"', 'panels = "rows"', table="pairs", metric=BOUNDS_METRIC, base=PAIRS),
+        replace(
+            TIMES,
+            table="pairs",
+            metrics=("at_most_ratio", "at_least_ratio"),
+            x="over",
+            panels="rows",
+        ),
+    ),
+    (
+        "two metrics of four lines",
+        chart('x = "over"', table="pairs", metric=BOUNDS_METRIC, base=PAIRS),
+        replace(TIMES, table="pairs", metrics=("at_most_ratio", "at_least_ratio"), x="over"),
+    ),
+    (
+        "two metrics of six lines",
+        chart(f"keys = {SIX_PAIRS}", table="pairs", metric=BOUNDS_METRIC, base=PAIRS),
+        replace(
+            TIMES,
+            table="pairs",
+            metrics=("at_most_ratio", "at_least_ratio"),
+            keys=(
+                "pairs/whole/a/4",
+                "pairs/whole/b/4",
+                "pairs/internal/a/4",
+                "pairs/internal/b/4",
+                "pairs/whole/a/5",
+                "pairs/whole/b/5",
+            ),
+        ),
+    ),
+    # eight labels along the entries, which panels of rows or of columns make four lines
+    (
+        "two metrics of eight labels and four lines, panels rows",
+        chart('panels = "rows"', table="pairs", metric=BOUNDS_METRIC, base=PAIRS),
+        replace(TIMES, table="pairs", metrics=("at_most_ratio", "at_least_ratio"), panels="rows"),
+    ),
+    (
+        "two metrics of eight labels and four lines, panels columns",
+        chart('panels = "columns"', table="pairs", metric=BOUNDS_METRIC, base=PAIRS),
+        replace(
+            TIMES, table="pairs", metrics=("at_most_ratio", "at_least_ratio"), panels="columns"
+        ),
+    ),
+    # keys in the order given, each once
+    (
+        "keys with a key twice",
+        chart('keys = ["query/t4/large", "query/t4/small", "query/t4/large"]'),
+        replace(TIMES, keys=("query/t4/large", "query/t4/small")),
+    ),
+    (
+        "relative false with a unit and a band",
+        chart("relative = false", 'unit = "ms"', "band = [1, 2]"),
+        replace(TIMES, unit="ms", band=(1.0, 2.0)),
+    ),
+    # a pivot table with no over, whose labels have no over text
+    (
+        "keys of a pivot table with no over",
+        chart('keys = ["query/t4/small"]', base=PIVOT_NO_OVER),
+        replace(TIMES, keys=("query/t4/small",)),
+    ),
+    # share_y beside each panels that allows it
+    (
+        "share_y beside panels over",
+        chart('panels = "over"', "share_y = false"),
+        replace(TIMES, panels="over", share_y=False),
+    ),
+    (
+        "share_y beside panels columns",
+        chart(
+            'panels = "columns"',
+            "share_y = false",
+            table="pairs",
+            metric='"at_most_ratio"',
+            base=PAIRS,
+        ),
+        replace(TIMES, table="pairs", metrics=("at_most_ratio",), panels="columns", share_y=False),
+    ),
+    # a pivot table's labels along over, as keys and as a band's
+    (
+        "keys and a band of a pivot table along over",
+        chart(
+            'x = "over"',
+            'keys = ["pairs/internal/b/*"]',
+            'band = { "pairs/internal/b/*" = [1, 2] }',
+            table="pairs",
+            metric='"at_most_ratio"',
+            base=PAIRS,
+        ),
+        replace(
+            TIMES,
+            table="pairs",
+            metrics=("at_most_ratio",),
+            x="over",
+            keys=("pairs/internal/b/*",),
+            bands=(("pairs/internal/b/*", (1.0, 2.0)),),
+        ),
+    ),
+    # panels of columns of a pivot table with no rows, and of over of a pivot table
+    (
+        "panels columns of a pivot table with no rows",
+        chart('panels = "columns"', base=PIVOT),
+        replace(TIMES, panels="columns"),
+    ),
+    (
+        "panels over of a pivot table",
+        chart('panels = "over"', table="pairs", metric='"at_most_ratio"', base=PAIRS),
+        replace(TIMES, table="pairs", metrics=("at_most_ratio",), panels="over"),
+    ),
+    # with keys and panels, the lines of the kept labels: twelve labels, six lines
+    (
+        "two metrics of six lines with keys and panels",
+        chart(
+            f"keys = {json.dumps(TWELVE_MODES)}",
+            'panels = "rows"',
+            table="modes",
+            metric=BOUNDS_METRIC,
+            base=SAMPLE + MODES_TABLE,
+        ),
+        replace(
+            TIMES,
+            table="modes",
+            metrics=("at_most_ratio", "at_least_ratio"),
+            keys=tuple(TWELVE_MODES),
+            panels="rows",
+        ),
+    ),
+    # a number of more than 640 digits, whatever the count of a records text's numbers
+    (
+        "x_scale of an over text of 701 digits",
+        numbered(chart('x = "over"', 'x_scale = "linear"'), f'["{LONG_ONE}", "2"]'),
+        replace(TIMES, x="over", x_scale="linear"),
+    ),
+    # a reference line, and a band above 0 on a log scale
+    ("band of a line", chart("band = [1, 1]"), replace(TIMES, band=(1.0, 1.0))),
+    # the numbers are compared as floats: 2**53 + 1 is 2**53 as a float (docs/spec.md, "The rules")
+    (
+        "band of integers equal as floats",
+        chart("band = [9007199254740993, 9007199254740992]"),
+        replace(TIMES, band=(9007199254740992.0, 9007199254740992.0)),
+    ),
+    (
+        "band on a log scale",
+        chart('y_scale = "log"', "band = [1.5, 2]"),
+        replace(TIMES, y_scale="log", band=(1.5, 2.0)),
+    ),
+    # above 0 is not at least 1: a number below 1 is above 0
+    (
+        "band below 1 on a log scale",
+        chart('y_scale = "log"', "band = [0.5, 2]"),
+        replace(TIMES, y_scale="log", band=(0.5, 2.0)),
+    ),
+    (
+        "band of a label below 1 on a log scale",
+        chart('y_scale = "log"', 'band = { "query/t4/small" = [0.5, 2] }'),
+        replace(TIMES, y_scale="log", bands=(("query/t4/small", (0.5, 2.0)),)),
+    ),
+    # each of the eight units, of a time or of a size, whatever the metric
+    *[
+        (f"unit {unit}", chart(f'unit = "{unit}"'), replace(TIMES, unit=unit))
+        for unit in ("s", "ms", "us", "ns", "GB", "MB", "KB", "B")
+    ],
+    # exponents with a sign and with a capital E, which the pattern of a number takes
+    (
+        "x_scale log of 1e-1, 1E0 and 1e+2",
+        numbered(chart('x = "over"', 'x_scale = "log"'), '["1e-1", "1E0", "1e+2"]'),
+        replace(TIMES, x="over", x_scale="log"),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [case[1:] for case in CHARTS_LOADED],
+    ids=[case[0] for case in CHARTS_LOADED],
+)
+def test_charts_load(text: str, expected: Chart) -> None:
+    loaded = read_settings(text).charts
+    assert loaded == (expected,)
+    # each number of a band is a float, whatever TOML gave
+    (got,) = loaded
+    pairs = ([got.band] if got.band is not None else []) + [pair for _, pair in got.bands]
+    assert all(type(number) is float for pair in pairs for number in pair)
+    assert type(got.metrics) is tuple
+    assert got.keys is None or type(got.keys) is tuple
+
+
+# The faults of a band's pair, each as a TOML value and its problem after its place, with a
+# linear y_scale.
+BAD_PAIRS = [
+    ("one number", "1", "must be two numbers, the first not the greater"),
+    ("a list of one", "[1]", "must be two numbers, the first not the greater"),
+    ("three", "[1, 2, 3]", "must be two numbers, the first not the greater"),
+    ("a text", '"1"', "must be two numbers, the first not the greater"),
+    ("a list with a text", '["1", 2]', "must be two numbers, the first not the greater"),
+    ("true", "true", "must be two numbers, the first not the greater"),
+    ("a list with true", "[true, 2]", "must be two numbers, the first not the greater"),
+    ("the first the greater", "[2, 1]", "must be two numbers, the first not the greater"),
+    ("inf", "[1, inf]", "must be two numbers, the first not the greater"),
+    ("nan", "[nan, 1]", "must be two numbers, the first not the greater"),
+    # a TOML integer whose float is not finite
+    (
+        "an integer too large for a float",
+        "[1, 1" + "0" * 400 + "]",
+        "must be two numbers, the first not the greater",
+    ),
+]
+
+# The faults of a band's pair with a log y_scale.
+BAD_LOG_PAIRS = [
+    ("0", "[0, 1]", "must be two numbers above 0"),
+    ("-1", "[-1, 1]", "must be two numbers above 0"),
+]
+
+# Each case: its id, the file, and the problem after "perfhistory.toml: ".
+CHART_ERRORS: list[tuple[str, str, str]] = [
+    # the conditions every part has
+    (
+        "chart a text",
+        changed(
+            SAMPLE, ('page = "docs/benchmarks.md"\n', 'page = "docs/benchmarks.md"\nchart = "x"\n')
+        ),
+        "chart must be a list of tables",
+    ),
+    (
+        "chart a list of texts",
+        changed(
+            SAMPLE,
+            ('page = "docs/benchmarks.md"\n', 'page = "docs/benchmarks.md"\nchart = ["x"]\n'),
+        ),
+        "chart must be a list of tables",
+    ),
+    ("unknown key", chart('colour = "red"'), "unknown key chart[0].colour"),
+    ("id missing", changed(chart(), ('id = "times"\n', "")), "chart[0].id is missing"),
+    # an id is as a table's: one that is not a text is "a text"
+    ("id not a text", changed(chart(), ('id = "times"', "id = 1")), "chart[0].id must be a text"),
+    (
+        "id not of a to z",
+        changed(chart(), ('id = "times"', 'id = "Times"')),
+        "chart[0].id must be letters a to z, digits and _",
+    ),
+    (
+        "id entry",
+        changed(chart(), ('id = "times"', 'id = "entry"')),
+        "chart[0].id is a region of perfhistory's own",
+    ),
+    (
+        "id entries",
+        changed(chart(), ('id = "times"', 'id = "entries"')),
+        "chart[0].id is a region of perfhistory's own",
+    ),
+    (
+        "id of a table",
+        changed(chart(), ('id = "times"', 'id = "search"')),
+        "the id search is used twice",
+    ),
+    (
+        "id of a block",
+        changed(chart(), ('id = "times"', 'id = "words"')),
+        "the id words is used twice",
+    ),
+    ("id of another chart", chart() + CHART, "the id times is used twice"),
+    # table
+    ("table missing", changed(chart(), ('table = "search"\n', "")), "chart[0].table is missing"),
+    ("table of no id", chart(table="nothing"), "chart[0].table must be a table's id"),
+    # a key with a row of its own reports it whatever its value
+    (
+        "table not a text",
+        changed(chart(), ('table = "search"', "table = 1")),
+        "chart[0].table must be a table's id",
+    ),
+    # metric
+    (
+        "metric missing",
+        changed(chart(), ('metric = "time_ns"\n', "")),
+        "chart[0].metric is missing",
+    ),
+    ("metric a number", chart(metric="1"), "chart[0].metric must be a text that is not empty"),
+    ("metric empty", chart(metric='""'), "chart[0].metric must be a text that is not empty"),
+    (
+        "metric an empty list",
+        chart(metric="[]"),
+        "chart[0].metric must be a list of one to three texts that are not empty",
+    ),
+    (
+        "metric a list of four",
+        chart(metric='["a_ns", "b_ns", "c_ns", "d_ns"]'),
+        "chart[0].metric must be a list of one to three texts that are not empty",
+    ),
+    (
+        "metric a list with a number",
+        chart(metric='["time_ns", 1]'),
+        "chart[0].metric must be a list of one to three texts that are not empty",
+    ),
+    (
+        "metric a list with an empty text",
+        chart(metric='["time_ns", ""]'),
+        "chart[0].metric must be a list of one to three texts that are not empty",
+    ),
+    (
+        "metric a list with a list",
+        chart(metric='[["time_ns"]]'),
+        "chart[0].metric must be a list of one to three texts that are not empty",
+    ),
+    (
+        "metric a list with a table",
+        chart(metric="[{ a = 1 }]"),
+        "chart[0].metric must be a list of one to three texts that are not empty",
+    ),
+    (
+        "metric a time and a count",
+        chart(metric='["time_ns", "instructions"]'),
+        "chart[0].metric must be metrics of one unit",
+    ),
+    (
+        "metric a time and a size",
+        chart(metric='["time_ns", "peak_bytes"]'),
+        "chart[0].metric must be metrics of one unit",
+    ),
+    # the third name alone of another kind
+    (
+        "metric two times and a size",
+        chart(metric='["time_ns", "cpu_ns", "peak_bytes"]'),
+        "chart[0].metric must be metrics of one unit",
+    ),
+    (
+        "metric two of eight lines",
+        chart(table="pairs", metric=BOUNDS_METRIC, base=PAIRS),
+        "chart[0].metric must be one metric, since the chart has 8 lines",
+    ),
+    # with panels the lines are counted, not the labels: sixteen labels, eight lines
+    (
+        "metric two of eight lines with panels",
+        chart('panels = "rows"', table="modes", metric=BOUNDS_METRIC, base=SAMPLE + MODES_TABLE),
+        "chart[0].metric must be one metric, since the chart has 8 lines",
+    ),
+    # bytes does not end with _bytes, and is of a third kind
+    (
+        "metric a size and bytes",
+        chart(metric='["peak_bytes", "bytes"]'),
+        "chart[0].metric must be metrics of one unit",
+    ),
+    # with keys and panels, the lines of the kept labels: thirteen labels, seven lines
+    (
+        "metric two of seven lines with keys and panels",
+        chart(
+            f"keys = {json.dumps(THIRTEEN_MODES)}",
+            'panels = "rows"',
+            table="modes",
+            metric=BOUNDS_METRIC,
+            base=SAMPLE + MODES_TABLE,
+        ),
+        "chart[0].metric must be one metric, since the chart has 7 lines",
+    ),
+    # one line past the six that load
+    (
+        "metric two of seven lines",
+        chart(f"keys = {SEVEN_PAIRS}", table="pairs", metric=BOUNDS_METRIC, base=PAIRS),
+        "chart[0].metric must be one metric, since the chart has 7 lines",
+    ),
+    # x
+    ("x neither value", chart('x = "both"'), "chart[0].x must be one of entries, over"),
+    ("x not a text", chart("x = 1"), "chart[0].x must be one of entries, over"),
+    (
+        "x over of a table with no over",
+        chart('x = "over"', table="inputs", metric='"words"'),
+        "chart[0].x must be entries, since the table inputs has no over",
+    ),
+    # keys
+    ("keys empty", chart("keys = []"), "chart[0].keys is missing"),
+    ("keys a text", chart('keys = "query/t4/small"'), "chart[0].keys must be a list of texts"),
+    ("keys with a number", chart("keys = [1]"), "chart[0].keys must be a list of texts"),
+    (
+        "keys of another table",
+        chart('keys = ["inputs/small"]'),
+        "chart[0].keys must be keys of the table search",
+    ),
+    (
+        "keys along the entries with *",
+        chart('keys = ["query/t4/*"]'),
+        "chart[0].keys must be keys of the table search",
+    ),
+    (
+        "keys along over with no *",
+        chart('x = "over"', 'keys = ["query/t4/small"]'),
+        "chart[0].keys must be keys of the table search, with * for its over text",
+    ),
+    # panels
+    (
+        "panels none of the four",
+        chart('panels = "cells"'),
+        "chart[0].panels must be one of rows, columns, over, metrics",
+    ),
+    (
+        "panels not a text",
+        chart("panels = 1"),
+        "chart[0].panels must be one of rows, columns, over, metrics",
+    ),
+    (
+        "panels over along over",
+        chart('x = "over"', 'panels = "over"'),
+        "chart[0].panels must be rows or columns, since the chart's x is over",
+    ),
+    (
+        "panels over of a table with no over",
+        chart('panels = "over"', table="inputs", metric='"words"'),
+        "chart[0].panels must not be over, since the table inputs has no over",
+    ),
+    (
+        "panels columns of a plain table",
+        chart('panels = "columns"'),
+        "chart[0].panels must not be columns, since the table search is not a pivot table",
+    ),
+    (
+        "panels rows of a pivot table with no rows",
+        chart('panels = "rows"', base=PIVOT),
+        "chart[0].panels must not be rows, since the table search has no rows",
+    ),
+    # share_y
+    (
+        "share_y not true or false",
+        chart('panels = "rows"', "share_y = 1"),
+        "chart[0].share_y must be true or false",
+    ),
+    (
+        "share_y true without panels",
+        chart("share_y = true"),
+        "chart[0].share_y is not allowed here",
+    ),
+    (
+        "share_y false without panels",
+        chart("share_y = false"),
+        "chart[0].share_y is not allowed here",
+    ),
+    (
+        "share_y false with panels metrics",
+        chart('panels = "metrics"', "share_y = false"),
+        "chart[0].share_y is not allowed here",
+    ),
+    (
+        "share_y true with panels metrics",
+        chart('panels = "metrics"', "share_y = true"),
+        "chart[0].share_y is not allowed here",
+    ),
+    # last
+    ("last 0", chart("last = 0"), "chart[0].last must be a whole number above 0"),
+    ("last -1", chart("last = -1"), "chart[0].last must be a whole number above 0"),
+    ("last 1.5", chart("last = 1.5"), "chart[0].last must be a whole number above 0"),
+    # a float that is whole is no TOML integer
+    ("last 30.0", chart("last = 30.0"), "chart[0].last must be a whole number above 0"),
+    ("last true", chart("last = true"), "chart[0].last must be a whole number above 0"),
+    ("last a text", chart('last = "30"'), "chart[0].last must be a whole number above 0"),
+    ("last along over", chart('x = "over"', "last = 30"), "chart[0].last is not allowed here"),
+    # relative
+    (
+        "relative not true or false",
+        chart("relative = 1"),
+        "chart[0].relative must be true or false",
+    ),
+    (
+        "relative true along over",
+        chart('x = "over"', "relative = true"),
+        "chart[0].relative is not allowed here",
+    ),
+    (
+        "relative false along over",
+        chart('x = "over"', "relative = false"),
+        "chart[0].relative is not allowed here",
+    ),
+    # x_scale
+    (
+        "x_scale neither value",
+        numbered(chart('x = "over"', 'x_scale = "ln"')),
+        "chart[0].x_scale must be one of linear, log",
+    ),
+    (
+        "x_scale not a text",
+        numbered(chart('x = "over"', "x_scale = 1")),
+        "chart[0].x_scale must be one of linear, log",
+    ),
+    (
+        "x_scale along the entries",
+        numbered(chart('x = "entries"', 'x_scale = "linear"')),
+        "chart[0].x_scale is not allowed here",
+    ),
+    (
+        "x_scale along the entries by default",
+        numbered(chart('x_scale = "log"')),
+        "chart[0].x_scale is not allowed here",
+    ),
+    (
+        "x_scale of texts",
+        chart('x = "over"', 'x_scale = "linear"'),
+        "chart[0].x_scale needs every over text of the table search to be a number",
+    ),
+    (
+        "x_scale of a number not finite",
+        numbered(chart('x = "over"', 'x_scale = "linear"'), '["10", "1e999"]'),
+        "chart[0].x_scale needs every over text of the table search to be a number",
+    ),
+    (
+        "x_scale of numbers that decrease",
+        numbered(chart('x = "over"', 'x_scale = "linear"'), '["100", "10"]'),
+        "chart[0].x_scale needs the over texts of the table search to increase",
+    ),
+    (
+        "x_scale of one number twice",
+        numbered(chart('x = "over"', 'x_scale = "linear"'), '["1", "1.0"]'),
+        "chart[0].x_scale needs the over texts of the table search to increase",
+    ),
+    # the numbers are compared as floats: 2**53 + 1 is 2**53 as a float (docs/spec.md, "The rules")
+    (
+        "x_scale of integers equal as floats",
+        numbered(
+            chart('x = "over"', 'x_scale = "linear"'), '["9007199254740992", "9007199254740993"]'
+        ),
+        "chart[0].x_scale needs the over texts of the table search to increase",
+    ),
+    # an increase before the fault, so that every pair is compared
+    (
+        "x_scale of numbers that increase, then decrease",
+        numbered(chart('x = "over"', 'x_scale = "linear"'), '["1", "3", "2"]'),
+        "chart[0].x_scale needs the over texts of the table search to increase",
+    ),
+    (
+        "x_scale log of 0",
+        numbered(chart('x = "over"', 'x_scale = "log"'), '["0", "10"]'),
+        "chart[0].x_scale is log, and the over text 0 of the table search is not above 0",
+    ),
+    (
+        "x_scale log of -1",
+        numbered(chart('x = "over"', 'x_scale = "log"'), '["-1", "10"]'),
+        "chart[0].x_scale is log, and the over text -1 of the table search is not above 0",
+    ),
+    # the form of a number of a record, which Python's float and a match at the start pass
+    *[
+        (
+            f"x_scale of {over}",
+            numbered(chart('x = "over"', 'x_scale = "linear"'), over),
+            "chart[0].x_scale needs every over text of the table search to be a number",
+        )
+        for over in ('["+1", "10"]', '[".5", "10"]', '["1_0", "100"]', '["10", "100x"]')
+    ],
+    # digits that are not ASCII, Arabic-Indic 1 and 0, which float and \d take
+    (
+        "x_scale of digits that are not ASCII",
+        numbered(chart('x = "over"', 'x_scale = "linear"'), '["1", "\u0661\u0660"]'),
+        "chart[0].x_scale needs every over text of the table search to be a number",
+    ),
+    # of two texts not above 0, the first is named
+    (
+        "x_scale log of -1 and 0",
+        numbered(chart('x = "over"', 'x_scale = "log"'), '["-1", "0", "10"]'),
+        "chart[0].x_scale is log, and the over text -1 of the table search is not above 0",
+    ),
+    # unit
+    (
+        "unit none of the eight",
+        chart('unit = "sec"'),
+        "chart[0].unit must be one of s, ms, us, ns, GB, MB, KB, B",
+    ),
+    (
+        "unit not a text",
+        chart("unit = 1"),
+        "chart[0].unit must be one of s, ms, us, ns, GB, MB, KB, B",
+    ),
+    (
+        "unit with relative",
+        chart("relative = true", 'unit = "us"'),
+        "chart[0].unit is not allowed here",
+    ),
+    (
+        "unit with panels metrics",
+        chart('panels = "metrics"', 'unit = "us"'),
+        "chart[0].unit is not allowed here",
+    ),
+    # y_scale
+    ("y_scale true", chart("y_scale = true"), "chart[0].y_scale must be one of linear, log"),
+    ("y_scale a number", chart("y_scale = 1"), "chart[0].y_scale must be one of linear, log"),
+    ("y_scale ln", chart('y_scale = "ln"'), "chart[0].y_scale must be one of linear, log"),
+    # band: a pair
+    *[
+        (f"band {name}", chart(f"band = {value}"), f"chart[0].band {p}")
+        for name, value, p in BAD_PAIRS
+    ],
+    *[
+        (f"band log {name}", chart('y_scale = "log"', f"band = {value}"), f"chart[0].band {p}")
+        for name, value, p in BAD_LOG_PAIRS
+    ],
+    # band: a table
+    ("band an empty table", chart("band = {}"), "chart[0].band is missing"),
+    *[
+        (
+            f"band label {name}",
+            chart(f'band = {{ "query/t4/small" = {value} }}'),
+            f'chart[0].band["query/t4/small"] {p}',
+        )
+        for name, value, p in BAD_PAIRS
+    ],
+    *[
+        (
+            f"band label log {name}",
+            chart('y_scale = "log"', f'band = {{ "query/t4/small" = {value} }}'),
+            f'chart[0].band["query/t4/small"] {p}',
+        )
+        for name, value, p in BAD_LOG_PAIRS
+    ],
+    (
+        "band label of another table",
+        chart('band = { "inputs/small" = [1, 2] }'),
+        "chart[0].band must be keys of the table search",
+    ),
+    (
+        "band label along over with no *",
+        chart('x = "over"', 'band = { "query/t4/small" = [1, 2] }'),
+        "chart[0].band must be keys of the table search, with * for its over text",
+    ),
+    (
+        "band label not among the keys",
+        chart('keys = ["query/t4/small"]', 'band = { "query/t4/large" = [1, 2] }'),
+        "chart[0].band must be among the chart's keys",
+    ),
+    # band: not allowed
+    (
+        "band with relative",
+        chart("relative = true", "band = [1, 2]"),
+        "chart[0].band is not allowed here",
+    ),
+    (
+        "band table with relative",
+        chart("relative = true", 'band = { "query/t4/small" = [1, 2] }'),
+        "chart[0].band is not allowed here",
+    ),
+    (
+        "band with panels metrics",
+        chart('panels = "metrics"', "band = [1, 2]"),
+        "chart[0].band is not allowed here",
+    ),
+    (
+        "band table with panels metrics",
+        chart('panels = "metrics"', 'band = { "query/t4/small" = [1, 2] }'),
+        "chart[0].band is not allowed here",
+    ),
+    # a key checked against one before it in the example, though the file gives it first
+    (
+        "last before x over in the file",
+        chart("last = 30", 'x = "over"'),
+        "chart[0].last is not allowed here",
+    ),
+    (
+        "unit before relative in the file",
+        chart('unit = "us"', "relative = true"),
+        "chart[0].unit is not allowed here",
+    ),
+    (
+        "band before a log y_scale in the file",
+        chart("band = [0, 1]", 'y_scale = "log"'),
+        "chart[0].band must be two numbers above 0",
+    ),
+    # a second chart is named by its place
+    (
+        "a second chart",
+        chart() + changed(CHART, ('id = "times"', 'id = "other"')) + 'y_scale = "ln"\n',
+        "chart[1].y_scale must be one of linear, log",
+    ),
+]
+
+
+# The order of a chart's faults (docs/spec.md, "The errors"), each case as `CHART_ERRORS`'.
+CHART_ORDER: list[tuple[str, str, str]] = [
+    (
+        "the first unknown key in the file's order",
+        chart("zeta = 1", "alpha = 1"),
+        "unknown key chart[0].zeta",
+    ),
+    (
+        "x before y_scale, though the file gives it after",
+        chart('y_scale = "ln"', 'x = "both"'),
+        "chart[0].x must be one of entries, over",
+    ),
+    (
+        "an unknown key before a missing id",
+        changed(chart('colour = "red"'), ('id = "times"\n', "")),
+        "unknown key chart[0].colour",
+    ),
+    # this case passes at the stubs, which read no chart: it pins that a chart is checked after
+    # the tables
+    (
+        "a table's fault before a chart's table",
+        changed(chart(table="nothing"), (FIRST_ROW, '{ key = "", label = ["threshold 4"] }')),
+        "table[0].rows[0].key must be a text that is not empty",
+    ),
+    (
+        "last's value before its being allowed",
+        chart('x = "over"', "last = 0"),
+        "chart[0].last must be a whole number above 0",
+    ),
+    (
+        "share_y's value before its being allowed",
+        chart("share_y = 1"),
+        "chart[0].share_y must be true or false",
+    ),
+    (
+        "relative's value before its being allowed",
+        chart('x = "over"', "relative = 1"),
+        "chart[0].relative must be true or false",
+    ),
+    (
+        "x_scale's value before its being allowed",
+        chart('x_scale = "ln"'),
+        "chart[0].x_scale must be one of linear, log",
+    ),
+    (
+        "unit's value before its being allowed",
+        chart("relative = true", 'unit = "sec"'),
+        "chart[0].unit must be one of s, ms, us, ns, GB, MB, KB, B",
+    ),
+    (
+        "band's value before its being allowed",
+        chart('panels = "metrics"', "band = [2, 1]"),
+        "chart[0].band must be two numbers, the first not the greater",
+    ),
+    # a band's value is its being a pair or a table, and a pair's numbers and their order; the
+    # rest is checked after its being allowed
+    (
+        "band's being allowed before its being above 0",
+        chart("relative = true", 'y_scale = "log"', "band = [0, 1]"),
+        "chart[0].band is not allowed here",
+    ),
+    (
+        "band's being allowed before its having a label",
+        chart("relative = true", "band = {}"),
+        "chart[0].band is not allowed here",
+    ),
+    (
+        "band's being allowed before a label's pair",
+        chart("relative = true", 'band = { "query/t4/small" = [2, 1] }'),
+        "chart[0].band is not allowed here",
+    ),
+    # each key of the example before the next, each with a fault of its own value, and given after
+    # the next in the file
+    (
+        "id before table",
+        changed(
+            chart(table="nothing"),
+            ('id = "times"\ntable = "nothing"\n', 'table = "nothing"\nid = "Times"\n'),
+        ),
+        "chart[0].id must be letters a to z, digits and _",
+    ),
+    (
+        "metric before x",
+        changed(chart(metric="1"), ("metric = 1\n", 'x = "both"\nmetric = 1\n')),
+        "chart[0].metric must be a text that is not empty",
+    ),
+    (
+        "panels before share_y",
+        chart("share_y = 1", 'panels = "cells"'),
+        "chart[0].panels must be one of rows, columns, over, metrics",
+    ),
+    (
+        "share_y before last",
+        chart("last = 0", 'panels = "rows"', "share_y = 1"),
+        "chart[0].share_y must be true or false",
+    ),
+    (
+        "last before relative",
+        chart("relative = 1", "last = 0"),
+        "chart[0].last must be a whole number above 0",
+    ),
+    (
+        "relative before x_scale",
+        chart('x_scale = "ln"', "relative = 1"),
+        "chart[0].relative must be true or false",
+    ),
+    (
+        "x_scale before unit",
+        chart('unit = "sec"', 'x_scale = "ln"'),
+        "chart[0].x_scale must be one of linear, log",
+    ),
+    (
+        "unit before y_scale",
+        chart('y_scale = "ln"', 'unit = "sec"'),
+        "chart[0].unit must be one of s, ms, us, ns, GB, MB, KB, B",
+    ),
+    (
+        "y_scale before band",
+        chart("band = [2, 1]", 'y_scale = "ln"'),
+        "chart[0].y_scale must be one of linear, log",
+    ),
+    # of one chart
+    (
+        "table before metric",
+        chart(table="nothing", metric="1"),
+        "chart[0].table must be a table's id",
+    ),
+    (
+        "x over of a table with no over before keys",
+        chart('x = "over"', 'keys = ["nothing"]', table="inputs", metric='"words"'),
+        "chart[0].x must be entries, since the table inputs has no over",
+    ),
+    (
+        "keys before panels",
+        chart('keys = ["nothing"]', 'panels = "columns"'),
+        "chart[0].keys must be keys of the table search",
+    ),
+    (
+        "panels before the metrics' kinds",
+        chart('panels = "columns"', metric='["time_ns", "instructions"]'),
+        "chart[0].panels must not be columns, since the table search is not a pivot table",
+    ),
+    (
+        "the metrics' kinds before the number of lines",
+        chart(table="pairs", metric='["at_most_ratio", "time_ns"]', base=PAIRS),
+        "chart[0].metric must be metrics of one unit",
+    ),
+    (
+        "the number of lines before last",
+        chart("last = 0", table="pairs", metric=BOUNDS_METRIC, base=PAIRS),
+        "chart[0].metric must be one metric, since the chart has 8 lines",
+    ),
+    (
+        "x_scale: a text before a decrease",
+        numbered(chart('x = "over"', 'x_scale = "linear"'), '["100", "10", "x"]'),
+        "chart[0].x_scale needs every over text of the table search to be a number",
+    ),
+    (
+        "x_scale: a decrease before a text not above 0",
+        numbered(chart('x = "over"', 'x_scale = "log"'), '["10", "0"]'),
+        "chart[0].x_scale needs the over texts of the table search to increase",
+    ),
+    (
+        "x_scale before y_scale",
+        chart('x = "over"', 'x_scale = "linear"', 'y_scale = "ln"'),
+        "chart[0].x_scale needs every over text of the table search to be a number",
+    ),
+    (
+        "band: the order before being above 0",
+        chart('y_scale = "log"', "band = [2, -1]"),
+        "chart[0].band must be two numbers, the first not the greater",
+    ),
+    (
+        "band: a label's pair before the label",
+        chart('band = { "nothing" = [2, 1] }'),
+        'chart[0].band["nothing"] must be two numbers, the first not the greater',
+    ),
+    (
+        "band: a label of no key before a label not among the keys",
+        chart('keys = ["query/t4/small"]', 'band = { "nothing" = [1, 2] }'),
+        "chart[0].band must be keys of the table search",
+    ),
+    # each label whole, in the file's order: the first's last check before the second's first
+    (
+        "band: each label whole in the file's order",
+        chart(
+            'keys = ["query/t4/small"]', 'band = { "query/t4/large" = [1, 2], "nothing" = [1, 2] }'
+        ),
+        "chart[0].band must be among the chart's keys",
+    ),
+    # a second label's faulty pair after a first label that is not among the keys
+    (
+        "band: each label whole, before a later label's pair",
+        chart(
+            'keys = ["query/t4/small"]',
+            'band = { "query/t4/large" = [1, 2], "query/t4/small" = [2, 1] }',
+        ),
+        "chart[0].band must be among the chart's keys",
+    ),
+    # among the other parts
+    (
+        "the first chart before the second",
+        chart('keys = ["nothing"]')
+        + changed(CHART, ('id = "times"', 'id = "other"'))
+        + 'y_scale = "ln"\n',
+        "chart[0].keys must be keys of the table search",
+    ),
+    (
+        "a chart before a block",
+        changed(chart('keys = ["nothing"]'), ('command = "python3 words.py"\n', "")),
+        "chart[0].keys must be keys of the table search",
+    ),
+    (
+        "a chart before a key in two rows",
+        changed(chart('keys = ["nothing"]'), (HIDDEN_ROW, '{ key = "query/t4/small" }')),
+        "chart[0].keys must be keys of the table search",
+    ),
+    # a chart loads against the first table of its id, which has over where the second has none;
+    # this case passes at the stubs, which read no chart
+    (
+        "a chart against the first of two tables, before the ids",
+        changed(chart('x = "over"'), ('id = "inputs"', 'id = "search"')),
+        "the id search is used twice",
+    ),
+    (
+        "a chart's fault before two tables of one id",
+        changed(chart('keys = ["nothing"]'), ('id = "inputs"', 'id = "search"')),
+        "chart[0].keys must be keys of the table search",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [case[1:] for case in CHART_ERRORS + CHART_ORDER],
+    ids=[case[0] for case in CHART_ERRORS + CHART_ORDER],
+)
+def test_chart_errors(text: str, problem: str) -> None:
+    with pytest.raises(PerfhistoryError) as error:
+        read_settings(text)
+    assert str(error.value) == f"perfhistory.toml: {problem}"
+
+
+# The labels, the titles and the lines (docs/spec.md, "Charts", "The labels" and "The panels and
+# the lines").
+
+SEARCH = read_settings(SAMPLE).tables[0]
+PIVOT_SEARCH = read_settings(PIVOT).tables[0]
+PIVOT_ROWS_SEARCH = read_settings(PIVOT_ROWS).tables[0]
+PAIRS_PAIRS = read_settings(PAIRS).tables[2]
+INPUTS_TABLE = read_settings(SAMPLE).tables[1]
+PIVOT_NO_OVER_SEARCH = read_settings(PIVOT_NO_OVER).tables[0]
+PIVOT_ROWS_NO_OVER_SEARCH = read_settings(PIVOT_ROWS_NO_OVER).tables[0]
+
+# Each table by its name in the cases.
+TABLES = {
+    "search": SEARCH,
+    "PIVOT_TABLE": PIVOT_SEARCH,
+    "PIVOT_ROWS_TABLE": PIVOT_ROWS_SEARCH,
+    "PAIRS_TABLE": PAIRS_PAIRS,
+    "inputs": INPUTS_TABLE,
+    "PIVOT_NO_OVER": PIVOT_NO_OVER_SEARCH,
+    "PIVOT_ROWS_NO_OVER": PIVOT_ROWS_NO_OVER_SEARCH,
+}
+
+# The labels of each table along each x, written by hand, in order.
+LABELS: dict[tuple[str, str], tuple[Label, ...]] = {
+    ("search", "entries"): (
+        Label("query/t4/small", 0, None, "small"),
+        Label("query/top10/small", 1, None, "small"),
+        Label("query/t4/large", 0, None, "large"),
+        Label("query/top10/large", 1, None, "large"),
+    ),
+    ("search", "over"): (
+        Label("query/t4/*", 0, None, None),
+        Label("query/top10/*", 1, None, None),
+    ),
+    # the third column's key is the first's, and is passed over
+    ("PIVOT_TABLE", "entries"): (
+        Label("query/t4/small", None, 0, "small"),
+        Label("query/top10/small", None, 1, "small"),
+        Label("query/t4/large", None, 0, "large"),
+        Label("query/top10/large", None, 1, "large"),
+    ),
+    ("PIVOT_TABLE", "over"): (
+        Label("query/t4/*", None, 0, None),
+        Label("query/top10/*", None, 1, None),
+    ),
+    ("PIVOT_ROWS_TABLE", "entries"): (
+        Label("query/t4/small", 0, 0, "small"),
+        Label("query/top10/small", 1, 0, "small"),
+        Label("query/t4/large", 0, 0, "large"),
+        Label("query/top10/large", 1, 0, "large"),
+    ),
+    ("PIVOT_ROWS_TABLE", "over"): (
+        Label("query/t4/*", 0, 0, None),
+        Label("query/top10/*", 1, 0, None),
+    ),
+    ("PAIRS_TABLE", "entries"): (
+        Label("pairs/whole/a/4", 0, 0, "4"),
+        Label("pairs/whole/b/4", 0, 1, "4"),
+        Label("pairs/internal/a/4", 1, 0, "4"),
+        Label("pairs/internal/b/4", 1, 1, "4"),
+        Label("pairs/whole/a/5", 0, 0, "5"),
+        Label("pairs/whole/b/5", 0, 1, "5"),
+        Label("pairs/internal/a/5", 1, 0, "5"),
+        Label("pairs/internal/b/5", 1, 1, "5"),
+    ),
+    # a plain table with no over: no label has an over text
+    ("inputs", "entries"): (Label("inputs/small", 0, None, None),),
+    # pivot tables with no over; the third column's key is the first's, and is passed over
+    ("PIVOT_NO_OVER", "entries"): (
+        Label("query/t4/small", None, 0, None),
+        Label("query/top10/small", None, 1, None),
+    ),
+    ("PIVOT_ROWS_NO_OVER", "entries"): (
+        Label("query/t4/small", 0, 0, None),
+        Label("query/top10/small", 1, 0, None),
+    ),
+    ("PAIRS_TABLE", "over"): (
+        Label("pairs/whole/a/*", 0, 0, None),
+        Label("pairs/whole/b/*", 0, 1, None),
+        Label("pairs/internal/a/*", 1, 0, None),
+        Label("pairs/internal/b/*", 1, 1, None),
+    ),
+}
+
+
+@pytest.mark.parametrize(("name", "x"), list(LABELS), ids=[f"{n} {x}" for n, x in LABELS])
+def test_labels(name: str, x: str) -> None:
+    assert labels(TABLES[name], x) == LABELS[name, x]
+
+
+# The key that each label along over stands for at each over text of its table, by hand.
+LABEL_KEYS: dict[str, list[tuple[str, str, str]]] = {
+    "search": [
+        ("query/t4/*", "small", "query/t4/small"),
+        ("query/t4/*", "large", "query/t4/large"),
+        ("query/top10/*", "small", "query/top10/small"),
+        ("query/top10/*", "large", "query/top10/large"),
+    ],
+    "PAIRS_TABLE": [
+        ("pairs/whole/a/*", "4", "pairs/whole/a/4"),
+        ("pairs/whole/a/*", "5", "pairs/whole/a/5"),
+        ("pairs/whole/b/*", "4", "pairs/whole/b/4"),
+        ("pairs/whole/b/*", "5", "pairs/whole/b/5"),
+        ("pairs/internal/a/*", "4", "pairs/internal/a/4"),
+        ("pairs/internal/a/*", "5", "pairs/internal/a/5"),
+        ("pairs/internal/b/*", "4", "pairs/internal/b/4"),
+        ("pairs/internal/b/*", "5", "pairs/internal/b/5"),
+    ],
+}
+LABEL_KEYS["PIVOT_TABLE"] = LABEL_KEYS["search"]
+LABEL_KEYS["PIVOT_ROWS_TABLE"] = LABEL_KEYS["search"]
+
+
+@pytest.mark.parametrize("name", list(LABEL_KEYS))
+def test_label_key(name: str) -> None:
+    by_text = {label.text: label for label in LABELS[name, "over"]}
+    assert [label_key(by_text[text], over) for text, over, _ in LABEL_KEYS[name]] == [
+        key for _, _, key in LABEL_KEYS[name]
+    ]
+
+
+# Each case: the table's name, x, panels, and the panel's title and the line's label of every
+# label, in the labels' order, written by hand from docs/spec.md, "The panels and the lines".
+TITLES_AND_LINES: list[tuple[str, str, str, list[str], list[str]]] = [
+    (
+        "search",
+        "entries",
+        "rows",
+        ["query/t4/*", "query/top10/*", "query/t4/*", "query/top10/*"],
+        ["small", "small", "large", "large"],
+    ),
+    (
+        "search",
+        "entries",
+        "over",
+        ["small", "small", "large", "large"],
+        ["query/t4/*", "query/top10/*", "query/t4/*", "query/top10/*"],
+    ),
+    ("search", "over", "rows", ["query/t4/*", "query/top10/*"], ["", ""]),
+    (
+        "PIVOT_TABLE",
+        "entries",
+        "columns",
+        ["query/t4/*", "query/top10/*", "query/t4/*", "query/top10/*"],
+        ["small", "small", "large", "large"],
+    ),
+    (
+        "PIVOT_TABLE",
+        "entries",
+        "over",
+        ["small", "small", "large", "large"],
+        ["query/t4/*", "query/top10/*", "query/t4/*", "query/top10/*"],
+    ),
+    ("PIVOT_TABLE", "over", "columns", ["query/t4/*", "query/top10/*"], ["", ""]),
+    (
+        "PIVOT_ROWS_TABLE",
+        "entries",
+        "rows",
+        ["t4", "top10", "t4", "top10"],
+        ["query/*/small", "query/*/small", "query/*/large", "query/*/large"],
+    ),
+    (
+        "PIVOT_ROWS_TABLE",
+        "entries",
+        "columns",
+        ["query/*/*"] * 4,
+        ["t4, small", "top10, small", "t4, large", "top10, large"],
+    ),
+    (
+        "PIVOT_ROWS_TABLE",
+        "entries",
+        "over",
+        ["small", "small", "large", "large"],
+        ["query/t4/*", "query/top10/*", "query/t4/*", "query/top10/*"],
+    ),
+    ("PIVOT_ROWS_TABLE", "over", "rows", ["t4", "top10"], ["query/*/*", "query/*/*"]),
+    ("PIVOT_ROWS_TABLE", "over", "columns", ["query/*/*", "query/*/*"], ["t4", "top10"]),
+    (
+        "PAIRS_TABLE",
+        "entries",
+        "rows",
+        ["whole", "whole", "internal", "internal"] * 2,
+        [
+            "pairs/*/a/4",
+            "pairs/*/b/4",
+            "pairs/*/a/4",
+            "pairs/*/b/4",
+            "pairs/*/a/5",
+            "pairs/*/b/5",
+            "pairs/*/a/5",
+            "pairs/*/b/5",
+        ],
+    ),
+    (
+        "PAIRS_TABLE",
+        "entries",
+        "columns",
+        ["pairs/*/a/*", "pairs/*/b/*"] * 4,
+        [
+            "whole, 4",
+            "whole, 4",
+            "internal, 4",
+            "internal, 4",
+            "whole, 5",
+            "whole, 5",
+            "internal, 5",
+            "internal, 5",
+        ],
+    ),
+    (
+        "PAIRS_TABLE",
+        "entries",
+        "over",
+        ["4", "4", "4", "4", "5", "5", "5", "5"],
+        ["pairs/whole/a/*", "pairs/whole/b/*", "pairs/internal/a/*", "pairs/internal/b/*"] * 2,
+    ),
+    (
+        "PAIRS_TABLE",
+        "over",
+        "rows",
+        ["whole", "whole", "internal", "internal"],
+        ["pairs/*/a/*", "pairs/*/b/*", "pairs/*/a/*", "pairs/*/b/*"],
+    ),
+    (
+        "PAIRS_TABLE",
+        "over",
+        "columns",
+        ["pairs/*/a/*", "pairs/*/b/*", "pairs/*/a/*", "pairs/*/b/*"],
+        ["whole", "whole", "internal", "internal"],
+    ),
+    # with no over, the line of a row's panel is the empty text
+    ("inputs", "entries", "rows", ["inputs/small"], [""]),
+    # pivot tables with no over: with neither a row nor an over text, the empty text
+    ("PIVOT_NO_OVER", "entries", "columns", ["query/t4/small", "query/top10/small"], ["", ""]),
+    ("PIVOT_ROWS_NO_OVER", "entries", "rows", ["t4", "top10"], ["query/*/small"] * 2),
+    ("PIVOT_ROWS_NO_OVER", "entries", "columns", ["query/*/small"] * 2, ["t4", "top10"]),
+]
+
+# Each different title once and the label of each different line once, in the labels' order,
+# written by hand from docs/spec.md, "The panels and the lines", by the case's name, x and panels.
+DIFFERENT: dict[tuple[str, str, str], tuple[list[str], list[str]]] = {
+    ("search", "entries", "rows"): (["query/t4/*", "query/top10/*"], ["small", "large"]),
+    ("search", "entries", "over"): (["small", "large"], ["query/t4/*", "query/top10/*"]),
+    ("search", "over", "rows"): (["query/t4/*", "query/top10/*"], [""]),
+    ("PIVOT_TABLE", "entries", "columns"): (["query/t4/*", "query/top10/*"], ["small", "large"]),
+    ("PIVOT_TABLE", "entries", "over"): (["small", "large"], ["query/t4/*", "query/top10/*"]),
+    ("PIVOT_TABLE", "over", "columns"): (["query/t4/*", "query/top10/*"], [""]),
+    ("PIVOT_ROWS_TABLE", "entries", "rows"): (
+        ["t4", "top10"],
+        ["query/*/small", "query/*/large"],
+    ),
+    ("PIVOT_ROWS_TABLE", "entries", "columns"): (
+        ["query/*/*"],
+        ["t4, small", "top10, small", "t4, large", "top10, large"],
+    ),
+    ("PIVOT_ROWS_TABLE", "entries", "over"): (["small", "large"], ["query/t4/*", "query/top10/*"]),
+    ("PIVOT_ROWS_TABLE", "over", "rows"): (["t4", "top10"], ["query/*/*"]),
+    ("PIVOT_ROWS_TABLE", "over", "columns"): (["query/*/*"], ["t4", "top10"]),
+    ("PAIRS_TABLE", "entries", "rows"): (
+        ["whole", "internal"],
+        ["pairs/*/a/4", "pairs/*/b/4", "pairs/*/a/5", "pairs/*/b/5"],
+    ),
+    ("PAIRS_TABLE", "entries", "columns"): (
+        ["pairs/*/a/*", "pairs/*/b/*"],
+        ["whole, 4", "internal, 4", "whole, 5", "internal, 5"],
+    ),
+    ("PAIRS_TABLE", "entries", "over"): (
+        ["4", "5"],
+        ["pairs/whole/a/*", "pairs/whole/b/*", "pairs/internal/a/*", "pairs/internal/b/*"],
+    ),
+    ("PAIRS_TABLE", "over", "rows"): (["whole", "internal"], ["pairs/*/a/*", "pairs/*/b/*"]),
+    ("PAIRS_TABLE", "over", "columns"): (["pairs/*/a/*", "pairs/*/b/*"], ["whole", "internal"]),
+    ("inputs", "entries", "rows"): (["inputs/small"], [""]),
+    ("PIVOT_NO_OVER", "entries", "columns"): (["query/t4/small", "query/top10/small"], [""]),
+    ("PIVOT_ROWS_NO_OVER", "entries", "rows"): (["t4", "top10"], ["query/*/small"]),
+    ("PIVOT_ROWS_NO_OVER", "entries", "columns"): (["query/*/small"], ["t4", "top10"]),
+}
+
+
+# The parts of a label's line by the panels, as docs/spec.md, "The panels and the lines", says:
+# all its parts but that of the panels.
+LINE_PARTS: dict[str, Callable[[Label], tuple[int | None, int | None, str | None]]] = {
+    "rows": lambda label: (None, label.column, label.over),
+    "columns": lambda label: (label.row, None, label.over),
+    "over": lambda label: (label.row, label.column, None),
+}
+
+
+@pytest.mark.parametrize(
+    ("name", "x", "panels", "titles", "lines"),
+    TITLES_AND_LINES,
+    ids=[f"{n} {x} {p}" for n, x, p, _, _ in TITLES_AND_LINES],
+)
+def test_titles_and_lines(
+    name: str, x: str, panels: str, titles: list[str], lines: list[str]
+) -> None:
+    table = TABLES[name]
+    these = LABELS[name, x]
+    # the title and the line's label of every label
+    assert [panel_title(table, label, panels) for label in these] == titles
+    assert [line_label(table, label, panels) for label in these] == lines
+    # the parts of every label's line: its row, column and over, that of panels made None
+    assert [line_parts(label, panels) for label in these] == [
+        LINE_PARTS[panels](label) for label in these
+    ]
+    # each different title once, and the label of each different line once
+    first_of_each_line: dict[tuple[int | None, int | None, str | None], str] = {}
+    for label, text in zip(these, lines, strict=True):
+        first_of_each_line.setdefault(line_parts(label, panels), text)
+    different = (list(dict.fromkeys(titles)), list(first_of_each_line.values()))
+    assert different == DIFFERENT[name, x, panels]
+
+
+def test_label_key_along_the_entries() -> None:
+    # docs/spec.md, "The labels": a label along the entries is its key, at any over text
+    for name in TABLES:
+        if TABLES[name].over is None:
+            continue
+        for label in LABELS[name, "entries"]:
+            other = next(text for text in TABLES[name].over or () if text != label.over)
+            assert label_key(label, other) == label.text
+
+
+def test_one_line_is_its_parts_but_one() -> None:
+    # docs/spec.md, "The panels and the lines": with panels of columns, two labels of one row and
+    # one over text are one line, and two of one row and column are not
+    by_text = {label.text: label for label in LABELS["PAIRS_TABLE", "entries"]}
+    whole_a_4, whole_b_4, whole_a_5 = (
+        by_text[text] for text in ("pairs/whole/a/4", "pairs/whole/b/4", "pairs/whole/a/5")
+    )
+    assert line_parts(whole_a_4, "columns") == line_parts(whole_b_4, "columns")
+    assert line_parts(whole_a_4, "columns") != line_parts(whole_a_5, "columns")
