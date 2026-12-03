@@ -131,16 +131,27 @@ class Settings:
 
     page: str
     history: str
-    trends: str
+    images: str
     runs: tuple[Command, ...]
     sources: tuple[Source, ...]
     tables: tuple[Table, ...]
     blocks: tuple[Block, ...]
     artifacts: tuple[Artifact, ...]
+    explorer: str | None = None  # the explorer's file, as given, or None
 
 
 # The TOML keys of each part, in the order of the example of docs/spec.md, "The settings".
-TOP_KEYS = ("page", "history", "trends", "run", "source", "table", "block", "artifact")
+TOP_KEYS = (
+    "page",
+    "history",
+    "images",
+    "explorer",
+    "run",
+    "source",
+    "table",
+    "block",
+    "artifact",
+)
 RUN_KEYS = ("command",)
 SOURCE_KEYS = ("reader", "path", "key", "rename", "per_element", "command")
 TABLE_KEYS = ("id", "show", "over", "over_head", "labels", "columns", "rows")
@@ -192,7 +203,8 @@ def read_settings(text: str) -> Settings:
     if page is None:
         _fail("page is missing")
     history = _path(data, "", "history")
-    trends = _path(data, "", "trends", is_file=False)
+    images = _path(data, "", "images", is_file=False)
+    explorer = _path(data, "", "explorer")
     folder = posixpath.dirname(page)
 
     runs = tuple(_run(run, f"run[{i}]") for i, run in enumerate(_tables(data, "", "run")))
@@ -217,19 +229,20 @@ def read_settings(text: str) -> Settings:
     _check_slugs(tables)
     if history is None:
         history = posixpath.join(folder, "history.csv")
-    if trends is None:
-        trends = posixpath.join(folder, "trend")
-    _check_paths(page, history, trends, artifacts)
+    if images is None:
+        images = posixpath.join(folder, "images")
+    _check_paths(page, history, images, artifacts, explorer)
 
     return Settings(
         page=page,
         history=history,
-        trends=trends,
+        images=images,
         runs=runs,
         sources=sources,
         tables=tables,
         blocks=blocks,
         artifacts=artifacts,
+        explorer=explorer,
     )
 
 
@@ -544,19 +557,31 @@ class _Place:
     name: str  # as a message gives it
     path: str  # compared: normalized, and its case folded
     kind: Literal["kept", "file", "directory"]
-    may_be_inside_images: bool  # perfhistory.toml, page and history: trends may hold it
+    may_be_inside_images: bool  # perfhistory.toml, page and history: images may hold it
 
 
-def _check_paths(page: str, history: str, trends: str, artifacts: tuple[Artifact, ...]) -> None:
+def _check_paths(
+    page: str,
+    history: str,
+    images: str,
+    artifacts: tuple[Artifact, ...],
+    explorer: str | None,
+) -> None:
     """No place is another, or another's `.tmp` file, or inside either.
 
-    But `perfhistory.toml`, the page and the history may be inside `trends` where none is a
-    trend image's path or inside one (`docs/spec.md`, "The rules").
+    But `perfhistory.toml`, the page and the history may be inside `images` where none is an
+    image's path or inside one (`docs/spec.md`, "The rules").
     """
-    _check_places(_places(page, history, trends, artifacts))
+    _check_places(_places(page, history, images, artifacts, explorer))
 
 
-def _places(page: str, history: str, trends: str, artifacts: tuple[Artifact, ...]) -> list[_Place]:
+def _places(
+    page: str,
+    history: str,
+    images: str,
+    artifacts: tuple[Artifact, ...],
+    explorer: str | None,
+) -> list[_Place]:
     """The places of the settings, in the order they are looked at."""
     return [
         _Place(SETTINGS, SETTINGS, "kept", may_be_inside_images=True),
@@ -566,7 +591,12 @@ def _places(page: str, history: str, trends: str, artifacts: tuple[Artifact, ...
             _Place(f"artifact[{i}].to", _compared(artifact.to), "file", may_be_inside_images=False)
             for i, artifact in enumerate(artifacts)
         ),
-        _Place("trends", _compared(trends), "directory", may_be_inside_images=False),
+        *(
+            [_Place("explorer", _compared(explorer), "file", may_be_inside_images=False)]
+            if explorer is not None
+            else []
+        ),
+        _Place("images", _compared(images), "directory", may_be_inside_images=False),
     ]
 
 
@@ -594,13 +624,13 @@ def _check_pair(p: _Place, q: _Place) -> None:
         _fail(f"{p.name} is inside {q.name}")
     if _is_inside(q.path, p.path):
         if p.kind == "directory" and q.may_be_inside_images:
-            # a place that may be inside images, inside trends: allowed where it is no trend
-            # image's path (docs/spec.md, "The rules")
+            # page, history or perfhistory.toml inside images: allowed where none is an image's
+            # path (docs/spec.md, "The rules")
             image = _trend_image(q.path, p.path)
             if image == "is":
-                _fail(f"{q.name} is a trend image's path")
+                _fail(f"{q.name} is an image's path")
             if image == "inside":
-                _fail(f"{q.name} is inside a trend image's path")
+                _fail(f"{q.name} is inside an image's path")
         else:
             _fail(f"{q.name} is inside {p.name}")
     if q_tmp is not None and _is_inside(p.path, q_tmp):
@@ -615,10 +645,10 @@ def _is_inside(path: str, outer: str) -> bool:
 
 
 def _trend_image(path: str, folder: str) -> Literal["is", "inside"] | None:
-    """`"is"` when a compared path is a trend image's path, `"inside"` when inside one, or None.
+    """`"is"` when a compared path is an image's path, `"inside"` when inside one, or None.
 
-    The path is inside the compared `folder`, which is `trends`. A trend image's path is a file
-    of `trends` itself whose name ends with `.svg`: the part of the path right after `folder`
+    The path is inside the compared `folder`, which is `images`. An image's path is a file of
+    `images` itself whose name ends with `.svg`: the part of the path right after `folder`
     (`docs/spec.md`, "The rules").
     """
     rest = path if folder == "." else path.removeprefix(f"{folder}/")
@@ -662,9 +692,15 @@ def _at(where: str, key: str) -> str:
 
 
 def _unknown(data: Data, where: str, known: tuple[str, ...]) -> None:
-    """Raises for the first TOML key of a part, in the file's order, that it does not know."""
+    """Raises for the first TOML key of a part, in the file's order, that it does not know.
+
+    A `trends` at the top level, the name of `images` in 0.1, is such a key with a message of
+    its own (`docs/spec.md`, "The errors").
+    """
     for key in data:
         if key not in known:
+            if not where and key == "trends":
+                _fail("trends is named images since 0.2.0")
             _fail(f"unknown key {_at(where, key)}")
 
 
@@ -710,7 +746,7 @@ def _key(data: Data, where: str, name: str) -> str | None:
 def _path(data: Data, where: str, key: str, is_file: bool = True) -> str | None:
     """A path that perfhistory writes, below the root, or None when it is absent.
 
-    A file's path is not the root itself; a directory's, as `trends` is, may be
+    A file's path is not the root itself; a directory's, as `images` is, may be
     (`docs/spec.md`, "The rules").
     """
     path = _not_empty(data, where, key)

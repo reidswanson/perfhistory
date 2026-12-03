@@ -125,14 +125,14 @@ def test_page_option(
     for text, problem in (
         ("perfhistory.toml", "page is the same path as perfhistory.toml"),
         ("docs/history.csv", "history is the same path as page"),
-        # the history beside the page is inside it, and is looked at before trends, which is too
+        # the history beside the page is inside it, and is looked at before images, which is too
         ("docs/", "history is inside page"),
         # the root itself is not a file (docs/spec.md, "The rules")
         (".", "page must be a path below the root"),
         ("./", "page must be a path below the root"),
-        # trends beside the page, docs/trend, is the page itself
-        ("docs/trend", "trends is the same path as page"),
-        # the page's own fault, inside perfhistory.toml, before trends beside it is
+        # images beside the page, docs/images, is the page itself
+        ("docs/images", "images is the same path as page"),
+        # the page's own fault, inside perfhistory.toml, before images beside it is
         ("perfhistory.toml/benchmarks.md", "page is inside perfhistory.toml"),
     ):
         capsys.readouterr()
@@ -235,7 +235,7 @@ def test_what_init_writes_is_a_project(tmp_path: Path) -> None:
     search = (
         "| Search | Time | 95% interval | Trend |\n"
         "|---|---:|---:|---|\n"
-        "| threshold 4 | 336 ns | 330 ns–343 ns | ![trend](trend/query-t4.time_ns.svg) |\n"
+        "| threshold 4 | 336 ns | 330 ns–343 ns | ![trend](images/query-t4.time_ns.svg) |\n"
     )
     expected = PAGE_TEMPLATE.decode("utf-8")
     for region, text in (("entry", entry), ("search", search), ("entries", entry)):

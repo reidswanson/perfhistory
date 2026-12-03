@@ -20,7 +20,7 @@ AFTER = (EXPECTED / "benchmarks.md").read_text(encoding="utf-8")
 
 PAGE = "docs/benchmarks.md"
 HISTORY = "docs/history.csv"
-TRENDS = "docs/trend"
+IMAGES = "docs/trend"
 
 COMMANDS = ("init", "run", "report", "record", "page", "compare", "rename")
 
@@ -397,10 +397,10 @@ def test_record(
     assert output.err == FIRST_WARNINGS
     assert (sample / HISTORY).read_bytes() == (EXPECTED / "history.csv").read_bytes()
     assert (sample / PAGE).read_bytes() == (EXPECTED / "benchmarks.md").read_bytes()
-    images = sorted(p.name for p in (sample / TRENDS).iterdir())
+    images = sorted(p.name for p in (sample / IMAGES).iterdir())
     assert images == sorted(p.name for p in (EXPECTED / "trend").iterdir())
     for name in images:
-        assert (sample / TRENDS / name).read_bytes() == (EXPECTED / "trend" / name).read_bytes()
+        assert (sample / IMAGES / name).read_bytes() == (EXPECTED / "trend" / name).read_bytes()
     assert (sample / "docs/bounds.tsv").read_bytes() == (sample / "target/bounds.tsv").read_bytes()
 
 
@@ -424,7 +424,7 @@ def test_record_checks_the_page_first(
     assert files(sample) == before
     assert not (sample / HISTORY).exists()
     assert not (sample / "docs/bounds.tsv").exists()
-    assert not (sample / TRENDS).exists()
+    assert not (sample / IMAGES).exists()
 
 
 def test_record_warns_only_after_the_check(
@@ -530,16 +530,16 @@ def test_record_keeps_the_entry_when_a_block_fails(
     assert (sample / HISTORY).read_bytes() == (EXPECTED / "history.csv").read_bytes()
     assert (sample / "docs/bounds.tsv").read_bytes() == (sample / "target/bounds.tsv").read_bytes()
     assert (sample / PAGE).read_bytes() == sample_page
-    assert not (sample / TRENDS).exists()
+    assert not (sample / IMAGES).exists()
     # the block put right, `page` fills the page and writes the trends
     (sample / "words.py").write_bytes(words)
     images = sorted(p.name for p in (EXPECTED / "trend").iterdir())
     assert perfhistory(capsys, "page") == Output(
-        0, f"wrote {PAGE}\n" + "".join(f"wrote {TRENDS}/{name}\n" for name in images), ""
+        0, f"wrote {PAGE}\n" + "".join(f"wrote {IMAGES}/{name}\n" for name in images), ""
     )
     assert (sample / PAGE).read_bytes() == (EXPECTED / "benchmarks.md").read_bytes()
     for name in images:
-        assert (sample / TRENDS / name).read_bytes() == (EXPECTED / "trend" / name).read_bytes()
+        assert (sample / IMAGES / name).read_bytes() == (EXPECTED / "trend" / name).read_bytes()
 
 
 def test_record_warns_of_another_machine(
@@ -762,13 +762,13 @@ def test_page(
     change(sample / PAGE, "Between, changed.\n", "Between.\n")
     # `page` writes the trends too, and names each that was stale, in sorted order: here not the
     # order the table shows them in, which has `query-top10-small` before `query-t4-large`
-    large = sample / TRENDS / "query-t4-large.time_ns.svg"
-    top10 = sample / TRENDS / "query-top10-small.time_ns.svg"
+    large = sample / IMAGES / "query-t4-large.time_ns.svg"
+    top10 = sample / IMAGES / "query-top10-small.time_ns.svg"
     large.unlink()
     top10.write_text("<svg/>\n", encoding="utf-8")
     assert perfhistory(capsys, "page") == Output(
         0,
-        f"{PAGE} is up to date\nwrote {TRENDS}/{large.name}\nwrote {TRENDS}/{top10.name}\n",
+        f"{PAGE} is up to date\nwrote {IMAGES}/{large.name}\nwrote {IMAGES}/{top10.name}\n",
         "",
     )
     for image in (large, top10):
@@ -777,7 +777,7 @@ def test_page(
     change(sample / PAGE, "| 336 ns |", "| 1 ns |")
     large.unlink()
     assert perfhistory(capsys, "page") == Output(
-        0, f"wrote {PAGE}\nwrote {TRENDS}/{large.name}\n", ""
+        0, f"wrote {PAGE}\nwrote {IMAGES}/{large.name}\n", ""
     )
     assert (sample / PAGE).read_bytes() == (EXPECTED / "benchmarks.md").read_bytes()
     assert large.read_bytes() == (EXPECTED / "trend" / large.name).read_bytes()
@@ -805,8 +805,8 @@ def test_page_check(
     )
     assert (sample / PAGE).read_bytes() == edited
     # the page is named before a stale trend
-    large = sample / TRENDS / "query-t4-large.time_ns.svg"
-    top10 = sample / TRENDS / "query-top10-small.time_ns.svg"
+    large = sample / IMAGES / "query-t4-large.time_ns.svg"
+    top10 = sample / IMAGES / "query-top10-small.time_ns.svg"
     large.unlink()
     assert perfhistory(capsys, "page", "--check") == Output(
         1, "", f"error: {PAGE} {NOT_UP_TO_DATE}\n"
@@ -815,12 +815,12 @@ def test_page_check(
     shutil.copyfile(EXPECTED / "benchmarks.md", sample / PAGE)
     top10.write_text("<svg/>\n", encoding="utf-8")
     assert perfhistory(capsys, "page", "--check") == Output(
-        1, "", f"error: {TRENDS}/query-t4-large.time_ns.svg {NOT_UP_TO_DATE}\n"
+        1, "", f"error: {IMAGES}/query-t4-large.time_ns.svg {NOT_UP_TO_DATE}\n"
     )
     assert not large.exists()
     shutil.copyfile(EXPECTED / "trend" / large.name, large)
     assert perfhistory(capsys, "page", "--check") == Output(
-        1, "", f"error: {TRENDS}/query-top10-small.time_ns.svg {NOT_UP_TO_DATE}\n"
+        1, "", f"error: {IMAGES}/query-top10-small.time_ns.svg {NOT_UP_TO_DATE}\n"
     )
     assert top10.read_text(encoding="utf-8") == "<svg/>\n"
     # it runs the blocks
@@ -1026,7 +1026,7 @@ def test_rename(
     assert (second / PAGE).read_text(encoding="utf-8") == page_with(
         SEARCH_HEAD + RENAMED_SMALL + TOP10_SMALL
     )
-    assert (second / TRENDS / "query-threshold4-small.time_ns.svg").read_text(encoding="utf-8") == (
+    assert (second / IMAGES / "query-threshold4-small.time_ns.svg").read_text(encoding="utf-8") == (
         '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20" viewBox="0 0 80 20">'
         '<polyline points="3.0,3.0 77.0,17.0" fill="none" stroke="#888888" stroke-width="1.2"/>'
         '<circle cx="77.0" cy="17.0" r="2.2" fill="#888888"/></svg>\n'

@@ -188,7 +188,7 @@ Each is checked when the file is loaded.
 - A plain table has one row at least; a pivot table may have none, and is then shown as one row for each text of `over`, or as one row.
   A pivot table with no rows has no `labels`, since no row of it has a `label` to put under them.
 - An `over`, when given, has one text at least.
-- A row's `key`, a column's `metric` and `key`, a source's `path`, an artifact's `from` and `to`, and `page`, `history` and `images` are each not empty, and neither is any text of `over`.
+- A row's `key`, a column's `metric` and `key`, a source's `path`, an artifact's `from` and `to`, and `page`, `history`, `images` and `explorer` are each not empty, and neither is any text of `over`.
   A row's `key` and a column's `key` hold no tab and no line break, which no key has.
 - In a pivot table, a column's `key` holds `{}` exactly once when the table has `over`, and none otherwise; and `{row}` exactly once when the table has `rows`, and none otherwise.
   In a pivot table, a row's `key` is the text put in place of `{row}`: it is not empty, and holds no `{}`.

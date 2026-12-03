@@ -39,7 +39,7 @@ def trend_svg(points: Sequence[float]) -> str:
 
 def trend_path(settings: Settings, key: str, metric: str) -> str:
     """The path of the trend image of a key's metric, relative to the root."""
-    return posixpath.join(settings.trends, f"{slug(key)}.{metric}.svg")
+    return posixpath.join(settings.images, f"{slug(key)}.{metric}.svg")
 
 
 def trend_link(settings: Settings, key: str, metric: str) -> str:
