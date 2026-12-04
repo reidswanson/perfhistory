@@ -1,16 +1,20 @@
 """Tests of `collect`, from `docs/spec.md`, "Collecting", and `tests/sample/`."""
 
-from collections.abc import Callable
-from dataclasses import replace
+import tempfile
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from hypothesis import event, given, settings
+from hypothesis import strategies as st
 from support import FIRST_TABLE, PIVOT_TABLE, SAMPLE, edit_json
 
 from perfhistory.collect import Result, collect, sections
 from perfhistory.errors import PerfhistoryError
-from perfhistory.records import Metric
+from perfhistory.formats import history_value
+from perfhistory.records import Metric, Value
 from perfhistory.settings import Settings, Source, load_settings, read_settings
 
 SAMPLE_WARNINGS = [
@@ -261,7 +265,7 @@ def test_a_skipped_key_is_not_checked(sample: Path) -> None:
         lambda data: data.update(throughput={"Elements": 0}),
     )
     edit_json(sample / MISSING_SUMMARY, huge_ir)
-    add_records(sample, "nowhere\telements\tmany\n")
+    add_records(sample, "nowhere\telements\tmany\nnowhere\tsamples\t0\n")
     results, warnings = run(sample)
     assert view(results) == SAMPLE_RESULTS
     assert warnings == [*SAMPLE_WARNINGS, "skipped nowhere: in no table"]
@@ -402,3 +406,796 @@ def test_sections() -> None:
     assert SAMPLE.count(FIRST_TABLE) == 1
     pivot = read_settings(SAMPLE.replace(FIRST_TABLE, PIVOT_TABLE))
     assert list(sections(pivot).items()) == expected
+
+
+# The tests' own project `M`, for the rules of docs/spec.md, "What a time comes with": its
+# settings, and its files below, with `→` a tab.
+M_SETTINGS = """\
+page = "docs/benchmarks.md"
+noise = { time_ns = 3, peak_bytes = 1 }
+
+[[source]]
+reader = "records"
+path = "a.tsv"
+
+[[source]]
+reader = "records"
+path = "b.tsv"
+min_samples = 3
+
+[[source]]
+reader = "records"
+path = "c.tsv"
+min_samples = 1
+
+[[table]]
+id = "t"
+show = false
+rows = [
+  { key = "k1" }, { key = "k2" }, { key = "k3" }, { key = "k4" },
+  { key = "k5" }, { key = "k6" }, { key = "k7" }, { key = "k8" },
+]
+"""
+
+# `a.tsv`'s source asks for the default of ten samples.
+M_FILES = {
+    "a.tsv": """\
+k1→time_ns→100→97→103
+k1→samples→10
+k2→time_ns→200
+k2→samples→9
+k3→time_ns→300→280→320
+k3→cpu_ns→50→49→51
+k3→peak_bytes→1000→900→1100
+k7→time_ns→700→699→701
+k8→time_ns→800
+""",
+    "b.tsv": """\
+k4→time_ns→400→399→401
+k4→samples→2
+k5→time_ns→n/a
+""",
+    "c.tsv": """\
+k6→time_ns→0→0→5
+k6→wall_ns→600
+k7→samples→50
+""",
+}
+
+M_RESULTS = [
+    ("t", "k1", [("time_ns", Metric(100, 97, 103)), ("samples", Metric(10))]),
+    ("t", "k2", [("time_ns", Metric(200)), ("samples", Metric(9))]),
+    (
+        "t",
+        "k3",
+        [
+            ("time_ns", Metric(300, 280, 320)),
+            ("cpu_ns", Metric(50, 49, 51)),
+            ("peak_bytes", Metric(1000, 900, 1100)),
+        ],
+    ),
+    ("t", "k4", [("time_ns", Metric(400, 399, 401)), ("samples", Metric(2))]),
+    ("t", "k5", [("time_ns", Metric("n/a"))]),
+    ("t", "k6", [("time_ns", Metric(0, 0, 5)), ("wall_ns", Metric(600))]),
+    # its `samples` from the third source, after the first's time
+    ("t", "k7", [("time_ns", Metric(700, 699, 701)), ("samples", Metric(50))]),
+    ("t", "k8", [("time_ns", Metric(800))]),
+]
+
+M_WARNINGS = [
+    "time_ns: no interval for k2 and 1 more",
+    "time_ns: no samples for k3 and 1 more",
+    "cpu_ns: no samples for k3",
+    "time_ns: fewer than 10 samples for k2",
+    "time_ns: fewer than 3 samples for k4",
+    "time_ns: an interval wider than the noise of 3% for k3",
+    "peak_bytes: an interval wider than the noise of 1% for k3",
+]
+
+M_NOISE = "noise = { time_ns = 3, peak_bytes = 1 }\n"
+
+
+def m_results(
+    **changed: list[tuple[str, Metric]],
+) -> list[tuple[str, str, list[tuple[str, Metric]]]]:
+    """`M_RESULTS` with the metrics of each key named changed, and with none for an empty list."""
+    return [
+        ("t", key, changed.get(key, items))
+        for _, key, items in M_RESULTS
+        if changed.get(key, items)
+    ]
+
+
+M_ROWS = """\
+  { key = "k1" }, { key = "k2" }, { key = "k3" }, { key = "k4" },
+  { key = "k5" }, { key = "k6" }, { key = "k7" }, { key = "k8" },
+"""
+M_ROWS_REVERSED = """\
+  { key = "k8" }, { key = "k7" }, { key = "k6" }, { key = "k5" },
+  { key = "k4" }, { key = "k3" }, { key = "k2" }, { key = "k1" },
+"""
+
+
+def project_m(root: Path, edits: Sequence[tuple[str, str, str]] = ()) -> Path:
+    """Writes `M` to `root`, each edit replacing a text of one file, and gives the root.
+
+    An edit is the file's name, the text it holds once, and the text that takes its place.
+    """
+    files = {"perfhistory.toml": M_SETTINGS} | {
+        name: text.replace("→", "\t") for name, text in M_FILES.items()
+    }
+    for name, old, new in edits:
+        assert files[name].count(old) == 1
+        files[name] = files[name].replace(old, new)
+    for name, text in files.items():
+        (root / name).write_text(text, encoding="utf-8")
+    return root
+
+
+def run_m(root: Path) -> tuple[list[Result], list[str]]:
+    """The results of collecting `M` at `root` for the baseline `new`, and the warnings given."""
+    warnings: list[str] = []
+    results = collect(root, load_settings(root), "new", warnings.append)
+    return results, warnings
+
+
+def error_m(root: Path) -> tuple[str, list[str]]:
+    """The text of the error that collecting at `root` for `new` raises, and the warnings given."""
+    warnings: list[str] = []
+    with pytest.raises(PerfhistoryError) as raised:
+        collect(root, load_settings(root), "new", warnings.append)
+    return str(raised.value), warnings
+
+
+def test_the_project_m(tmp_path: Path) -> None:
+    results, warnings = run_m(project_m(tmp_path))
+    assert view(results) == M_RESULTS
+    # each metric as its file gives it: a `samples` is the `int` it was read as, with its text
+    for key, count in [("k1", "10"), ("k2", "9"), ("k4", "2"), ("k7", "50")]:
+        samples = metrics(results, key)["samples"]
+        assert type(samples.value) is int
+        assert samples.text == count
+    assert warnings == M_WARNINGS
+
+
+K1_TIME = "k1\ttime_ns\t100\t97\t103\n"
+
+
+@pytest.mark.parametrize(
+    ("edits", "results", "expected"),
+    [
+        ([("perfhistory.toml", M_NOISE, "")], M_RESULTS, M_WARNINGS[:5]),
+        # `a.tsv`'s source asks for one sample, and so for nothing
+        (
+            [("perfhistory.toml", 'path = "a.tsv"\n', 'path = "a.tsv"\nmin_samples = 1\n')],
+            M_RESULTS,
+            M_WARNINGS[4:],
+        ),
+        # `k3`'s `time_ns` is still wider than 3.5%, and `k1`'s is not
+        (
+            [("perfhistory.toml", M_NOISE, "noise = { time_ns = 3.5 }\n")],
+            M_RESULTS,
+            [*M_WARNINGS[:5], "time_ns: an interval wider than the noise of 3.5% for k3"],
+        ),
+        # `k1`'s interval now reaches 3.1% below its value, and is met before `k3`'s
+        (
+            [("a.tsv", K1_TIME, "k1\ttime_ns\t100\t96.9\t103\n")],
+            m_results(k1=[("time_ns", Metric(100, 96.9, 103)), ("samples", Metric(10))]),
+            [
+                *M_WARNINGS[:5],
+                "time_ns: an interval wider than the noise of 3% for k1 and 1 more",
+                M_WARNINGS[6],
+            ],
+        ),
+        (
+            [("perfhistory.toml", '{ key = "k3" }, ', "")],
+            m_results(k3=[]),
+            [
+                "skipped k3: in no table",
+                M_WARNINGS[0],
+                "time_ns: no samples for k8",
+                M_WARNINGS[3],
+                M_WARNINGS[4],
+            ],
+        ),
+        # one sample is the least above 0, and is still fewer than the three `b.tsv` asks for
+        (
+            [("b.tsv", "k4\tsamples\t2\n", "k4\tsamples\t1\n")],
+            m_results(k4=[("time_ns", Metric(400, 399, 401)), ("samples", Metric(1))]),
+            M_WARNINGS,
+        ),
+        # the records are taken in the order of the results, not of the sources
+        (
+            [("perfhistory.toml", M_ROWS, M_ROWS_REVERSED)],
+            M_RESULTS[::-1],
+            [
+                "time_ns: no interval for k8 and 1 more",
+                "time_ns: no samples for k8 and 1 more",
+                "cpu_ns: no samples for k3",
+                "time_ns: fewer than 3 samples for k4",
+                "time_ns: fewer than 10 samples for k2",
+                *M_WARNINGS[5:],
+            ],
+        ),
+        # `k7`'s time is of `a.tsv`, which asks for ten, and its `samples` of `c.tsv`, which
+        # asks for one: the time's source is the one whose `min_samples` counts
+        (
+            [("c.tsv", "k7\tsamples\t50\n", "k7\tsamples\t5\n")],
+            m_results(k7=[("time_ns", Metric(700, 699, 701)), ("samples", Metric(5))]),
+            [
+                *M_WARNINGS[:3],
+                "time_ns: fewer than 10 samples for k2 and 1 more",
+                *M_WARNINGS[4:],
+            ],
+        ),
+        # a width of 6 is no more than 3% of 100 to either side, though the interval reaches
+        # 3.5% below its value
+        (
+            [("a.tsv", K1_TIME, "k1\ttime_ns\t100\t96.5\t102.5\n")],
+            m_results(k1=[("time_ns", Metric(100, 96.5, 102.5)), ("samples", Metric(10))]),
+            M_WARNINGS,
+        ),
+        # a width of 10 is no more than 1% of the size of -1000
+        (
+            [
+                (
+                    "a.tsv",
+                    "k1\tsamples\t10\n",
+                    "k1\tsamples\t10\nk1\tpeak_bytes\t-1000\t-1005\t-995\n",
+                )
+            ],
+            m_results(
+                k1=[
+                    ("time_ns", Metric(100, 97, 103)),
+                    ("samples", Metric(10)),
+                    ("peak_bytes", Metric(-1000, -1005, -995)),
+                ]
+            ),
+            M_WARNINGS,
+        ),
+        # a width of 22 is above 1% of the size of -1000, and `k1`'s `peak_bytes` is met before
+        # `k3`'s wide `time_ns`, so its warning comes first in the fourth row
+        (
+            [
+                (
+                    "a.tsv",
+                    "k1\tsamples\t10\n",
+                    "k1\tsamples\t10\nk1\tpeak_bytes\t-1000\t-1011\t-989\n",
+                )
+            ],
+            m_results(
+                k1=[
+                    ("time_ns", Metric(100, 97, 103)),
+                    ("samples", Metric(10)),
+                    ("peak_bytes", Metric(-1000, -1011, -989)),
+                ]
+            ),
+            [
+                *M_WARNINGS[:5],
+                "peak_bytes: an interval wider than the noise of 1% for k1 and 1 more",
+                M_WARNINGS[5],
+            ],
+        ),
+        # `history_value` writes 0.00001 as it is, where `:g` would write `1e-05`
+        (
+            [("perfhistory.toml", M_NOISE, "noise = { time_ns = 3, peak_bytes = 0.00001 }\n")],
+            M_RESULTS,
+            [*M_WARNINGS[:6], "peak_bytes: an interval wider than the noise of 0.00001% for k3"],
+        ),
+        # a name with `_ns` inside it, and not at its end, is no time
+        (
+            [("a.tsv", "k2\tsamples\t9\n", "k2\tsamples\t9\nk2\talloc_ns_count\t5\n")],
+            m_results(
+                k2=[("time_ns", Metric(200)), ("samples", Metric(9)), ("alloc_ns_count", Metric(5))]
+            ),
+            M_WARNINGS,
+        ),
+        # a time of 0 is a number, and is expected to come with an interval and `samples`
+        (
+            [("a.tsv", "k8\ttime_ns\t800\n", "k8\ttime_ns\t0\n")],
+            m_results(k8=[("time_ns", Metric(0))]),
+            M_WARNINGS,
+        ),
+        # the records of one problem are warned of once, whatever their sources: `k5`'s time is
+        # of `b.tsv`, and `k2`'s, `k3`'s and `k8`'s of `a.tsv`
+        (
+            [("b.tsv", "k5\ttime_ns\tn/a\n", "k5\ttime_ns\t500\n")],
+            m_results(k5=[("time_ns", Metric(500))]),
+            [
+                "time_ns: no interval for k2 and 2 more",
+                "time_ns: no samples for k3 and 2 more",
+                *M_WARNINGS[2:],
+            ],
+        ),
+        # a time that is a text is expected to come with nothing, so `k5`'s two samples are not
+        # fewer than the three `b.tsv` asks for
+        (
+            [("b.tsv", "k5\ttime_ns\tn/a\n", "k5\ttime_ns\tn/a\nk5\tsamples\t2\n")],
+            m_results(k5=[("time_ns", Metric("n/a")), ("samples", Metric(2))]),
+            M_WARNINGS,
+        ),
+        # `k2`'s source and `k4`'s now each ask for ten: one text, and so one warning
+        (
+            [("perfhistory.toml", "min_samples = 3\n", "min_samples = 10\n")],
+            M_RESULTS,
+            [
+                *M_WARNINGS[:3],
+                "time_ns: fewer than 10 samples for k2 and 1 more",
+                *M_WARNINGS[5:],
+            ],
+        ),
+        # each time of a key is looked at, not only its first; and in a row, `k2`'s two times
+        # are met before `k4`'s, whatever their metrics
+        (
+            [("a.tsv", "k2\tsamples\t9\n", "k2\tsamples\t9\nk2\tcpu_ns\t20\n")],
+            m_results(
+                k2=[("time_ns", Metric(200)), ("samples", Metric(9)), ("cpu_ns", Metric(20))]
+            ),
+            [
+                M_WARNINGS[0],
+                "cpu_ns: no interval for k2",
+                *M_WARNINGS[1:4],
+                "cpu_ns: fewer than 10 samples for k2",
+                *M_WARNINGS[4:],
+            ],
+        ),
+        # a source of 2, the least that asks for anything: `k2`'s nine samples are not fewer
+        (
+            [("perfhistory.toml", 'path = "a.tsv"\n', 'path = "a.tsv"\nmin_samples = 2\n')],
+            M_RESULTS,
+            [*M_WARNINGS[:3], *M_WARNINGS[4:]],
+        ),
+        # a width of exactly 3.3% of 91 to either side is not above the noise: in floats,
+        # `(94.003 - 87.997) * 50` and `3.3 * 91` are equal, where a division gives a share above
+        # 3.3
+        (
+            [
+                ("perfhistory.toml", M_NOISE, "noise = { time_ns = 3.3, peak_bytes = 1 }\n"),
+                ("a.tsv", K1_TIME, "k1\ttime_ns\t91\t87.997\t94.003\n"),
+            ],
+            m_results(k1=[("time_ns", Metric(91, 87.997, 94.003)), ("samples", Metric(10))]),
+            [
+                *M_WARNINGS[:5],
+                "time_ns: an interval wider than the noise of 3.3% for k3",
+                M_WARNINGS[6],
+            ],
+        ),
+    ],
+    ids=[
+        "no-noise",
+        "first-source-asks-one",
+        "noise-3.5",
+        "k1-wider",
+        "k3-in-no-table",
+        "k4-one-sample",
+        "rows-reversed",
+        "k7-five-samples",
+        "k1-lopsided",
+        "negative-value",
+        "negative-value-wider",
+        "noise-0.00001",
+        "ns-inside-a-name",
+        "k8-time-0",
+        "k5-a-number",
+        "k5-text-with-samples",
+        "second-source-asks-ten",
+        "k2-second-time",
+        "first-source-asks-two",
+        "noise-3.3-at-the-bound",
+    ],
+)
+def test_the_project_m_changed(
+    tmp_path: Path,
+    edits: list[tuple[str, str, str]],
+    results: list[tuple[str, str, list[tuple[str, Metric]]]],
+    expected: list[str],
+) -> None:
+    got, warnings = run_m(project_m(tmp_path, edits))
+    assert view(got) == results
+    assert warnings == expected
+
+
+def test_samples_is_not_divided(tmp_path: Path) -> None:
+    (tmp_path / "perfhistory.toml").write_text(
+        f"""\
+page = "docs/benchmarks.md"
+{M_NOISE}
+[[source]]
+reader = "records"
+path = "a.tsv"
+per_element = true
+
+[[table]]
+id = "t"
+show = false
+rows = [{{ key = "k1" }}]
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "a.tsv").write_text(
+        "k1\ttime_ns\t1000\t970\t1030\nk1\telements\t10\nk1\tsamples\t20\n", encoding="utf-8"
+    )
+    results, warnings = run_m(tmp_path)
+    assert view(results) == [
+        (
+            "t",
+            "k1",
+            [
+                ("time_ns", Metric(100, 97, 103)),
+                ("elements", Metric(10)),
+                ("samples", Metric(20)),
+            ],
+        )
+    ]
+    k1 = metrics(results, "k1")
+    assert k1["time_ns"].text is None
+    assert type(k1["elements"].value) is int
+    assert k1["elements"].text == "10"
+    assert type(k1["samples"].value) is int
+    assert k1["samples"].text == "20"
+    assert warnings == []
+
+
+def test_the_noise_is_checked_after_the_division(tmp_path: Path) -> None:
+    # docs/spec.md, "Collecting", step 6: the numbers are those of the results, after step 4.
+    # In floats, (101/7 - 99/7) * 50 is above 1 * 100/7, where (101 - 99) * 50 is not above 100.
+    (tmp_path / "perfhistory.toml").write_text(
+        """\
+page = "docs/benchmarks.md"
+noise = { time_ns = 1 }
+
+[[source]]
+reader = "records"
+path = "a.tsv"
+per_element = true
+
+[[table]]
+id = "t"
+show = false
+rows = [{ key = "k1" }]
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "a.tsv").write_text(
+        "k1\ttime_ns\t100\t99\t101\nk1\telements\t7\nk1\tsamples\t20\n", encoding="utf-8"
+    )
+    results, warnings = run_m(tmp_path)
+    assert view(results) == [
+        (
+            "t",
+            "k1",
+            [
+                ("time_ns", Metric(100 / 7, 99 / 7, 101 / 7)),
+                ("elements", Metric(7)),
+                ("samples", Metric(20)),
+            ],
+        )
+    ]
+    assert warnings == ["time_ns: an interval wider than the noise of 1% for k1"]
+
+
+@pytest.mark.parametrize(
+    ("edits", "message"),
+    [
+        *[
+            (
+                [("a.tsv", "k1\tsamples\t10\n", f"k1\tsamples\t{samples}\n")],
+                "k1: samples must be a whole number above 0",
+            )
+            for samples in ["2.5", "1e1", "0", "-1", "many"]
+        ],
+        # a check that 0.1 already makes, and so passes before `samples` is checked; the first
+        # `samples` met is 0, and of its record the check for two sources comes first
+        (
+            [
+                ("a.tsv", "k1\tsamples\t10\n", "k1\tsamples\t0\n"),
+                ("c.tsv", "k7\tsamples\t50\n", "k7\tsamples\t50\nk1\tsamples\t10\n"),
+            ],
+            "two sources give samples of k1",
+        ),
+    ],
+    ids=["2.5", "1e1", "0", "-1", "many", "two-sources"],
+)
+def test_the_errors_of_samples(
+    tmp_path: Path, edits: list[tuple[str, str, str]], message: str
+) -> None:
+    assert error_m(project_m(tmp_path, edits)) == (message, [])
+
+
+EMPTY_SAMPLE = '{"sampling_mode":"Linear","iters":[],"times":[]}'
+
+
+def test_the_first_of_a_keys_faults_is_the_time(sample: Path) -> None:
+    # a check that 0.1 already makes, and so passes before `samples` is checked: the time is the
+    # earlier record, and its check of a finite number comes before the check of the later
+    # `samples` of 0
+    edit_json(sample / SMALL_T4 / "estimates.json", nan_estimate)
+    (sample / SMALL_T4 / "sample.json").write_text(EMPTY_SAMPLE, encoding="utf-8")
+    assert error(sample) == "query/t4/small: time_ns is not a finite number"
+
+
+def test_the_first_of_a_keys_faults_is_the_samples(sample: Path) -> None:
+    edit_json(sample / SMALL_T4 / "estimates.json", nan_estimate)
+    (sample / "target/samples.tsv").write_text("query/t4/small\tsamples\t0\n", encoding="utf-8")
+    settings = with_sources(sample, lambda s: (replace(s[2], path="target/samples.tsv"), *s))
+    assert error(sample, settings) == "query/t4/small: samples must be a whole number above 0"
+
+
+def test_the_sample_asks_for_samples(sample: Path) -> None:
+    # its criterion source asks for one sample, and so for nothing
+    _, warnings = run(sample)
+    assert warnings == SAMPLE_WARNINGS
+
+    path = sample / "perfhistory.toml"
+    text = path.read_text(encoding="utf-8")
+    assert text.count("min_samples = 1\n") == 1
+    path.write_text(text.replace("min_samples = 1\n", ""), encoding="utf-8")
+    _, warnings = run(sample)
+    assert warnings == [*SAMPLE_WARNINGS, "time_ns: no samples for query/t4/small and 2 more"]
+
+
+FIVE_SAMPLES = (
+    '{"sampling_mode":"Linear","iters":[1.0,2.0,3.0,4.0,5.0],"times":[1.0,2.0,3.0,4.0,5.0]}'
+)
+
+
+def test_criterion_samples_are_counted(sample: Path) -> None:
+    # criterion's `samples` is the count of its `iters`, an `int` with no text, and is not divided
+    # by the key's sixteen elements
+    (sample / SMALL_T4 / "sample.json").write_text(FIVE_SAMPLES, encoding="utf-8")
+    results, warnings = run(sample)
+    section, key, items = SAMPLE_RESULTS[0]
+    assert view(results) == [
+        (section, key, [*items[:2], ("samples", Metric(5)), *items[2:]]),
+        *SAMPLE_RESULTS[1:],
+    ]
+    assert warnings == SAMPLE_WARNINGS
+    samples = metrics(results, "query/t4/small")["samples"]
+    assert type(samples.value) is int
+    assert samples.text is None
+
+    path = sample / "perfhistory.toml"
+    text = path.read_text(encoding="utf-8")
+    assert text.count("min_samples = 1\n") == 1
+    path.write_text(text.replace("min_samples = 1\n", ""), encoding="utf-8")
+    _, warnings = run(sample)
+    assert warnings == [
+        *SAMPLE_WARNINGS,
+        "time_ns: no samples for query/top10/small and 1 more",
+        "time_ns: fewer than 10 samples for query/t4/small",
+    ]
+
+
+def test_an_error_leaves_the_warnings_unsaid(tmp_path: Path) -> None:
+    root = project_m(tmp_path, [("b.tsv", "k4\tsamples\t2\n", "k4\tsamples\t0\n")])
+    assert error_m(root) == ("k4: samples must be a whole number above 0", [])
+
+
+def test_an_error_of_the_division_leaves_the_warnings_unsaid(tmp_path: Path) -> None:
+    # passes before any warning of a measurement is given, and stops one given after the checks
+    # of step 3 but before the division of step 4
+    root = project_m(
+        tmp_path,
+        [
+            (
+                "perfhistory.toml",
+                'path = "b.tsv"\nmin_samples = 3\n',
+                'path = "b.tsv"\nmin_samples = 3\nper_element = true\n',
+            ),
+            ("b.tsv", "k5\ttime_ns\tn/a\n", "k5\ttime_ns\tn/a\nk5\telements\t2\n"),
+        ],
+    )
+    assert error_m(root) == ("k5: time_ns is text and can't be divided", [])
+
+
+# Projects drawn at random for the table of problems of docs/spec.md, "What a time comes with",
+# beside `M`, whose cases are the examples: the combinations of a time's kind, its value's sign,
+# its interval, its source's `min_samples`, its key's `samples` and its metric's noise.
+
+MEASURED_METRICS = ["time_ns", "cpu_ns", "wall_ns", "alloc_ns_count", "peak_bytes"]
+MEASURED_VALUES: list[Value] = ["n/a", 0, 100, -100, 250, 50.0, -50.0]
+# each side of an interval, drawn apart, so that it is symmetric or lopsided
+INTERVAL_SIDES: list[int | float] = [0, 1, 2, 3, 4, 0.5]
+NOISE_METRICS = ["time_ns", "cpu_ns", "peak_bytes", "alloc_ns_count"]
+NOISES: list[int | float] = [1, 3, 2.5]
+
+# The four rows of the table of problems, as the `{problem}` texts start.
+PROBLEM_ROWS = ["no interval", "no samples", "fewer than ", "an interval wider than the noise of "]
+
+
+@dataclass(frozen=True)
+class MeasuredRecord:
+    """A record of a drawn project: a key's metric, and its interval when it has one."""
+
+    key: str
+    metric: str
+    value: Value
+    low: int | float | None = None
+    high: int | float | None = None
+
+
+@dataclass(frozen=True)
+class MeasuredProject:
+    """A drawn project: its sources' `min_samples`, its table's rows, its files and its noise.
+
+    `min_samples` has the setting of each source, `None` where it is not given; `files` has each
+    source's records in the order of its file's lines.
+    """
+
+    min_samples: list[int | None]
+    rows: list[str]
+    files: list[list[MeasuredRecord]]
+    noise: dict[str, int | float] | None
+
+
+@st.composite
+def measured_projects(draw: st.DrawFn) -> MeasuredProject:
+    """A project that collecting raises no error of, and warns of nothing before step 6."""
+    sources = draw(st.integers(1, 3))
+    min_samples = [draw(st.sampled_from([None, 1, 2, 3, 10])) for _ in range(sources)]
+    keys = [f"k{i}" for i in range(draw(st.integers(1, 5)))]
+    rows = list(draw(st.permutations(keys)))
+    # the noise is drawn first, so that an interval's width can be drawn from it; it is given in
+    # about four projects in five, and its set of names may be empty
+    noise = None
+    if draw(st.integers(0, 4)) > 0:
+        named = sorted(draw(st.sets(st.sampled_from(NOISE_METRICS))))
+        noise = {metric: draw(st.sampled_from(NOISES)) for metric in named}
+    records: list[list[MeasuredRecord]] = [[] for _ in range(sources)]
+    for key in keys:
+        for metric in sorted(draw(st.sets(st.sampled_from(MEASURED_METRICS)))):
+            source = draw(st.integers(0, sources - 1))
+            value = draw(st.sampled_from(MEASURED_VALUES))
+            if isinstance(value, str) or not draw(st.booleans()):
+                records[source].append(MeasuredRecord(key, metric, value))
+                continue
+            limit = None if noise is None else noise.get(metric)
+            if value != 0 and limit is not None and draw(st.booleans()):
+                # exactly the noise, and that less and plus 1
+                exact = limit * abs(value) / 50
+                width = draw(st.sampled_from([exact, exact - 1, exact + 1]))
+                below = draw(st.sampled_from([0, width / 2, width]))
+                above = width - below
+            else:
+                below = draw(st.sampled_from(INTERVAL_SIDES))
+                above = draw(st.sampled_from(INTERVAL_SIDES))
+            low, high = value - below, value + above
+            records[source].append(MeasuredRecord(key, metric, value, low, high))
+        samples = draw(st.none() | st.integers(1, 12))
+        if samples is not None:
+            source = draw(st.integers(0, sources - 1))
+            records[source].append(MeasuredRecord(key, "samples", samples))
+    files = [list(draw(st.permutations(lines))) for lines in records]
+    return MeasuredProject(min_samples, rows, files, noise)
+
+
+def write_measured_project(root: Path, project: MeasuredProject) -> None:
+    """Writes a drawn project's `perfhistory.toml` and its sources' files to `root`."""
+    settings = 'page = "docs/benchmarks.md"\n'
+    if project.noise is not None:
+        noise = ", ".join(f"{metric} = {number!r}" for metric, number in project.noise.items())
+        # an empty set of names is written `noise = {}`
+        settings += f"noise = {{ {noise} }}\n" if noise else "noise = {}\n"
+    for i, min_samples in enumerate(project.min_samples):
+        settings += f'\n[[source]]\nreader = "records"\npath = "s{i}.tsv"\n'
+        if min_samples is not None:
+            settings += f"min_samples = {min_samples}\n"
+    rows = ", ".join(f'{{ key = "{key}" }}' for key in project.rows)
+    settings += f'\n[[table]]\nid = "t"\nshow = false\nrows = [{rows}]\n'
+    (root / "perfhistory.toml").write_text(settings, encoding="utf-8")
+    for i, lines in enumerate(project.files):
+        text = ""
+        for record in lines:
+            # `repr` writes an `int` as `str` does, and a `float` so that it is read back the same
+            value = record.value if isinstance(record.value, str) else repr(record.value)
+            fields = [record.key, record.metric, value]
+            if record.low is not None:
+                fields += [repr(record.low), repr(record.high)]
+            text += "\t".join(fields) + "\n"
+        (root / f"s{i}.tsv").write_text(text, encoding="utf-8")
+
+
+def measured_problems(project: MeasuredProject) -> list[tuple[int, str, str, MeasuredRecord]]:
+    """Each problem of a drawn project's records: its row of the table, metric, text and record.
+
+    The records are taken in the order of the results: the keys in the order of the table's rows,
+    and each key's records in the order of the sources and, in each, of its file's lines.
+    """
+    # every `samples` the generator draws is an `int`
+    samples: dict[str, int] = {
+        record.key: cast("int", record.value)
+        for lines in project.files
+        for record in lines
+        if record.metric == "samples"
+    }
+    noise = project.noise or {}
+    problems: list[tuple[int, str, str, MeasuredRecord]] = []
+    for key in project.rows:
+        for source, lines in enumerate(project.files):
+            asked = project.min_samples[source]
+            asked = 10 if asked is None else asked
+            for record in lines:
+                if record.key != key or isinstance(record.value, str):
+                    continue
+                if record.metric.endswith("_ns") and asked > 1:
+                    if record.low is None:
+                        problems.append((0, record.metric, "no interval", record))
+                    count = samples.get(key)
+                    if count is None:
+                        problems.append((1, record.metric, "no samples", record))
+                    elif count < asked:
+                        text = f"fewer than {asked} samples"
+                        problems.append((2, record.metric, text, record))
+                limit = noise.get(record.metric)
+                if (
+                    record.value != 0
+                    and record.low is not None
+                    and record.high is not None
+                    and limit is not None
+                    and (record.high - record.low) * 50 > limit * abs(record.value)
+                ):
+                    text = f"an interval wider than the noise of {history_value(limit)}%"
+                    problems.append((3, record.metric, text, record))
+    return problems
+
+
+def expected_warnings(project: MeasuredProject) -> list[str]:
+    """The warnings of the measurements of a drawn project, from docs/spec.md, "What a time
+    comes with": the records of one metric and one `{problem}` text are one warning, in the order
+    of the table's rows, and those of one row in the order the first record of each is met.
+    """
+    grouped: dict[tuple[int, str, str], list[MeasuredRecord]] = {}
+    for row, metric, text, record in measured_problems(project):
+        grouped.setdefault((row, metric, text), []).append(record)
+    warnings = []
+    for (_, metric, text), records in sorted(grouped.items(), key=lambda item: item[0][0]):
+        warning = f"{metric}: {text} for {records[0].key}"
+        if len(records) > 1:
+            warning += f" and {len(records) - 1} more"
+        warnings.append(warning)
+    return warnings
+
+
+@settings(max_examples=300, deadline=None)
+@given(measured_projects())
+def test_the_warnings_of_any_measurements(project: MeasuredProject) -> None:
+    """A drawn project collects with no error, and warns of its measurements as the reference."""
+    # hypothesis runs a function's fixture once for all its examples, so each has a directory
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        write_measured_project(root, project)
+        warnings: list[str] = []
+        collect(root, load_settings(root), "new", warnings.append)
+    expected = expected_warnings(project)
+
+    for problem in PROBLEM_ROWS:
+        if any(f": {problem}" in warning for warning in expected):
+            event(problem.strip())
+    if any(warning.endswith(" more") for warning in expected):
+        event("and {n} more")
+    if any(sum(f": {problem}" in warning for warning in expected) > 1 for problem in PROBLEM_ROWS):
+        event("two warnings of one row")
+    noise = project.noise or {}
+    records = [record for lines in project.files for record in lines]
+    if any(
+        record.metric in noise
+        and record.value != 0
+        and not isinstance(record.value, str)
+        and record.low is not None
+        and record.high is not None
+        and (record.high - record.low) * 50 == noise[record.metric] * abs(record.value)
+        for record in records
+    ):
+        event("an interval of exactly the noise")
+    warned = [record for _, _, _, record in measured_problems(project)]
+    sampled = {record.key for record in records if record.metric == "samples"}
+    if any(
+        record.metric.endswith("_ns")
+        and record.low is not None
+        and record.key in sampled
+        and record not in warned
+        for record in records
+    ):
+        event("a time with an interval and samples, warned of nothing")
+
+    assert warnings == expected
