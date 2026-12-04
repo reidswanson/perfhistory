@@ -969,7 +969,7 @@ A JSON object of two members:
 - `views`: for each table of the settings, in order, shown or hidden, and each metric that a result of one of its keys has in the history, an object of exactly four members, made from the view of that table and that one metric along the entries, with no `keys`, `last` or `panels` ([The view](#the-view)), which has one panel:
   - `table`, the table's id;
   - `metric`, the metric's name;
-  - `label`, the y-axis's label, as [The model](#the-model) gives it for a chart of that view with no `unit`;
+  - `label`, the y-axis's label, as [The model](#the-model) gives it for a chart of that view alone, whatever the table's charts say: with no `unit`, not relative and on a linear axis;
   - `series`: for each series of the view's panel, an object of its `label`; `x`, the index among `entries` of each point's entry; `y`, each point's value in the unit that the label names; and `low` and `high`, each point's bounds in that unit, or `null` for a point with none.
 
   A table's metrics are in the order they are first met, reading the history's entries in order, each entry's results in order and each result's metrics in order, a result counting when its key is one the table stands for.

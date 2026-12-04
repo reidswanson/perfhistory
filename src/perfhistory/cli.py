@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final
 
-from perfhistory import __version__
+from perfhistory import __version__, explorer
 from perfhistory.charts import (
     band_warnings,
     check_charts,
@@ -130,6 +130,10 @@ def _parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParse
     rename.add_argument("old", metavar="OLD", help="the key's name in the history")
     rename.add_argument("new", metavar="NEW", help="its new name")
 
+    explorer_parser = subparsers.add_parser(
+        "explorer", help="write the explorer, an HTML page of the history"
+    )
+
     commands = {
         "init": init,
         "run": run,
@@ -138,6 +142,7 @@ def _parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParse
         "page": page,
         "compare": compare,
         "rename": rename,
+        "explorer": explorer_parser,
     }
     return parser, commands
 
@@ -247,8 +252,10 @@ def _dispatch(args: argparse.Namespace) -> None:
         _page(root, args.check)
     elif command == "compare":
         _compare(root, args.a, args.b, args.baseline)
-    else:
+    elif command == "rename":
         _rename(root, args.old, args.new)
+    else:
+        _explorer(root)
 
 
 # Each subcommand, from `--root` as given (None without it): it finds the root and loads the
@@ -417,6 +424,27 @@ def _rename(root: str | None, old: str, new: str) -> None:
     write_charts(directory, settings, history)
     _warn_of_empty_charts(settings, history)
     print(f"renamed {old} to {new} in {rows} rows of {settings.history}")
+
+
+def _explorer(root: str | None) -> None:
+    """`explorer`: writes the explorer to the settings' `explorer` and prints `wrote {explorer}`.
+
+    It looks for the three errors of `docs/spec.md`, "The explorer", in their order, before it
+    writes anything; plotly by `explorer.has_plotly`, through the module.
+    """
+    directory = _find_root(root)
+    settings = load_settings(directory)
+    if settings.explorer is None:
+        raise PerfhistoryError(f"{SETTINGS} has no explorer")
+    history = load_history(directory, settings)
+    if not history.entries:
+        raise PerfhistoryError(NO_ENTRY)
+    if not explorer.has_plotly():
+        raise PerfhistoryError("the explorer needs plotly; install perfhistory[charts]")
+    # docs/spec.md, "The explorer": written always, and no chart is checked, since none is drawn
+    explorer.write_explorer(directory, settings, history)
+    # named as the settings give it
+    print(f"wrote {settings.explorer}")
 
 
 def _find_root(root: str | None) -> Path:

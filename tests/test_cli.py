@@ -14,8 +14,10 @@ import pytest
 from support import CHART, CRITERION_FIRST, EXPECTED, SAMPLE_ROOT, edit_json, files
 
 from perfhistory import draw
+from perfhistory import explorer as explorer_module
 from perfhistory.charts import chart_hash, chart_model
 from perfhistory.cli import main
+from perfhistory.explorer import explorer_data, explorer_page
 from perfhistory.history import History, load_history
 from perfhistory.settings import load_settings
 
@@ -25,7 +27,7 @@ PAGE = "docs/benchmarks.md"
 HISTORY = "docs/history.csv"
 IMAGES = "docs/trend"
 
-COMMANDS = ("init", "run", "report", "record", "page", "compare", "rename")
+COMMANDS = ("init", "run", "report", "record", "page", "compare", "rename", "explorer")
 
 # The line of the version, from the package's installed metadata, where `pyproject.toml` puts it
 # (docs/spec.md, "The command").
@@ -272,8 +274,19 @@ COMMANDS_WITH_A_ROOT = [
     ["compare"],
     ["compare", "--baseline", "other"],
     ["rename", "query/t4/small", "query/t4/x"],
+    ["explorer"],
 ]
-COMMAND_IDS = ["run", "report", "record", "page", "page-check", "compare", "compare-run", "rename"]
+COMMAND_IDS = [
+    "run",
+    "report",
+    "record",
+    "page",
+    "page-check",
+    "compare",
+    "compare-run",
+    "rename",
+    "explorer",
+]
 
 
 @pytest.mark.parametrize("args", COMMANDS_WITH_A_ROOT, ids=COMMAND_IDS)
@@ -1660,3 +1673,205 @@ def test_report_writes_no_image(
     before = files(sample)
     assert perfhistory(capsys, "report", "--baseline", "first").status == 0
     assert files(sample) == before
+
+
+# explorer (docs/spec.md, "The explorer", and "The command")
+
+EXPLORER = "target/explorer.html"
+
+
+def set_explorer(root: Path) -> None:
+    """Gives the sample's settings `explorer = "target/explorer.html"`."""
+    change_settings(
+        root, 'images = "docs/trend"\n', f'images = "docs/trend"\nexplorer = "{EXPLORER}"\n'
+    )
+
+
+def explorer_of(root: Path) -> bytes:
+    """The explorer of the root's settings and history, with plotly's own script, as its bytes.
+
+    `explorer_data` and `explorer_page` each have tests of their own in `test_explorer.py`.
+    """
+    import plotly.offline
+
+    settings = load_settings(root)
+    data = explorer_data(settings, load_history(root, settings))
+    return explorer_page(data, plotly.offline.get_plotlyjs()).encode("utf-8")
+
+
+def test_explorer(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    set_explorer(sample)
+    record_first(capsys)
+    before = files(sample)
+    assert perfhistory(capsys, "explorer") == Output(0, f"wrote {EXPLORER}\n", "")
+    after = files(sample)
+    # the explorer is the one file written, so no `.tmp` is left beside it
+    assert after.keys() - before.keys() == {EXPLORER}
+    assert {path: after[path] for path in before} == before
+    # the page of the root's settings and history, with plotly's script, whole: UTF-8, `\n` line
+    # ends
+    assert after[EXPLORER] == explorer_of(sample)
+    assert after[EXPLORER].startswith(b"<!doctype html>")
+    assert b'"id":"first"' in after[EXPLORER]
+
+
+def test_explorer_checks_no_chart(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a relative chart whose first point is 0, which `page` refuses: the explorer draws no chart,
+    # so it checks none, and is written
+    monkeypatch.chdir(sample)
+    set_explorer(sample)
+    add_chart(sample)
+    zero_small(sample, "first")
+    record_first(capsys)
+    append_settings(sample, "relative = true")
+    message = "the chart times is relative, and time_ns of query/t4/small is 0 at first"
+    assert perfhistory(capsys, "page") == Output(1, "", f"error: {message}\n")
+    before = files(sample)
+    assert perfhistory(capsys, "explorer") == Output(0, f"wrote {EXPLORER}\n", "")
+    after = files(sample)
+    assert after.keys() - before.keys() == {EXPLORER}
+    assert {path: after[path] for path in before} == before
+    assert after[EXPLORER] == explorer_of(sample)
+
+
+@pytest.mark.parametrize(
+    ("explorer", "entry", "plotly", "message"),
+    [
+        (False, True, True, "perfhistory.toml has no explorer"),
+        (True, False, True, "the history has no entry; record one first"),
+        (True, True, False, "the explorer needs plotly; install perfhistory[charts]"),
+        (False, False, True, "perfhistory.toml has no explorer"),
+        (False, True, False, "perfhistory.toml has no explorer"),
+        (True, False, False, "the history has no entry; record one first"),
+        (False, False, False, "perfhistory.toml has no explorer"),
+    ],
+    ids=[
+        "no-explorer",
+        "no-entry",
+        "no-plotly",
+        "no-explorer-no-entry",
+        "no-explorer-no-plotly",
+        "no-entry-no-plotly",
+        "none",
+    ],
+)
+def test_explorer_errors(
+    explorer: bool,
+    entry: bool,
+    plotly: bool,
+    message: str,
+    sample: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(sample)
+    if explorer:
+        set_explorer(sample)
+    if entry:
+        record_first(capsys)
+    if not plotly:
+        # stands for a machine without the extra
+        monkeypatch.setattr(explorer_module, "has_plotly", lambda: False)
+    before = files(sample)
+    assert perfhistory(capsys, "explorer") == Output(1, "", f"error: {message}\n")
+    assert files(sample) == before
+
+
+def test_explorer_replaces_the_file(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the explorer is written always, whatever was there, and not checked first
+    monkeypatch.chdir(sample)
+    set_explorer(sample)
+    record_first(capsys)
+    (sample / EXPLORER).write_text("an older explorer\n", encoding="utf-8")
+    assert perfhistory(capsys, "explorer") == Output(0, f"wrote {EXPLORER}\n", "")
+    assert (sample / EXPLORER).read_bytes() == explorer_of(sample)
+    assert not (sample / f"{EXPLORER}.tmp").exists()
+
+
+@pytest.mark.parametrize(
+    ("explorer", "written"),
+    [
+        ("out/a/x.html", "out/a/x.html"),
+        # the message names the explorer as the settings give it, its `./` and `//` kept
+        ("./out//x.html", "out/x.html"),
+    ],
+)
+def test_explorer_makes_its_directory(
+    explorer: str,
+    written: str,
+    sample: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(sample)
+    change_settings(
+        sample, 'images = "docs/trend"\n', f'images = "docs/trend"\nexplorer = "{explorer}"\n'
+    )
+    record_first(capsys)
+    assert not (sample / "out").exists()
+    before = files(sample)
+    assert perfhistory(capsys, "explorer") == Output(0, f"wrote {explorer}\n", "")
+    after = files(sample)
+    assert after.keys() - before.keys() == {written}
+    assert after[written].decode().startswith("<!doctype html>")
+
+
+def test_explorer_by_no_other_command(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `record` and `page` write no explorer, and `page --check` does not look for one: each
+    # prints what it prints with no `explorer` set
+    monkeypatch.chdir(sample)
+    set_explorer(sample)
+    assert record_first(capsys).err == FIRST_WARNINGS
+    assert perfhistory(capsys, "page") == Output(0, f"{PAGE} is up to date\n", "")
+    assert perfhistory(capsys, "page", "--check") == Output(0, f"{PAGE} is up to date\n", "")
+    assert not (sample / EXPLORER).exists()
+
+
+def test_explorer_in_the_root(
+    sample: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the explorer is written below the root, and not below the current directory: run from the
+    # root's docs/, and with --root from elsewhere
+    monkeypatch.chdir(sample)
+    set_explorer(sample)
+    record_first(capsys)
+    before = files(sample)
+    monkeypatch.chdir(sample / "docs")
+    assert perfhistory(capsys, "explorer") == Output(0, f"wrote {EXPLORER}\n", "")
+    after = files(sample)
+    assert after.keys() - before.keys() == {EXPLORER}
+    assert {path: after[path] for path in before} == before
+    (sample / EXPLORER).unlink()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    assert perfhistory(capsys, "--root", "../sample", "explorer") == Output(
+        0, f"wrote {EXPLORER}\n", ""
+    )
+    after = files(sample)
+    assert after.keys() - before.keys() == {EXPLORER}
+    assert {path: after[path] for path in before} == before
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_explorer_help(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `test_help` checks that `explorer -h` prints a help of its own; the command's help names it
+    # among its commands, since argparse's usage line names them all as `<command>`
+    monkeypatch.chdir(tmp_path)
+    output = perfhistory(capsys, "--help")
+    assert output.status == 0
+    assert "explorer" in [line.split()[0] for line in output.out.splitlines() if line.strip()]
