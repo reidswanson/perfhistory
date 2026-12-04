@@ -1,6 +1,6 @@
 # Workflow
 
-<!-- A copy of the shared page workflow.md at 012df4666cd4: never edit it here -->
+<!-- A copy of the shared page workflow.md at 15e51b66c80f: never edit it here -->
 
 Status: **built**.
 
@@ -47,6 +47,7 @@ For everything the plan adds or changes, it gives:
 A decision is a strong preference, not a proof, whoever made it, the user included.
 A session that finds a clearly better solution, on grounds the decision did not weigh, stops and reports it; it never departs from the decision on its own.
 The user decides, and the change is logged as any other.
+The one exception is a reversal made by a revision of the `review-loop` skill, as [the cycle for a piece](#the-cycle-for-a-piece) says.
 
 A plan that changes no code still specifies its formats, its layout and the content of what it writes.
 A gap found later is a defect of the plan: the choice is logged under the piece's "Decisions", and `design.md` is corrected where it stands.
@@ -79,6 +80,8 @@ The review asks:
   When something changes, change the text where it stands, and add a dated line to `decisions.md` that says what changed and why.
 - **A frontier session changes the plan,** or a session of any tier that the user has explicitly authorized to make that change.
   An authorization covers the change it names, not later ones, and the line in `decisions.md` says the user authorized it.
+  The one standing authorization is the `review-loop` skill's, of [the cycle for a piece](#the-cycle-for-a-piece): unless it is invoked with `plan-edits=ask`, each revision it starts may make the changes to its piece's part of the plan that its fixes need, and logs each as authorized by that invocation.
+  It covers no change that alters what another piece builds or has built, and a reversal only as that section says.
 - **No appended sections.**
   Never add a section such as "After the review" to a file: a reader should not have to reconcile a text with its corrections.
 - **A fix is a piece.**
@@ -134,6 +137,7 @@ Reviews of the plan: 2 before approval, 0 at the finish.
   It goes back to `-` when the piece's code or tests change after that run, until the gate has run again; a piece with no code keeps `-`.
 
 The number of reviews is the number of subsections of that kind under the piece file's "Reviews": a subsection's title starts with `Tests` or with `Implementation`, and every subsection of a piece with no code counts as the second kind.
+A review with no findings has no revision, and counts as revised: the session that writes it adds one to both numbers of the cell.
 The session that finishes a review, a revision or the mutation gate changes the piece's cell, and a session that changes a piece's status changes it in the table and in the piece file.
 The line under the table counts the sections of the plan's `review.md`, of each of its two kinds, and the session that writes such a review adds one.
 
@@ -219,6 +223,7 @@ The rules of the cycle:
 - **Tests come from the specification, the docs and the rules**, or from a brute-force reference, never from the implementation.
 - **The implementer changes no test and no stub's signature.**
   If one looks wrong, it stops and reports; a frontier session or the user decides whether the test or the specification changes, and the change is made and logged as [Editing a plan](#editing-a-plan) says.
+  The one exception is a reversal made by a revision of the `review-loop` skill, as this section says below.
 - **A gap in the plan stops the step that finds it.**
   The session reports it, and the plan is corrected, as [Plans](#plans) and [Editing a plan](#editing-a-plan) say, before the step goes on.
 - **Every review is a full review**, written into the piece file's "Reviews", with its [findings](#findings).
@@ -235,6 +240,15 @@ The rules of the cycle:
   A session never decides that a round is the last.
 - **A piece with no code** (docs, records, configuration) is written, reviewed and revised, and then approved and finished as steps 14 and 15 say.
   One round of review is its standard.
+
+The `review-loop` skill runs the rounds of review and revision for the user, who alone invokes it, on a piece that is Tests written or Impl written.
+It starts each review and each revision as a subagent that is given none of its context, which is a session of its own, until a review has no finding above the severity the user set, or the rounds reach the number the user set.
+It then stops, reports each round's findings and asks the user what is next: it sets no status, and it makes the commits of its steps only then, on one question at each report, which names each of them.
+
+A revision that the skill starts may make a reversal without asking: a change that overturns a choice the plan's reasons record, or one that alters or removes a test already there when the implementation is under review.
+It makes one only for a finding of severity 4 or 5, on grounds the plan's reasons did not weigh, with evidence it has reproduced (a failing input, two texts that contradict each other, a rule the choice breaks, or a measurement), and only where no earlier reversal touched the same choice or test.
+Its line in the plan's decisions opens, after its date, with `Reversal:` and gives the finding, what was overturned with its old text, what replaced it, and the evidence.
+A round that made a reversal is followed by another, whose review checks it, unless the rounds have run out; any other reversal is the user's to authorize.
 
 ## Finishing a plan
 
@@ -256,6 +270,8 @@ The review asks:
 - **Quality:** is the whole as readable, maintainable and efficient as the repository's goals ask?
 - **Records:** do the docs, changelog, decisions and benchmarks, where there are any, agree with what was built, and does each significant algorithm have its page, with links that point at the code as it now is?
 - **The table:** do the statuses, the counts of reviews and the mutation results of the `README.md` table agree with the piece files, and its line of the plan's reviews with `review.md`, which the review reads for this question?
+- **Reversals:** was each reversal right, on the evidence its line gives?
+  The review reads, for this question, each line of the plan's `decisions.md` that opens, after its date, with `Reversal:`.
 
 ## Findings
 
@@ -329,7 +345,7 @@ The `test-checklist` skill holds the checklist for all of this: a session that w
   A plan is merged once it has its `Finished:` line ([Plans](#plans)).
   The roadmap's task moves to the changelog in the plan's last piece; a piece the plan's review adds corrects that entry if it changes what was built.
 - **If `main` moves while a feature branch is open**, merge `main` into it between pieces.
-- **An agent asks before it commits, merges or deletes a branch**, each time.
+- **An agent asks before it commits, merges or deletes a branch**, each time; the `review-loop` skill asks once, at each of its reports, for the commits of its revisions, as [the cycle for a piece](#the-cycle-for-a-piece) says.
 
 ### Commit messages
 
