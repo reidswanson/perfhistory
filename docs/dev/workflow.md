@@ -1,6 +1,6 @@
 # Workflow
 
-<!-- A copy of the shared page workflow.md at 15e51b66c80f: never edit it here -->
+<!-- A copy of the shared page workflow.md at 623d4bdc6b15: never edit it here -->
 
 Status: **built**.
 
@@ -242,7 +242,8 @@ The rules of the cycle:
   One round of review is its standard.
 
 The `review-loop` skill runs the rounds of review and revision for the user, who alone invokes it, on a piece that is Tests written or Impl written.
-It starts each review and each revision as a subagent that is given none of its context, which is a session of its own, until a review has no finding above the severity the user set, or the rounds reach the number the user set.
+It starts each review and each revision as a subagent that is given none of its context, which is a session of its own, until as many reviews in a row as the user set have each had no finding above the severity the user set, or the rounds reach the number the user set.
+Where the rounds left the reviews room to settle and the last of them starts with the reviews not settled, its review also reads the reviews before it and says why they have not settled, and the user may have that round run on a more capable model.
 It then stops, reports each round's findings and asks the user what is next: it sets no status, and it makes the commits of its steps only then, on one question at each report, which names each of them.
 
 A revision that the skill starts may make a reversal without asking: a change that overturns a choice the plan's reasons record, or one that alters or removes a test already there when the implementation is under review.
