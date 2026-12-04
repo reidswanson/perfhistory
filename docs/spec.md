@@ -884,27 +884,34 @@ What must hold, and what the tests compare:
   Each of those texts is drawn as it is written: a `$` starts no formula, and a `_` no subscript; and a line whose label starts with `_` has its entry in the legend as any other.
   The numbers of matplotlib's own ticks are drawn as matplotlib writes them, so that a log axis's `10²` is a power, and not the text of its formula.
 - The same model gives the same text, in one run and in another: `svg.hashsalt` is `perfhistory`, and the image holds no date.
+  It gives the same text on another machine too: drawing starts from matplotlib's defaults, under `matplotlib.style.context("default")`, so neither a `matplotlibrc` nor a setting made before the call reaches the image, whose hash can't tell.
 - Drawing changes nothing that the next call sees: it uses a `Figure` of its own under `matplotlib.rc_context`, and neither `pyplot` nor `matplotlib.use`.
+- Each panel's y-axis is from 0 when nothing it holds is below 0: no value, `low` or `high` of a point, and no number of a band, of the panel or, with `share_y`, of every panel.
+  `0` is then one of its ticks, however far above it the values are.
+  For a model with `y_log`, it is logarithmic instead, in every panel, whether or not the panels share it.
+- Each panel's y-axis holds every point, every error bar and both numbers of every band of the panel, so that a band of two equal numbers far above the points is still in its panel, its line at its number.
+  With `share_y`, every panel's y-axis is the one that holds those of them all.
+- Every font family the image names ends with the generic family `sans-serif`, so that a viewer without matplotlib's own font draws another sans-serif one: a text's, and each part of a log axis's power, which matplotlib writes in a font of its own.
+- The legend's entries are in this order: one for each line whose label is not empty, in the lines' order, and then, in a model with `metric_dashes`, one for each metric, in the metrics' order.
 
 The look, which no test compares:
 
 - The panels in one column, the first on top, each 7.5 inches wide, and 3.5 inches high when there is one or 2.4 when there are more, on a transparent background; the image is as large as holds everything drawn, the legend included, with 0.2 inches around it (`bbox_inches="tight"`, `pad_inches=0.2`), so a long legend makes the image wider or taller and is never cut.
 - Text, axes and grid in the gray `#888888`, the grid on the y-axis alone at an opacity of 0.3, and no top or right edge.
-- The font is a sans-serif one, and the image names the generic family `sans-serif` for each text, so that a viewer without matplotlib's own font draws another sans-serif one.
+- The font is a sans-serif one.
 - A panel's title, when it has one, above it at its left.
 - Every panel has the one x-axis.
   Without positions, the x texts evenly spaced, in order, with half a step of room at either end.
   The x-axis then has a tick at each labeled x text and no other, each text slanted by 30 degrees with its right end at its tick.
   With positions, each point at its x text's number, on a linear x-axis or, with `x_log`, a logarithmic one, with matplotlib's own room at the ends, and with matplotlib's own ticks and their numbers, as it places them for that scale: x texts that are close as numbers, as 100 and 200 beside 5,000, would be written over each other.
   Either way the ticks' texts are under the last panel alone, and the x-axis's name, when the model has one, is under them, in the middle.
-- A panel's y-axis holds every point, every error bar and both numbers of every band of the panel; it is from 0 when no value is below 0, or logarithmic for a model with `y_log`, with its label.
-  With `share_y`, every panel's y-axis is the one that holds those of them all.
-- A line with round markers for each series, in the color of its line: the six Okabe–Ito colors that show on a light and on a dark background, `#0072B2`, `#E69F00`, `#009E73`, `#D55E00`, `#CC79A7` and `#56B4E9`, in that order.
+- A line with round markers for each series, each marker drawn whole, though its point be on a panel's edge, as a value of 0 on an axis from 0 is, in the color of its line: the six Okabe–Ito colors that show on a light and on a dark background, `#0072B2`, `#E69F00`, `#009E73`, `#D55E00`, `#CC79A7` and `#56B4E9`, in that order.
   In a model without `metric_dashes`, the first six lines are solid, the next six dashed, the next six dotted, and the nineteenth solid again.
   In a model with it, the dash is the metric's: the first solid with filled markers, the second dashed and the third dotted, both with open markers, so that a series of one point still shows which it is.
 - Error bars, in its series' color, at each point with a `low` and a `high`.
-- Each band of a panel as a strip of `#009E73` at an opacity of 0.15 from its first number to its second, with a dashed line of that color at the second; a band of two equal numbers is the line alone.
-- One legend with no frame, of one column, outside the panels on the right with its top at the first panel's: an entry for each line whose label is not empty, in its color, and then, in a model with `metric_dashes`, an entry for each metric, by its name, in the gray with its dash and its markers.
+- Each band of a panel as a strip of the gray at an opacity of 0.15 from its first number to its second, with a dash-dot line of the gray at the second, under every series; a band of two equal numbers is the line alone.
+  The dash-dot is no line's and no metric's, so a band is not taken for a line of the data.
+- One legend with no frame, of one column, outside the panels on the right with its top at the first panel's: each line's entry in its color, and each metric's, by its name, in the gray with its dash and its markers.
   A model with no such entry, no `metric_dashes` and one line with an empty label, has no legend.
 
 `DRAWING` is 1.

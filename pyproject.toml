@@ -9,6 +9,9 @@ license = "MIT OR Apache-2.0"
 license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 dependencies = []
 
+[project.optional-dependencies]
+charts = ["matplotlib>=3.10", "plotly>=6"]
+
 [project.urls]
 Repository = "https://github.com/reidswanson/perfhistory"
 
@@ -16,7 +19,16 @@ Repository = "https://github.com/reidswanson/perfhistory"
 perfhistory = "perfhistory.cli:main"
 
 [dependency-groups]
-dev = ["hypothesis>=6", "mutmut>=3.8.1", "pytest>=8", "ruff>=0.8", "rumdl==0.3.0", "ty==0.0.112"]
+dev = [
+  "hypothesis>=6",
+  "matplotlib>=3.10",
+  "mutmut>=3.8.1",
+  "plotly>=6",
+  "pytest>=8",
+  "ruff>=0.8",
+  "rumdl==0.3.0",
+  "ty==0.0.112",
+]
 
 [build-system]
 requires = ["uv_build>=0.9,<1"]
@@ -36,7 +48,11 @@ ignore = ["D203", "D213", "D401"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-filterwarnings = ["error"]
+filterwarnings = [
+  "error",
+  # matplotlib opens its font cache with no encoding, which PYTHONWARNDEFAULTENCODING=1 warns of
+  "ignore::EncodingWarning:matplotlib.font_manager",
+]
 
 [tool.mutmut]
 source_paths = ["src/perfhistory/"]
