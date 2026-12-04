@@ -147,6 +147,12 @@ def _criterion_result(source: Source, shown: str, file: Path) -> _Result:
         records.append(Record(key, "elements", Metric(elements)))
     if size is not None:
         records.append(Record(key, "throughput_bytes", Metric(size)))
+
+    # the samples, when criterion wrote them beside the result (docs/spec.md, "criterion")
+    sample_file = file.parent / "sample.json"
+    if sample_file.is_file():
+        samples = len(_read_json(sample_file)["iters"])
+        records.append(Record(key, "samples", Metric(samples)))
     return _Result(shown, key, records)
 
 

@@ -79,6 +79,7 @@ ARTIFACT = '\n[[artifact]]\nfrom = "target/bounds.tsv"\nto = "docs/bounds.tsv"\n
 SOURCES = """[[source]]
 reader = "criterion"
 path = "target/criterion"
+min_samples = 1
 
 [[source]]
 reader = "gungraun"
@@ -192,6 +193,7 @@ SAMPLE_SETTINGS = Settings(
             key="{function}/{id}",
             rename=(),
             per_element=True,
+            min_samples=1,
         ),
         Source(
             reader="gungraun",
@@ -305,6 +307,7 @@ def test_sources_load() -> None:
             key="{function}/{id}",
             rename=(),
             per_element=False,
+            min_samples=1,
         ),
         Source(
             reader="gungraun",
@@ -323,6 +326,82 @@ def test_sources_load() -> None:
             per_element=False,
         ),
     )
+
+
+# The sample's criterion source's min_samples, a line of its own.
+MIN_SAMPLES = "min_samples = 1\n"
+
+
+def with_noise(text: str) -> tuple[str, str]:
+    """The change to the sample's file that gives it `noise = {text}` after its `images`."""
+    return (IMAGES, f"{IMAGES}noise = {text}\n")
+
+
+def with_min_samples(criterion: int, gungraun: int, records: int) -> tuple[tuple[str, str], ...]:
+    """The changes to the sample's file that give its three sources these `min_samples`."""
+    return (
+        (MIN_SAMPLES, f"min_samples = {criterion}\n"),
+        (RENAME, f"{RENAME}\nmin_samples = {gungraun}"),
+        (RECORDS_PATH, f"{RECORDS_PATH}min_samples = {records}\n"),
+    )
+
+
+# docs/spec.md, "The rules": each case's changes, then its noise and its sources' min_samples.
+MEASUREMENT_LOADS: list[
+    tuple[tuple[tuple[str, str], ...], tuple[tuple[str, float], ...], tuple[int, ...]]
+] = [
+    # the sample as it is: its criterion source asks for 1, the others for the default 10
+    ((), (), (1, 10, 10)),
+    # an integer noise is a float
+    ((with_noise("{ time_ns = 3 }"),), (("time_ns", 3.0),), (1, 10, 10)),
+    # the file's order, which is not the names' order
+    (
+        (with_noise('{ time_ns = 2.5, "peak bytes" = 1 }'),),
+        (("time_ns", 2.5), ("peak bytes", 1.0)),
+        (1, 10, 10),
+    ),
+    # a near miss of above 0
+    ((with_noise("{ time_ns = 0.01 }"),), (("time_ns", 0.01),), (1, 10, 10)),
+    # a table with no name is as no noise
+    ((with_noise("{}"),), (), (1, 10, 10)),
+    # a name is any text, the empty text too
+    ((with_noise('{ "" = 3 }'),), (("", 3.0),), (1, 10, 10)),
+    # noise written as a table of its own, after the last artifact
+    (((ARTIFACT, ARTIFACT + "\n[noise]\ntime_ns = 3\n"),), (("time_ns", 3.0),), (1, 10, 10)),
+    # 1, 10 and 1000 on a source of each reader
+    (with_min_samples(1, 10, 1000), (), (1, 10, 1000)),
+    (with_min_samples(10, 1000, 1), (), (10, 1000, 1)),
+    (with_min_samples(1000, 1, 10), (), (1000, 1, 10)),
+]
+
+
+@pytest.mark.parametrize(
+    ("changes", "noise", "min_samples"),
+    MEASUREMENT_LOADS,
+    ids=[
+        "the sample",
+        "noise an integer",
+        "two noises",
+        "noise just above 0",
+        "noise empty",
+        "noise of the empty name",
+        "noise a table",
+        "min_samples 1, 10, 1000",
+        "min_samples 10, 1000, 1",
+        "min_samples 1000, 1, 10",
+    ],
+)
+def test_measurement_settings_load(
+    changes: tuple[tuple[str, str], ...],
+    noise: tuple[tuple[str, float], ...],
+    min_samples: tuple[int, ...],
+) -> None:
+    loaded = read_settings(changed(SAMPLE, *changes))
+    assert loaded.noise == noise
+    # each noise is a float, whatever TOML gave (an int compares equal to a float)
+    assert [type(number) for _, number in loaded.noise] == [float] * len(noise)
+    assert tuple(source.min_samples for source in loaded.sources) == min_samples
+    assert [type(source.min_samples) for source in loaded.sources] == [int] * 3
 
 
 def test_units_load() -> None:
@@ -779,6 +858,9 @@ def test_defaults_follow_the_page(page: str, history: str, images: str) -> None:
         artifacts=(),
     )
 
+
+# The problem of a noise that is no table.
+NOISE_TABLE = "noise must be a table of a number for each metric"
 
 # The problem of an explorer that is no path below the root.
 EXPLORER_BELOW = "explorer must be a path below the root"
@@ -2583,6 +2665,124 @@ ERRORS: list[tuple[str, str, tuple[tuple[str, str], ...], str | None]] = [
             ),
         ),
         "artifact[1].to is the same path as history",
+    ),
+    # noise and min_samples (docs/spec.md, "The rules" and "The errors")
+    *(
+        (f"noise = {value}", SAMPLE, (with_noise(value),), NOISE_TABLE)
+        for value in ("3", '"3"', "[3]")
+    ),
+    *(
+        (
+            f"a noise of {value}",
+            SAMPLE,
+            (with_noise(f"{{ time_ns = {value} }}"),),
+            'noise["time_ns"] must be a number above 0',
+        )
+        for value in ("0", "-1", '"3"', "true", "inf", "-inf", "nan")
+    ),
+    # an integer too large for a float, as a band's number is none
+    (
+        "a noise of 1 and 400 zeros",
+        SAMPLE,
+        (with_noise(f"{{ time_ns = 1{'0' * 400} }}"),),
+        'noise["time_ns"] must be a number above 0',
+    ),
+    (
+        "a noise of a name with a space",
+        SAMPLE,
+        (with_noise('{ "peak bytes" = 0 }'),),
+        'noise["peak bytes"] must be a number above 0',
+    ),
+    # every name is checked, and not only the first
+    (
+        "a faulty noise after a sound one",
+        SAMPLE,
+        (with_noise('{ time_ns = 3, "peak bytes" = 0 }'),),
+        'noise["peak bytes"] must be a number above 0',
+    ),
+    # the name as TOML gives it, and not as JSON or the file writes it
+    (
+        "a noise of a name with a quote",
+        SAMPLE,
+        (with_noise('{ "a\\"b" = 0 }'),),
+        'noise["a"b"] must be a number above 0',
+    ),
+    *(
+        (
+            f"min_samples = {value}",
+            SAMPLE,
+            ((MIN_SAMPLES, f"min_samples = {value}\n"),),
+            "source[0].min_samples must be a whole number above 0",
+        )
+        for value in ("0", "-1", "1.5", "10.0", "true", '"10"')
+    ),
+    # min_samples is checked on a source of each reader
+    (
+        "min_samples = 0 on the gungraun source",
+        SAMPLE,
+        ((RENAME, f"{RENAME}\nmin_samples = 0"),),
+        "source[1].min_samples must be a whole number above 0",
+    ),
+    (
+        "min_samples = 0 on the records source",
+        SAMPLE,
+        ((RECORDS_PATH, f"{RECORDS_PATH}min_samples = 0\n"),),
+        "source[2].min_samples must be a whole number above 0",
+    ),
+    (
+        "source samples",
+        SAMPLE,
+        ((MIN_SAMPLES, MIN_SAMPLES + "samples = 10\n"),),
+        "unknown key source[0].samples",
+    ),
+    # each new key is known in its own part of the file alone
+    (
+        "min_samples at the top",
+        SAMPLE,
+        ((IMAGES, IMAGES + "min_samples = 1\n"),),
+        "unknown key min_samples",
+    ),
+    (
+        "noise in a source",
+        SAMPLE,
+        ((MIN_SAMPLES, MIN_SAMPLES + "noise = { time_ns = 3 }\n"),),
+        "unknown key source[0].noise",
+    ),
+    # noise is checked after explorer and before the runs; its names in the file's order, which
+    # is not the names' order; a source's min_samples after its per_element and before its
+    # command, whatever the file's order (docs/spec.md, "The errors")
+    # explorer's line is put after noise's, so the file's order is not the checks'
+    (
+        "a faulty explorer before a faulty noise",
+        SAMPLE,
+        (with_explorer("/x"), with_noise("{ time_ns = 0 }")),
+        EXPLORER_BELOW,
+    ),
+    # noise is a table after the last artifact, so the file's order is not the checks'
+    (
+        "a faulty noise before a run's missing command",
+        SAMPLE,
+        ((ARTIFACT, ARTIFACT + "\n[noise]\ntime_ns = 0\n"), (RUN_LINE + "\n", "")),
+        'noise["time_ns"] must be a number above 0',
+    ),
+    # the later fault is no number, which a check of every kind before every sign reports first
+    (
+        "the first of two faulty noises",
+        SAMPLE,
+        (with_noise('{ time_ns = 0, "peak bytes" = "3" }'),),
+        'noise["time_ns"] must be a number above 0',
+    ),
+    (
+        "a faulty per_element before a faulty min_samples",
+        SAMPLE,
+        ((MIN_SAMPLES, 'min_samples = 0\nper_element = "yes"\n'),),
+        "source[0].per_element must be true or false",
+    ),
+    (
+        "a faulty min_samples before a command not allowed",
+        SAMPLE,
+        ((MIN_SAMPLES, 'command = "x"\nmin_samples = 0\n'),),
+        "source[0].min_samples must be a whole number above 0",
     ),
     ("not TOML", "page =", (), None),
 ]

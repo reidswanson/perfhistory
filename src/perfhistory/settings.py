@@ -36,6 +36,7 @@ class Source:
     key: str  # "{function}/{id}" unless given, whatever the reader
     rename: tuple[tuple[re.Pattern[str], str], ...]
     per_element: bool  # unless given: True for criterion and gungraun, False for records
+    min_samples: int = 10  # the TOML key `min_samples`, or 10
 
 
 @dataclass(frozen=True)
@@ -176,6 +177,8 @@ class Settings:
     artifacts: tuple[Artifact, ...]
     charts: tuple[Chart, ...] = ()
     explorer: str | None = None  # the explorer's file, as given, or None
+    # each metric's name and its noise, in the file's order
+    noise: tuple[tuple[str, float], ...] = ()
 
 
 # The TOML keys of each part, in the order of the example of docs/spec.md, "The settings".
@@ -184,6 +187,7 @@ TOP_KEYS = (
     "history",
     "images",
     "explorer",
+    "noise",
     "run",
     "source",
     "table",
@@ -192,7 +196,7 @@ TOP_KEYS = (
     "artifact",
 )
 RUN_KEYS = ("command",)
-SOURCE_KEYS = ("reader", "path", "key", "rename", "per_element", "command")
+SOURCE_KEYS = ("reader", "path", "key", "rename", "per_element", "min_samples", "command")
 TABLE_KEYS = ("id", "show", "over", "over_head", "labels", "columns", "rows")
 COLUMN_KEYS = ("head", "key", "metric", "format", "unit")
 ROW_KEYS = ("key", "label")
@@ -265,6 +269,7 @@ def read_settings(text: str) -> Settings:
     history = _path(data, "", "history")
     images = _path(data, "", "images", is_file=False)
     explorer = _path(data, "", "explorer")
+    noise = _noise(data)
     folder = posixpath.dirname(page)
 
     runs = tuple(_run(run, f"run[{i}]") for i, run in enumerate(_tables(data, "", "run")))
@@ -307,6 +312,7 @@ def read_settings(text: str) -> Settings:
         artifacts=artifacts,
         charts=charts,
         explorer=explorer,
+        noise=noise,
     )
 
 
@@ -440,6 +446,21 @@ def _over_of(label: Label) -> str:
 # The parts of the file, each checked in the order of docs/spec.md, "The errors".
 
 
+def _noise(data: Data) -> tuple[tuple[str, float], ...]:
+    """The top level's `noise`: each name with its number, in the file's order, or ()."""
+    value = data.get("noise", {})
+    if not isinstance(value, dict):
+        _must("noise", "a table of a number for each metric")
+    noise = []
+    for name, given in value.items():
+        number = _finite(given)
+        if number is None or number <= 0:
+            # the name as TOML gives it (docs/spec.md, "The errors")
+            _must(f'noise["{name}"]', "a number above 0")
+        noise.append((name, number))
+    return tuple(noise)
+
+
 def _source(data: Data, where: str) -> Source:
     """A source of the settings."""
     _unknown(data, where, SOURCE_KEYS)
@@ -467,13 +488,17 @@ def _source(data: Data, where: str) -> Source:
     if not isinstance(per_element, bool):
         _must(_at(where, "per_element"), "true or false")
 
+    min_samples = data.get("min_samples", 10)
+    if not isinstance(min_samples, int) or isinstance(min_samples, bool) or min_samples <= 0:
+        _must(_at(where, "min_samples"), "a whole number above 0")
+
     command = None
     if "command" in data:
         if not records or path is not None:
             _not_allowed(_at(where, "command"))
         command = _command(data, where, "command")
 
-    return Source(reader, path, command, key, rename, per_element)
+    return Source(reader, path, command, key, rename, per_element, min_samples)
 
 
 def _rename(data: Data, where: str) -> tuple[tuple[re.Pattern[str], str], ...]:
