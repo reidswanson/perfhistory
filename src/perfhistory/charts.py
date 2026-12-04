@@ -3,15 +3,17 @@
 import dataclasses
 import hashlib
 import json
+import posixpath
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final, NoReturn
 
 from perfhistory import draw
 from perfhistory.errors import PerfhistoryError
 from perfhistory.formats import SIZE_UNITS, TIME_UNITS, history_value
 from perfhistory.history import Entry, History
-from perfhistory.records import Metric
+from perfhistory.records import Metric, Value
 from perfhistory.settings import (
     Chart,
     Label,
@@ -23,6 +25,7 @@ from perfhistory.settings import (
     line_parts,
     panel_title,
 )
+from perfhistory.trend import page_link
 
 # The label of every y-axis of a relative chart (docs/spec.md, "The model", step 2).
 _RELATIVE: Final = "relative to the first point"
@@ -258,10 +261,9 @@ def _unit_label(unit: str) -> str:
 
 def chart_model(settings: Settings, history: History, chart: Chart) -> ChartModel | None:
     """The chart's model, or None when the chart has no point (`docs/spec.md`, "The model")."""
-    table = next(table for table in settings.tables if table.id == chart.table)
-    shown = view(history, table, chart.metrics, chart.x, chart.keys, chart.last, chart.panels)
-    # docs/spec.md, "The model", step 1
-    if not shown.panels:
+    table = _table_of(settings, chart)
+    shown = _view_of(settings, history, chart)
+    if not _has_model(shown):
         return None
     every = [series for panel in shown.panels for series in panel.series]
     # docs/spec.md, "The model", step 2's error, looked for before step 6's
@@ -278,7 +280,6 @@ def chart_model(settings: Settings, history: History, chart: Chart) -> ChartMode
                 if point.value <= 0:
                     _fail(history, table, chart, shown, "log", series, point)
 
-    bands = dict(chart.bands)
     panels = []
     for panel in shown.panels:
         if chart.relative:
@@ -303,7 +304,7 @@ def chart_model(settings: Settings, history: History, chart: Chart) -> ChartMode
         # the order met
         pairs: list[tuple[float, float]] = []
         for series in panel.series:
-            band = chart.band if chart.band is not None else bands.get(series.label)
+            band = _band(chart, series.label)
             if band is not None:
                 pair = (band[0] / size, band[1] / size)
                 if pair not in pairs:
@@ -373,6 +374,17 @@ def _fail(
     `docs/spec.md`, "The model": the value is as `history_value` writes it as the history holds
     it, before anything divides it.
     """
+    value = _held(history, table, chart, shown, series, point)
+    raise PerfhistoryError(
+        f"the chart {chart.id} is {what}, and {shown.metrics[series.metric]} of {series.label} "
+        f"is {history_value(value)} at {shown.xs[point.x]}"
+    )
+
+
+def _held(
+    history: History, table: Table, chart: Chart, shown: View, series: Series, point: Point
+) -> Value:
+    """The point's value as the history holds it, before `_point` made it a `float`."""
     text = shown.xs[point.x]
     if chart.x == "over":
         label = next(label for label in labels(table, "over") if label.text == series.label)
@@ -381,11 +393,7 @@ def _fail(
     else:
         entry = next(entry for entry in history.entries if entry.id == text)
         key = series.label
-    value = _results(entry)[key][shown.metrics[series.metric]].value
-    raise PerfhistoryError(
-        f"the chart {chart.id} is {what}, and {shown.metrics[series.metric]} of {series.label} "
-        f"is {history_value(value)} at {text}"
-    )
+    return _results(entry)[key][shown.metrics[series.metric]].value
 
 
 def chart_hash(model: ChartModel) -> str:
@@ -398,3 +406,179 @@ def chart_hash(model: ChartModel) -> str:
         separators=(",", ":"),
     )
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def chart_path(settings: Settings, chart: Chart) -> str:
+    """The path of the chart's image, relative to the root (`docs/spec.md`, "The image")."""
+    return posixpath.join(settings.images, f"{chart.id}.svg")
+
+
+def chart_text(settings: Settings, history: History, chart: Chart) -> str:
+    """The text of the chart's region in the page (`docs/spec.md`, "The image").
+
+    It is `![{id}]({link})`, the link being the image's path relative to the page's directory,
+    and the empty text when the chart has no model.
+    """
+    if not _has_model(_view_of(settings, history, chart)):
+        return ""
+    return f"![{chart.id}]({page_link(settings, chart_path(settings, chart))})"
+
+
+def stale_charts(root: Path, settings: Settings, history: History) -> list[str]:
+    """The paths of the stale chart images, sorted (`docs/spec.md`, "The image").
+
+    It writes nothing and needs no matplotlib.
+    """
+    return sorted(path for _, path, _ in _stale(root, settings, history))
+
+
+def check_charts(root: Path, settings: Settings, history: History, drawing: bool = True) -> None:
+    """Raises what would stop the charts from being written (`docs/spec.md`, "The image").
+
+    Each model's error first, the charts in the settings' order; then, with `drawing`, the need of
+    matplotlib of the first stale chart. With `drawing` false, that need is not looked for.
+    """
+    # every model is made before any image is read, so that a model's error comes first
+    for chart in settings.charts:
+        chart_model(settings, history, chart)
+    # `draw.has_matplotlib`, read through the module, so that a test's change of it is seen
+    if not drawing or draw.has_matplotlib():
+        return
+    stale = _stale(root, settings, history)
+    if stale:
+        chart, _, _ = stale[0]
+        raise PerfhistoryError(
+            f"the chart {chart.id} needs matplotlib; install perfhistory[charts]"
+        )
+
+
+def write_charts(root: Path, settings: Settings, history: History) -> list[str]:
+    """Draws and writes each stale chart image: their paths, sorted.
+
+    An image that is not stale is left as it is. It does not call `check_charts`: each of its
+    callers has, by filling the page just before.
+    """
+    stale = _stale(root, settings, history)
+    for _, path, model in stale:
+        file = root / path
+        # docs/spec.md, "The image": the directory is made only when an image is written to it
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(draw.draw(model).encode("utf-8") + _hash_line(model) + b"\n")
+    return sorted(path for _, path, _ in stale)
+
+
+def empty_charts(settings: Settings, history: History) -> list[str]:
+    """The ids of the charts with no model, in the settings' order."""
+    return [
+        chart.id for chart in settings.charts if not _has_model(_view_of(settings, history, chart))
+    ]
+
+
+def band_warnings(settings: Settings, history: History) -> list[str]:
+    """The texts of the warnings of a point outside its band, in their order.
+
+    `docs/spec.md`, "The command", "A point outside its band": the history is the one as it
+    will be once the entry being recorded is in it.
+    """
+    warnings: list[str] = []
+    for chart in settings.charts:
+        if chart.band is None and not chart.bands:
+            continue
+        shown = _view_of(settings, history, chart)
+        if not _has_model(shown):
+            continue
+        # along the entries, a last x text that is not the latest entry's id was warned of when
+        # it was recorded
+        if chart.x == "entries" and shown.xs[-1] != history.entries[-1].id:
+            continue
+        table = _table_of(settings, chart)
+        for panel in shown.panels:
+            for series in panel.series:
+                band = _band(chart, series.label)
+                # a band of two equal numbers is a reference line, which no point is warned of for
+                if band is None or band[0] == band[1]:
+                    continue
+                points = series.points
+                if chart.x == "entries":
+                    points = tuple(p for p in points if p.x == len(shown.xs) - 1)
+                for point in points:
+                    if band[0] <= point.value <= band[1]:
+                        continue
+                    value = _held(history, table, chart, shown, series, point)
+                    warnings.append(
+                        f"{shown.metrics[series.metric]} of {series.label} is "
+                        f"{history_value(value)} at {shown.xs[point.x]}, "
+                        f"outside the band of the chart {chart.id}"
+                    )
+    return warnings
+
+
+def _table_of(settings: Settings, chart: Chart) -> Table:
+    """The table the chart is of."""
+    return next(table for table in settings.tables if table.id == chart.table)
+
+
+def _view_of(settings: Settings, history: History, chart: Chart) -> View:
+    """The chart's view, with its metrics, `keys`, `last` and `panels`.
+
+    It has no panel when the chart has no model (`docs/spec.md`, "The model", step 1).
+    """
+    table = _table_of(settings, chart)
+    return view(history, table, chart.metrics, chart.x, chart.keys, chart.last, chart.panels)
+
+
+def _has_model(shown: View) -> bool:
+    """Whether the chart of this view has a model: a view with no series has none.
+
+    `docs/spec.md`, "The model", step 1. A view has a panel only when it has a series.
+    """
+    return bool(shown.panels)
+
+
+def _band(chart: Chart, label: str) -> tuple[float, float] | None:
+    """The band of the chart's series of this label, or None (`docs/spec.md`, "The model", step 7).
+
+    It is the chart's pair, or the pair that the chart's `band` gives the label. The model draws
+    it, and `band_warnings` warns of a point outside it, so both take it from here.
+    """
+    if chart.band is not None:
+        return chart.band
+    return dict(chart.bands).get(label)
+
+
+def _hash_line(model: ChartModel) -> bytes:
+    """The last line of the model's image, with no line end (`docs/spec.md`, "The image")."""
+    return f"<!-- perfhistory:{chart_hash(model)} -->".encode()
+
+
+def _stale(root: Path, settings: Settings, history: History) -> list[tuple[Chart, str, ChartModel]]:
+    """Each stale chart, with its image's path and its model, in the settings' order.
+
+    `docs/spec.md`, "The image": a chart with no model has no image, and so none that is stale.
+    """
+    stale = []
+    for chart in settings.charts:
+        model = chart_model(settings, history, chart)
+        if model is None:
+            continue
+        path = chart_path(settings, chart)
+        if _last_line(root / path) != _hash_line(model):
+            stale.append((chart, path, model))
+    return stale
+
+
+def _last_line(file: Path) -> bytes | None:
+    r"""The last line of an image, or None when there is no file or it is not UTF-8.
+
+    `docs/spec.md`, "The image": what follows the last `\n`, once one `\n` at the end is
+    dropped, or the whole text when no `\n` is left. The file is read as it is, and not with
+    universal newlines, so a `\r` before a `\n` is part of its line.
+    """
+    if not file.is_file():
+        return None
+    data = file.read_bytes()
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return data.removesuffix(b"\n").rpartition(b"\n")[2]

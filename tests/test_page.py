@@ -1,12 +1,13 @@
-"""Tests of `page`, from `docs/spec.md`, "The page" and "Blocks", and `tests/sample/`."""
+"""Tests of `page`, from `docs/spec.md`, "The page", "Blocks" and "The image", and the sample."""
 
 import os
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from support import EXPECTED, SAMPLE_ROOT, files
+from support import CHART, EXPECTED, SAMPLE_ROOT, files
 
+from perfhistory import draw
 from perfhistory.collect import Result, collect
 from perfhistory.errors import PerfhistoryError
 from perfhistory.history import Entry, History, load_history, record_entry
@@ -204,12 +205,12 @@ FILL_ERRORS = [
     ),
     pytest.param(
         lines(BEGIN_SEARCH, END_SEARCH, "<!-- perfhistory:begin other -->"),
-        f"{PAGE}:3: no table or block has the id other",
+        f"{PAGE}:3: no table, block or chart has the id other",
         id="an-unknown-id",
     ),
     pytest.param(
         lines("<!-- perfhistory:begin Search -->", "<!-- perfhistory:end Search -->"),
-        f"{PAGE}:1: no table or block has the id Search",
+        f"{PAGE}:1: no table, block or chart has the id Search",
         id="an-id-in-the-wrong-case",
     ),
     pytest.param(
@@ -377,7 +378,7 @@ FILL_FAULTS = [
         lines(BEGIN_SEARCH, END_SEARCH, BEGIN_WORDS, END_WORDS),
         {"search": ""},
         (),
-        "x.md:3: no table or block has the id words",
+        "x.md:3: no table, block or chart has the id words",
         id="an-id-the-texts-lack",
     ),
     pytest.param(
@@ -722,3 +723,120 @@ def test_a_trend_cell_with_no_point_is_empty(sample: Path) -> None:
         )
     )
     assert read_page(sample) == expected.encode("utf-8")
+
+
+# The sample with a chart: `CHART` appended to its settings, and its region to its page
+# (docs/spec.md, "The image").
+
+BEGIN_TIMES = "<!-- perfhistory:begin times -->"
+END_TIMES = "<!-- perfhistory:end times -->"
+CHART_REGION = lines(BEGIN_TIMES, "", END_TIMES)
+CHART_FILLED = lines(BEGIN_TIMES, "", "![times](trend/times.svg)", "", END_TIMES)
+
+CHART_LOG_ERROR = "the chart times is log, and time_ns of query/t4/small is 0 at first"
+NEEDS_MATPLOTLIB = "the chart times needs matplotlib; install perfhistory[charts]"
+
+
+def with_chart(root: Path, *chart_lines: str) -> Settings:
+    """The sample with a chart, each line appended to the chart, loaded."""
+    settings = root / "perfhistory.toml"
+    text = settings.read_text(encoding="utf-8")
+    settings.write_text(
+        text + CHART + "".join(f"{line}\n" for line in chart_lines), encoding="utf-8"
+    )
+    write_page(root, read_page(root).decode("utf-8") + CHART_REGION)
+    return load_settings(root)
+
+
+def with_zero(history: History) -> History:
+    """The history with `time_ns` of `query/t4/small` in its latest entry made 0."""
+    *older, latest = history.entries
+    results = tuple(
+        Result(r.section, r.key, {**r.metrics, "time_ns": Metric(0.0, 330.0, 343.0)})
+        if r.key == "query/t4/small"
+        else r
+        for r in latest.results
+    )
+    return History((*older, replace(latest, results=results)))
+
+
+REGIONS = [
+    pytest.param(None, None, id="filled"),
+    pytest.param(
+        lines(BEGIN_SEARCH, END_SEARCH, BEGIN_WORDS, END_WORDS),
+        f"{PAGE}: no region for times",
+        id="no-region",
+    ),
+    pytest.param(
+        lines(BEGIN_WORDS, END_WORDS),
+        f"{PAGE}: no region for search",
+        id="a-tables-before-a-charts",
+    ),
+    pytest.param(
+        lines(BEGIN_SEARCH, END_SEARCH),
+        f"{PAGE}: no region for times",
+        id="a-charts-before-a-blocks",
+    ),
+    pytest.param(
+        lines(
+            BEGIN_SEARCH,
+            END_SEARCH,
+            BEGIN_WORDS,
+            END_WORDS,
+            BEGIN_TIMES,
+            END_TIMES,
+            "<!-- perfhistory:begin plot -->",
+            "<!-- perfhistory:end plot -->",
+        ),
+        f"{PAGE}:7: no table, block or chart has the id plot",
+        id="an-unknown-id",
+    ),
+]
+
+
+@pytest.mark.parametrize(("page", "message"), REGIONS)
+def test_a_charts_region(sample: Path, page: str | None, message: str | None) -> None:
+    settings = with_chart(sample)
+    history = first(sample)
+    [entry] = history.entries
+    if page is None:
+        assert fill_page(sample, settings, history) is True
+        assert read_page(sample) == (AFTER + CHART_FILLED).encode("utf-8")
+        check_page(sample, settings, entry.results)
+        return
+    write_page(sample, page)
+    assert fill_error(sample, history) == message
+    # checking the page finds the same, from the regions alone
+    with pytest.raises(PerfhistoryError) as error:
+        check_page(sample, settings, entry.results)
+    assert str(error.value) == message
+
+
+def test_the_order_of_filling_with_a_chart(sample: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # docs/spec.md, "The page": the page's errors, then the tables', then the charts', then the
+    # blocks'
+    with_chart(sample, 'y_scale = "log"')
+    history = first(sample)
+    zero = with_zero(history)
+    set_block(sample, "import pathlib\npathlib.Path('ran').touch()\n")
+    # a model's error: after a table's, and before a block runs
+    assert fill_error(sample, with_text_instructions(zero)) == TABLE_ERROR
+    assert fill_error(sample, zero) == CHART_LOG_ERROR
+    assert not (sample / "ran").exists()
+    # with `write` false too
+    with pytest.raises(PerfhistoryError) as error:
+        fill_page(sample, load_settings(sample), zero, write=False)
+    assert str(error.value) == CHART_LOG_ERROR
+    assert not (sample / "ran").exists()
+    # the need of matplotlib of a stale chart, the same, with the page as it was
+    settings = change_settings(sample, 'y_scale = "log"', 'y_scale = "linear"')
+    monkeypatch.setattr(draw, "has_matplotlib", lambda: False)
+    assert fill_error(sample, with_text_instructions(history)) == TABLE_ERROR
+    assert fill_error(sample, history) == NEEDS_MATPLOTLIB
+    assert not (sample / "ran").exists()
+    assert not (sample / "docs/trend/times.svg").exists()
+    # and with `write` false it is not looked for: the block runs, and nothing is written
+    before = read_page(sample)
+    assert fill_page(sample, settings, history, write=False) is True
+    assert (sample / "ran").exists()
+    assert read_page(sample) == before

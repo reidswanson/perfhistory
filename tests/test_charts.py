@@ -1,8 +1,10 @@
-"""Tests of `charts`, from `docs/spec.md`, "Charts", "The view" and "The model"."""
+"""Tests of `charts`, from `docs/spec.md`, "Charts" and "The command"."""
 
 import hashlib
+import os
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import fields, is_dataclass, replace
+from pathlib import Path
 
 import pytest
 from hypothesis import given
@@ -10,6 +12,7 @@ from hypothesis import strategies as st
 from support import CHART, FIRST_TABLE, PAIRS_TABLE, PIVOT_ROWS_TABLE, PIVOT_TABLE, SAMPLE, entry
 from support import result as make_result
 
+from perfhistory import draw
 from perfhistory.charts import (
     ChartModel,
     ModelPanel,
@@ -18,9 +21,16 @@ from perfhistory.charts import (
     Series,
     View,
     axis,
+    band_warnings,
     chart_hash,
     chart_model,
+    chart_path,
+    chart_text,
+    check_charts,
+    empty_charts,
+    stale_charts,
     view,
+    write_charts,
 )
 from perfhistory.errors import PerfhistoryError
 from perfhistory.history import Entry, History
@@ -2259,3 +2269,420 @@ def test_view_holds_every_series(cells: list[list[Cell]], last: int, order: list
             for p in s.points
         )
         assert over_points == sorted(last_entry)
+
+
+# The image, checking the charts and the warnings (docs/spec.md, "The image", and "The command",
+# "A point outside its band" and "A chart with no point")
+
+IMAGE = "docs/trend/times.svg"
+
+# The sample with its images in a directory outside the page's.
+PICTURES = changed(SAMPLE, ('images = "docs/trend"', 'images = "pictures"'))
+
+# `H` with `query/t4/small` of `c` made 0, which a log chart can't draw.
+H_C0 = with_metric(H, "c", "query/t4/small", "time_ns", ZERO)
+
+LOG_ERROR = "the chart times is log, and time_ns of query/t4/small is 0 at c"
+NEEDS_MATPLOTLIB = "the chart times needs matplotlib; install perfhistory[charts]"
+
+
+def hash_line(settings: Settings, history: History) -> bytes:
+    """The last line of the image of the settings' one chart, with no line end."""
+    m = model_of(settings, history)
+    assert m is not None
+    return f"<!-- perfhistory:{chart_hash(m)} -->".encode()
+
+
+def image_bytes(settings: Settings, history: History) -> bytes:
+    """The image of the settings' one chart: `draw` of its model, its hash line and `\\n`."""
+    m = model_of(settings, history)
+    assert m is not None
+    return draw.draw(m).encode("utf-8") + hash_line(settings, history) + b"\n"
+
+
+def every_file(root: Path) -> dict[str, bytes]:
+    """Every file under the root, by its path relative to it."""
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+# A second chart, `alpha`, appended after `times`: of the same table and metric, so that its id
+# sorts before `times` and comes after it in the settings' order.
+ALPHA = ("", "[[chart]]", 'id = "alpha"', 'table = "search"', 'metric = "time_ns"')
+ALPHA_IMAGE = "docs/trend/alpha.svg"
+
+
+def without_matplotlib(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stands for a machine without the extra."""
+    monkeypatch.setattr(draw, "has_matplotlib", lambda: False)
+
+
+@pytest.mark.parametrize(
+    ("settings", "path", "text"),
+    [
+        pytest.param(times(), IMAGE, "![times](trend/times.svg)", id="the-sample"),
+        pytest.param(
+            times(base=PICTURES),
+            "pictures/times.svg",
+            "![times](../pictures/times.svg)",
+            id="images-outside-the-pages-directory",
+        ),
+        pytest.param(times(metric='"peak_bytes"'), IMAGE, "", id="no-model"),
+    ],
+)
+def test_the_path_and_the_text(settings: Settings, path: str, text: str) -> None:
+    chart = settings.charts[0]
+    assert chart_path(settings, chart) == path
+    assert chart_text(settings, H, chart) == text
+
+
+def test_write_charts(tmp_path: Path) -> None:
+    settings = times()
+    # the directory is not there, and is made with its parents
+    assert write_charts(tmp_path, settings, H) == [IMAGE]
+    assert every_file(tmp_path) == {IMAGE: image_bytes(settings, H)}
+    # again: nothing is stale, and the image is left as it is
+    image = tmp_path / IMAGE
+    os.utime(image, ns=(1_000_000_000, 1_000_000_000))
+    assert write_charts(tmp_path, settings, H) == []
+    assert every_file(tmp_path) == {IMAGE: image_bytes(settings, H)}
+    assert image.stat().st_mtime_ns == 1_000_000_000
+
+
+def test_write_charts_sorted(tmp_path: Path) -> None:
+    assert write_charts(tmp_path, times(*ALPHA), H) == [ALPHA_IMAGE, IMAGE]
+
+
+def test_write_charts_leaves_an_image_that_is_not_stale(tmp_path: Path) -> None:
+    # `times` written, then `alpha` added: only `alpha` is stale, and `times` is left as it is
+    assert write_charts(tmp_path, times(), H) == [IMAGE]
+    image = tmp_path / IMAGE
+    os.utime(image, ns=(1_000_000_000, 1_000_000_000))
+    settings = times(*ALPHA)
+    assert write_charts(tmp_path, settings, H) == [ALPHA_IMAGE]
+    assert image.stat().st_mtime_ns == 1_000_000_000
+    assert every_file(tmp_path) == {
+        ALPHA_IMAGE: image_bytes(times(), H),
+        IMAGE: image_bytes(times(), H),
+    }
+
+
+# Each case: the settings, the file's bytes made from the image that would be written and its hash
+# line, or None for no file, and whether the image is stale.
+STALE = [
+    pytest.param(times(), lambda right, line: None, True, id="no-file"),
+    pytest.param(
+        times(),
+        lambda right, line: right.replace(line, b"<!-- perfhistory:" + b"0" * 64 + b" -->"),
+        True,
+        id="another-hash",
+    ),
+    # only the last line is compared, and one `\n` at the file's end is dropped, if it has one
+    pytest.param(times(), lambda right, line: right, False, id="as-written"),
+    pytest.param(
+        times(), lambda right, line: b"<svg/>\n" + line, False, id="no-line-end-after-the-hash"
+    ),
+    pytest.param(
+        times(), lambda right, line: b"<svg/>\n" + line + b"\n", False, id="another-drawing"
+    ),
+    # with no `\n` left, the last line is the whole text
+    pytest.param(times(), lambda right, line: line, False, id="the-hash-line-alone"),
+    pytest.param(
+        times(), lambda right, line: line + b"\n", False, id="the-hash-line-alone-with-a-line-end"
+    ),
+    pytest.param(times(), lambda right, line: right + b"x\n", True, id="a-line-after-the-hash"),
+    pytest.param(
+        times(), lambda right, line: right + b"\n", True, id="an-empty-line-after-the-hash"
+    ),
+    pytest.param(times(), lambda right, line: b"\xff" + right, True, id="not-utf-8"),
+    pytest.param(times(), lambda right, line: b"", True, id="empty"),
+    # an image is read as it is, and not with universal newlines
+    pytest.param(times(), lambda right, line: right[:-1] + b"\r\n", True, id="crlf-after-the-hash"),
+    # a chart with no model has no image, and an image it had before is left as it is
+    pytest.param(
+        times(metric='"peak_bytes"'), lambda right, line: b"<svg/>\n", False, id="no-model"
+    ),
+    pytest.param(
+        times(metric='"peak_bytes"'), lambda right, line: None, False, id="no-model-no-file"
+    ),
+]
+
+
+@pytest.mark.parametrize(("settings", "content", "stale"), STALE)
+def test_stale_charts(
+    tmp_path: Path,
+    settings: Settings,
+    content: Callable[[bytes, bytes], bytes | None],
+    stale: bool,
+) -> None:
+    data = content(image_bytes(times(), H), hash_line(times(), H))
+    if data is not None:
+        (tmp_path / "docs/trend").mkdir(parents=True)
+        (tmp_path / IMAGE).write_bytes(data)
+    before = every_file(tmp_path)
+    assert stale_charts(tmp_path, settings, H) == ([IMAGE] if stale else [])
+    # finding them writes nothing
+    assert every_file(tmp_path) == before
+
+
+def test_write_charts_of_a_chart_with_no_model(tmp_path: Path) -> None:
+    # a chart with no model has no image: nothing is written, nor its directory made
+    assert write_charts(tmp_path, times(metric='"peak_bytes"'), H) == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_stale_charts_sorted(tmp_path: Path) -> None:
+    assert stale_charts(tmp_path, times(*ALPHA), H) == [ALPHA_IMAGE, IMAGE]
+
+
+def test_a_chart_with_no_model_before_a_stale_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `times` has no model, and so no image; `alpha`, after it, is stale all the same
+    settings = times(*ALPHA, metric='"peak_bytes"')
+    assert stale_charts(tmp_path, settings, H) == [ALPHA_IMAGE]
+    without_matplotlib(monkeypatch)
+    with pytest.raises(PerfhistoryError) as error:
+        check_charts(tmp_path, settings, H)
+    assert str(error.value) == "the chart alpha needs matplotlib; install perfhistory[charts]"
+    monkeypatch.undo()
+    assert write_charts(tmp_path, settings, H) == [ALPHA_IMAGE]
+    assert every_file(tmp_path) == {ALPHA_IMAGE: image_bytes(times(), H)}
+
+
+def test_a_changed_history(tmp_path: Path) -> None:
+    settings = times()
+    write_charts(tmp_path, settings, H)
+    # a fourth point of `query/t4/small`
+    fourth = History((*H.entries, entry("d", make_result("query/t4/small", time_ns=Metric(90)))))
+    assert stale_charts(tmp_path, settings, fourth) == [IMAGE]
+    assert write_charts(tmp_path, settings, fourth) == [IMAGE]
+    assert every_file(tmp_path) == {IMAGE: image_bytes(settings, fourth)}
+    assert stale_charts(tmp_path, settings, fourth) == []
+
+
+# A second chart, `logs`, appended after `times`: of `time_ns` too, on a log axis.
+LOGS = ("", "[[chart]]", 'id = "logs"', 'table = "search"', 'metric = "time_ns"', 'y_scale = "log"')
+
+# Each case: the settings, the history, whether the chart's image is written first, whether
+# matplotlib is installed, `drawing`, and the error, or None.
+CHECKS = [
+    pytest.param(times('y_scale = "log"'), H_C0, False, True, True, LOG_ERROR, id="a-models-error"),
+    pytest.param(times(), H, False, False, True, NEEDS_MATPLOTLIB, id="needs-matplotlib"),
+    pytest.param(times(), H, True, False, True, None, id="not-stale-without-matplotlib"),
+    # a chart with no model has no image, and so none that is stale
+    pytest.param(
+        times(metric='"peak_bytes"'), H, False, False, True, None, id="no-model-without-matplotlib"
+    ),
+    pytest.param(
+        times(*LOGS),
+        H_C0,
+        False,
+        False,
+        True,
+        "the chart logs is log, and time_ns of query/t4/small is 0 at c",
+        id="the-models-error-of-the-second-before-the-firsts-need",
+    ),
+    # of two models' errors, the first chart's in the settings' order, though `logs` sorts first
+    pytest.param(
+        times('y_scale = "log"', *LOGS),
+        H_C0,
+        False,
+        True,
+        True,
+        LOG_ERROR,
+        id="two-models-errors-in-the-settings-order",
+    ),
+    pytest.param(times(), H, False, False, False, None, id="not-drawing-stale"),
+    pytest.param(
+        times('y_scale = "log"'), H_C0, False, True, False, LOG_ERROR, id="not-drawing-error"
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("settings", "history", "written", "matplotlib", "drawing", "message"), CHECKS
+)
+def test_check_charts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Settings,
+    history: History,
+    written: bool,
+    matplotlib: bool,
+    drawing: bool,
+    message: str | None,
+) -> None:
+    if written:
+        write_charts(tmp_path, settings, history)
+    if not matplotlib:
+        without_matplotlib(monkeypatch)
+    before = every_file(tmp_path)
+    if message is None:
+        check_charts(tmp_path, settings, history, drawing=drawing)
+    else:
+        with pytest.raises(PerfhistoryError) as error:
+            check_charts(tmp_path, settings, history, drawing=drawing)
+        assert str(error.value) == message
+    # checking writes nothing
+    assert every_file(tmp_path) == before
+
+
+def test_the_first_stale_chart_in_the_settings_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = times(*ALPHA)
+    without_matplotlib(monkeypatch)
+    # both stale: `times`, before `alpha` in the settings, though after it sorted
+    with pytest.raises(PerfhistoryError) as error:
+        check_charts(tmp_path, settings, H)
+    assert str(error.value) == NEEDS_MATPLOTLIB
+    # `times` written, and `alpha` stale
+    (tmp_path / "docs/trend").mkdir(parents=True)
+    (tmp_path / IMAGE).write_bytes(image_bytes(times(), H))
+    with pytest.raises(PerfhistoryError) as error:
+        check_charts(tmp_path, settings, H)
+    assert str(error.value) == "the chart alpha needs matplotlib; install perfhistory[charts]"
+
+
+def outside(metric: str, label: str, value: str, x: str, chart: str = "times") -> str:
+    """The warning of a point outside its band."""
+    return f"{metric} of {label} is {value} at {x}, outside the band of the chart {chart}"
+
+
+# Each outside the band [90, 110], of the chart `times` along the entries of `H`.
+OUTSIDE_C = [
+    outside("time_ns", "query/t4/small", "80", "c"),
+    outside("time_ns", "query/top10/small", "40", "c"),
+    outside("time_ns", "query/t4/large", "1500", "c"),
+]
+
+# `H` without its entry `c`, and with a fifth entry `d` that has none of the chart's points.
+H_TO_B = History(H.entries[:3])
+H_D = History((*H.entries, entry("d", make_result("inputs/small", words=Metric(4)))))
+# `H` with a fifth entry `d` of `query/t4/small` alone, outside the band [90, 110].
+H_D_SMALL = History((*H.entries, entry("d", make_result("query/t4/small", time_ns=Metric(80)))))
+
+WARNINGS = [
+    pytest.param(times("band = [90, 110]"), H, OUTSIDE_C, id="band"),
+    pytest.param(
+        times("band = [80, 1500]"),
+        H,
+        [outside("time_ns", "query/top10/small", "40", "c")],
+        id="a-number-of-the-band-is-inside",
+    ),
+    pytest.param(
+        times("band = [90, 110]"),
+        H_TO_B,
+        [outside("time_ns", "query/t4/small", "120", "b")],
+        id="the-last-x-text-alone",
+    ),
+    pytest.param(times("band = [90, 110]"), H_D, [], id="an-older-last-x-text"),
+    pytest.param(times("band = [90, 110]", 'x = "over"'), H_D, [], id="over-with-no-point"),
+    pytest.param(
+        times("band = [90, 110]", 'x = "over"'),
+        H,
+        [
+            outside("time_ns", "query/t4/*", "80", "small"),
+            outside("time_ns", "query/t4/*", "1500", "large"),
+            outside("time_ns", "query/top10/*", "40", "small"),
+        ],
+        id="over",
+    ),
+    # the panels in order, and each one's series in order, which is not the lines' order
+    pytest.param(
+        times("band = [90, 110]", 'panels = "rows"'),
+        H,
+        [OUTSIDE_C[0], OUTSIDE_C[2], OUTSIDE_C[1]],
+        id="panels",
+    ),
+    pytest.param(times("band = [90, 110]", 'unit = "ms"'), H, OUTSIDE_C, id="unit"),
+    pytest.param(
+        times('band = { "query/t4/small" = [90, 110] }'),
+        H,
+        OUTSIDE_C[:1],
+        id="a-band-of-a-label",
+    ),
+    pytest.param(
+        bounds('band = { "pairs/whole/a/*" = [1, 2] }'),
+        B,
+        [
+            outside("at_least_ratio", "pairs/whole/a/*", "0.5", "4", "bounds"),
+            outside("at_least_ratio", "pairs/whole/a/*", "0.25", "5", "bounds"),
+        ],
+        id="two-metrics",
+    ),
+    pytest.param(times("band = [100, 100]"), H, [], id="a-reference-line"),
+    pytest.param(bounds("band = [1, 1]"), B, [], id="a-reference-line-of-two-metrics"),
+    pytest.param(
+        times('band = { "query/t4/small" = [100, 100], "query/top10/small" = [90, 110] }'),
+        H,
+        [outside("time_ns", "query/top10/small", "40", "c")],
+        id="a-reference-line-and-a-band",
+    ),
+    pytest.param(times(), H, [], id="no-band"),
+    # along `over`, each point of a series in order: `small` is inside, and `large` after it is not
+    pytest.param(
+        times("band = [70, 110]", 'x = "over"'),
+        H,
+        [
+            outside("time_ns", "query/t4/*", "1500", "large"),
+            outside("time_ns", "query/top10/*", "40", "small"),
+        ],
+        id="over-a-point-inside-before-one-outside",
+    ),
+    # a chart with a band and no model, then one that warns
+    pytest.param(
+        times("band = [90, 110]", *ALPHA, "band = [90, 110]", metric='"peak_bytes"'),
+        H,
+        [
+            outside("time_ns", "query/t4/small", "80", "c", "alpha"),
+            outside("time_ns", "query/top10/small", "40", "c", "alpha"),
+            outside("time_ns", "query/t4/large", "1500", "c", "alpha"),
+        ],
+        id="a-chart-with-no-model-before-one-that-warns",
+    ),
+    # a chart whose last x text is an older entry's, then one whose last x text is the latest's
+    pytest.param(
+        times('keys = ["query/t4/large"]', "band = [90, 110]", *ALPHA, "band = [90, 110]"),
+        H_D_SMALL,
+        [outside("time_ns", "query/t4/small", "80", "d", "alpha")],
+        id="an-older-last-x-text-before-a-chart-that-warns",
+    ),
+    pytest.param(
+        times("band = [90, 110]", *ALPHA, "band = [90, 110]"),
+        H,
+        [
+            *OUTSIDE_C,
+            outside("time_ns", "query/t4/small", "80", "c", "alpha"),
+            outside("time_ns", "query/top10/small", "40", "c", "alpha"),
+            outside("time_ns", "query/t4/large", "1500", "c", "alpha"),
+        ],
+        id="two-charts-in-the-settings-order",
+    ),
+]
+
+
+@pytest.mark.parametrize(("settings", "history", "expected"), WARNINGS)
+def test_band_warnings(settings: Settings, history: History, expected: list[str]) -> None:
+    assert band_warnings(settings, history) == expected
+
+
+@pytest.mark.parametrize(
+    ("settings", "history", "expected"),
+    [
+        pytest.param(times(metric='"peak_bytes"'), H, ["times"], id="no-point"),
+        pytest.param(times(), H, [], id="a-point"),
+        pytest.param(times('x = "over"'), H_D, ["times"], id="over-with-no-point"),
+        pytest.param(
+            times(*ALPHA[:-1], 'metric = "peak_bytes"', metric='"peak_bytes"'),
+            H,
+            ["times", "alpha"],
+            id="two-in-the-settings-order",
+        ),
+        pytest.param(
+            times(*ALPHA[:-1], 'metric = "peak_bytes"'), H, ["alpha"], id="the-second-alone"
+        ),
+    ],
+)
+def test_empty_charts(settings: Settings, history: History, expected: list[str]) -> None:
+    assert empty_charts(settings, history) == expected
