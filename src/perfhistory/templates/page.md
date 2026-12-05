@@ -16,7 +16,8 @@ What each column means, and what a time is per.
 
 ## Machine
 
-The machine the entries were measured on, and how a run is kept steady.
+The machine the entries were measured on, and how a run is kept steady: nothing else running, on mains power, and the CPU's frequency held where it can be.
+How far two runs of the same code differ here, which `noise` in `perfhistory.toml` states.
 
 ## Running them
 

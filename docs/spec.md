@@ -1,13 +1,13 @@
 # The specification
 
-Status: **built**, except that the charts, the explorer and the settings of both ([Charts](#charts), [The explorer](#the-explorer)), the setting `images` in the place of `trends`, and what a time comes with ([What a time comes with](#what-a-time-comes-with)), with the settings `noise` and `min_samples`, the metric `samples` and the mark of `compare`, are not yet built.
+Status: **built**.
 
-`perfhistory` records a project's benchmark results over time and shows them in its docs: a history of entries, the tables of a page, and a trend image for each row.
+`perfhistory` records a project's benchmark results over time and shows them in its docs: a history of entries, the tables of a page, a trend image for each row, and charts.
 A project keeps its own benchmarks, in whatever harness suits its language.
 `perfhistory` reads what they produce, as the project's settings file, `perfhistory.toml`, tells it to; records it in the history under an id; and fills the page's tables from the history.
 What the settings can't say, a program of the project's own says, in any language: a program that prints records feeds the history, and a program that reads records and prints Markdown fills a block of the page.
 
-This page says what version 0.1.0 does, exactly.
+This page says what version 0.2.0 does, exactly.
 The terms it uses:
 
 - **A project:** a repository that uses `perfhistory`.
@@ -1085,7 +1085,10 @@ Then `perfhistory.toml` as `init` would write it for that page must load: its te
 So `init` never writes a `perfhistory.toml` that does not load.
 A path of the two that is there and is not a file, such as a directory, is the error `{path} is not a file`, found before anything is written: `perfhistory.toml` first, and then the page.
 
-`templates/perfhistory.toml` is the example of [The settings](#the-settings) with its `page` the text `{page}`, which `init` replaces, and no `history` and no `images`, so that both are beside the page; the second run, the two sources after the first, the block and the artifact are there as comments; and the table has no `over` and one row with no `{}`.
+`templates/perfhistory.toml` is the example of [The settings](#the-settings) with its `page` the text `{page}`, which `init` replaces, and no `history` and no `images`, so that both are beside the page.
+`explorer`, `noise`, the second run, the two sources after the first, the chart, the block and the artifact are there as comments: the comments of `explorer` and `noise` are the template's own, and the chart's has its `id`, `table` and `metric` alone.
+`min_samples` is a comment in the criterion source, the one a new project runs, and the gungraun source, a comment, lacks the line that the example has there.
+The table has no `over` and one row with no `{}`.
 With its `{page}` replaced, it loads without error:
 
 ```toml
@@ -1093,6 +1096,8 @@ With its `{page}` replaced, it loads without error:
 # Replace the examples with this project's benchmarks.
 
 page = "{page}"  # required
+# explorer = "target/benchmarks/index.html"   # written by perfhistory explorer; not committed
+# noise = { time_ns = 3 }       # how far a metric differs between two runs of the same code, in percent; default none
 
 [[run]]                       # any number
 command = "cargo bench --bench search -- --save-baseline {id}"
@@ -1103,6 +1108,7 @@ command = "cargo bench --bench search -- --save-baseline {id}"
 [[source]]                    # one at least
 reader = "criterion"          # "criterion", "gungraun" or "records"
 path = "target/criterion"
+# min_samples = 10              # any reader; default 10; 1 asks nothing of the source's times
 
 # [[source]]
 # reader = "gungraun"
@@ -1127,6 +1133,11 @@ columns = [
 rows = [
   { key = "query/t4", label = ["threshold 4"] },
 ]
+
+# [[chart]]                     # any number; needs perfhistory[charts]
+# id = "search_times"
+# table = "search"
+# metric = "time_ns"
 
 # [[block]]                     # any number
 # id = "speedup"
@@ -1158,7 +1169,8 @@ What each column means, and what a time is per.
 
 ## Machine
 
-The machine the entries were measured on, and how a run is kept steady.
+The machine the entries were measured on, and how a run is kept steady: nothing else running, on mains power, and the CPU's frequency held where it can be.
+How far two runs of the same code differ here, which `noise` in `perfhistory.toml` states.
 
 ## Running them
 
@@ -1202,22 +1214,26 @@ Next:
 The repository's `skills/add-benchmarks/` is a Claude Code skill, `add-benchmarks`, used by linking its directory into `~/.claude/skills/`, for when a user asks to add benchmarks to a project or to track its benchmark results.
 Its steps, in order:
 
-1. It checks that `perfhistory` is installed.
+1. It checks that `perfhistory` is installed, with the extra `perfhistory[charts]` when the user wants charts.
 2. It reads the project.
 3. It asks the user which operations decide the project's speed or size, and on which inputs, proposing a list from the code.
 4. It chooses the harness for the language: for Rust, criterion, with gungraun for counts where `valgrind` is there; for Python, pytest-benchmark, and for a whole command's time, hyperfine, each with a copy of its program of [Programs that print records](#programs-that-print-records); otherwise whatever the language has, printing records, with a file for each run named by `{id}`.
    A column computed from others, as a total or a share, is a [block](#blocks), or is dropped.
    Each run's files go in a directory that the project's `.gitignore` ignores.
+   It gives each harness what makes its times good ones, a warm-up and ten samples at least, and gives a time that can only be taken once a source with `min_samples = 1`, which it asks the user for.
 5. It plans the work as the project's own workflow says.
-6. It writes the benchmarks, on fixed inputs, keeping those the project has.
+6. It writes the benchmarks, on fixed inputs, keeping those the project has, built as the project is released and with each result kept where the compiler can't drop it.
 7. It runs `perfhistory init`, and writes the settings and the page, or adds the regions to a page that was there in place of its hand-written tables.
    To such a page it adds the template's sections "Machine" and "History", with the region `entries`, and the region `entry`, where it lacks them.
-   Then it runs the benchmarks with `perfhistory run baseline`, and shows the tables with `perfhistory report --baseline baseline`.
+   Where the user wants charts, it offers a chart along the entries of the table that decides the project's speed, with its region under the page's "Current results", naming `panels` where its lines are too many or too different for one panel, `panels = "metrics"` for a time above its counts, a `metric` that is a list for up to three metrics of each line, and a band for each label, the range each key is expected in, and where the user wants the explorer, it sets `explorer` to a path that the project's `.gitignore` ignores.
+   Then it runs the benchmarks with `perfhistory run baseline`, and shows the tables with `perfhistory report --baseline baseline`, mending a warning of a measurement by the run, and not by a setting, unless the user agrees.
 8. It asks the user to name the machine in `PERFHISTORY_MACHINE`, and records the baseline with `perfhistory record baseline "The baseline"`.
    It changes the status line of a page that `init` wrote, which says the first entry is not yet recorded.
+   Then it measures the noise, with two more runs, each compared with the baseline, on a machine left alone, and writes it as `noise` and under the page's "Machine", checking it against the intervals with `perfhistory report --baseline again` and telling the user of a noise above 5%.
 9. It adds to the project's conventions that `perfhistory run <id>` and then `perfhistory compare --baseline <id>`, under the id the change would be recorded as, say whether a change moved the numbers, and that a change which moved them records that run as an entry in the same commit.
    In a project that takes pull requests, the maintainer records the entry after the merge, on the machine the history names.
-   It adds too that `perfhistory page --check`, which compares no time, is run before a commit and in CI, in a job given no secret, since the check runs the project's blocks, and, with the user's agreement, adds the job to the project's CI where it has one.
+   A change whose rows are each marked `(within noise)` moved nothing, a change with a row of neither mark moved the numbers, a change with a row marked `(intervals overlap)` and no row of neither mark is run again, under the same id, and moved the numbers only if the second run's `compare --baseline` has a row with neither mark, which is then the run recorded, and a change that adds or removes a benchmark, or a metric of one, records an entry whatever the marks, since `compare` has no row of what only one side has; the benchmarks are run with nothing else running; and the noise is measured again, against an entry recorded on the new machine, when the machine changes.
+   It adds too that `perfhistory page --check`, which compares no time and needs no extra, is run before a commit and in CI, in a job given no secret, since the check runs the project's blocks, and, with the user's agreement, adds the job to the project's CI where it has one.
 
 ## A worked example
 

@@ -6,6 +6,13 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-03: A key holds no `*`
+
+- **Decided:** a row's `key`, a column's `key` and a text of `over` hold no `*`, as [the specification](../spec.md#the-rules) says.
+- **Why:** a chart's label shows a key's `over` text as `*`, so a `*` of the key's own would make one label stand for two keys.
+- **Costs:** it breaks a project of 0.1 whose key holds one, which renames it.
+- **Alternatives:** allowing it, with the key a label stands for found from its parts, turned down since no harness's key has a `*`.
+
 ## 2026-12-02: The projects adapt to the charts
 
 - **Decided:** `perfhistory` draws one kind of chart, and a project that drew another changes what it records or how it shows it.

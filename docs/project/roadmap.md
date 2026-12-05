@@ -8,8 +8,7 @@ A finished task moves to [changelog.md](changelog.md) in the same commit as the 
 
 ## Planned
 
-- **Charts and an explorer,** as [the specification](../spec.md#charts) says.
-- **Warnings of a time that comes without an interval or its samples, and a project's noise,** as [the specification](../spec.md#what-a-time-comes-with) says.
+None.
 
 ## Proposed
 
