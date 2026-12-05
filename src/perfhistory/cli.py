@@ -404,7 +404,7 @@ def _compare(root: str | None, a: str | None, b: str | None, baseline: str | Non
         for result in one.results:
             if result.key not in keys:
                 _warn(f"{result.key} is only in {one.id}")
-    print(compare(entry_a, entry_b), end="")
+    print(compare(entry_a, entry_b, dict(settings.noise)), end="")
 
 
 def _rename(root: str | None, old: str, new: str) -> None:

@@ -984,6 +984,60 @@ def test_compare_with_a_run(
     )
 
 
+# The warnings of collecting the fixture `second` for the baseline `second`, but for the noise's.
+SECOND_WARNINGS = (
+    "warning: skipped extra: in no table\n"
+    "warning: the counts of query/t4/large are not of the baseline second\n"
+    "warning: the counts of query/missing/small are not of the baseline second\n"
+    "warning: the counts of query/t4/small are not of the baseline second\n"
+    "warning: skipped query/missing/small: in no table\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("noise", "change", "wider"),
+    [
+        ("20", "-10.7% (within noise)", ""),
+        # passes at the stub, which ignores the noise; kept so that a `compare` that marks every
+        # change once a noise is given is found
+        (
+            "1",
+            "-10.7%",
+            "warning: time_ns: an interval wider than the noise of 1% "
+            "for query/t4/small and 1 more\n",
+        ),
+    ],
+)
+def test_compare_reads_the_noise(
+    noise: str,
+    change: str,
+    wider: str,
+    second: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # docs/spec.md, "Comparing": the settings' noise, in each of the three forms; a change of
+    # 10.7% is within a noise of 20 and not of 1. Collecting `second` for `--baseline` warns, of a
+    # noise of 1 and not of 20, of `query/t4/small`'s 295 to 305 ns about 300 (`10 * 50 > 300`)
+    # and `query/top10/small`'s 1.34 to 1.37 µs about 1.35 (`30 * 50 > 1350`), and not of
+    # `query/t4/large`'s 24.94 to 25.3 ms about 25.1 (`0.36 * 50 < 25.1`) (docs/spec.md, "What a
+    # time comes with")
+    monkeypatch.chdir(second)
+    change_settings(
+        second,
+        'images = "docs/trend"\n',
+        f'images = "docs/trend"\nnoise = {{ time_ns = {noise} }}\n',
+    )
+    row = f"| `query/t4/small` | time_ns | 336 ns | 300 ns | {change} |\n"
+    record_first(capsys)
+    output = perfhistory(capsys, "compare", "--baseline", "second")
+    assert output == Output(0, COMPARE_HEAD + row, SECOND_WARNINGS + wider)
+    record_second(capsys)
+    expected = Output(0, COMPARE_HEAD + row, "")
+    assert perfhistory(capsys, "compare", "first", "second") == expected
+    assert perfhistory(capsys, "compare") == expected
+
+
 # rename
 
 RENAMED_SMALL = (

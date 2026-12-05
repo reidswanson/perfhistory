@@ -479,6 +479,7 @@ Each record of the results is looked at for these **problems**, a record being a
 | a metric, a time or not, that is a number other than 0, with a `low` and a `high`, whose name `noise` gives a number | `(high - low) * 50 > noise * abs(value)`: its interval reaches further to either side than its noise | `an interval wider than the noise of {noise}%` |
 
 `{noise}` is the number as `history_value` writes it: `3` for 3 and for 3.0, and `2.5`.
+The comparison is made in Python's `float`s, after the value, its `low` and its `high` are scaled by the power of two that brings the largest of them in magnitude to between 0.5 and 1, the exponent that `math.frexp` gives, so that neither side overflows to `inf`, and no value within `2.0 ** 1021` of the larger falls below the least normal `float`: an interval of exactly the noise in its decimals is not wider than it only when the two sides are equal in `float`s.
 The numbers are those of the results, after step 4, which changes no share: a value and its interval are divided by the same `elements`.
 
 The records with one problem of one metric, which is the same `{problem}` text, are warned of once:
@@ -929,6 +930,7 @@ A newer matplotlib that draws the same model otherwise raises nothing: the image
 - The change is `(b / a - 1) * 100` to one decimal with its sign, and `%`: `-10.7%`, `+3.0%`; `0.0%`, with no sign, when it rounds to that; the empty text when `a` is 0, or when the change is too large for a `float`, as from 1 to `1e307`.
   The change has one mark at most.
   When the change is not the empty text, the settings' `noise` gives the metric a number, and `abs(b - a) * 100 <= noise * abs(a)`, a space and `(within noise)` follow the change: it is no larger than two runs of the same code differ by.
+  The comparison is made in Python's `float`s, after both values are scaled by the power of two that brings the larger in magnitude to between 0.5 and 1, the exponent that `math.frexp` gives, so that neither side overflows to `inf`, and no value within `2.0 ** 1021` of the larger falls below the least normal `float`; the scaling is exact for the larger, and changes no mark, since a smaller value that it makes inexact is below a rounding of the larger: a change of exactly the noise in its decimals is within it only when the two sides are equal in `float`s, as 100 to 103 at a noise of 3 is, and 57 to 58.881 at 3.3 is not.
   Otherwise, when both have intervals and they overlap (`a.low <= b.high` and `b.low <= a.high`), a space and `(intervals overlap)` follow it.
   The noise is that of the settings as they are when `compare` runs, whichever entries it compares.
   A harness's interval is of one run, and two runs differ by more than it says, so `(within noise)` is the stronger of the two marks, and a change with neither is one to believe.
