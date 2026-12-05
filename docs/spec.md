@@ -479,7 +479,7 @@ Each record of the results is looked at for these **problems**, a record being a
 | a metric, a time or not, that is a number other than 0, with a `low` and a `high`, whose name `noise` gives a number | `(high - low) * 50 > noise * abs(value)`: its interval reaches further to either side than its noise | `an interval wider than the noise of {noise}%` |
 
 `{noise}` is the number as `history_value` writes it: `3` for 3 and for 3.0, and `2.5`.
-The comparison is made in Python's `float`s, after the value, its `low` and its `high` are scaled by the power of two that brings the largest of them in magnitude to between 0.5 and 1, the exponent that `math.frexp` gives, so that neither side overflows to `inf`, and no value within `2.0 ** 1021` of the larger falls below the least normal `float`: an interval of exactly the noise in its decimals is not wider than it only when the two sides are equal in `float`s.
+The comparison is made in Python's `float`s, after the value, its `low` and its `high` are scaled by the power of two that brings the largest of them in magnitude to between 0.5 and 1, the exponent that `math.frexp` gives, so that neither side overflows to `inf`, and no value within `2.0 ** 1021` of the largest falls below the least normal `float`: an interval of exactly the noise in its decimals is not wider than it only when the two sides are equal in `float`s.
 The numbers are those of the results, after step 4, which changes no share: a value and its interval are divided by the same `elements`.
 
 The records with one problem of one metric, which is the same `{problem}` text, are warned of once:

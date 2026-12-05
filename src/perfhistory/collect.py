@@ -194,4 +194,12 @@ def _wider_than_noise(metric: Metric, noise: float) -> bool:
     value = metric.value
     if isinstance(value, str) or value == 0 or metric.low is None or metric.high is None:
         return False
-    return (metric.high - metric.low) * 50 > noise * abs(value)
+    # docs/spec.md, "What a time comes with": the comparison in floats, after the value and its
+    # bounds are scaled by the power of two that brings the largest in magnitude to between 0.5
+    # and 1, so that neither side of it overflows to inf, and no value within 2.0 ** 1021 of the
+    # largest falls below the least normal float; the bounds are subtracted after the scaling,
+    # since their width as written may overflow where neither bound does
+    exponent = math.frexp(max(abs(value), abs(metric.low), abs(metric.high)))[1]
+    value = math.ldexp(value, -exponent)
+    low, high = math.ldexp(metric.low, -exponent), math.ldexp(metric.high, -exponent)
+    return (high - low) * 50 > noise * abs(value)

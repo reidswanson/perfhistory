@@ -11,7 +11,7 @@ from hypothesis import event, given, settings
 from hypothesis import strategies as st
 from support import FIRST_TABLE, PIVOT_TABLE, SAMPLE, edit_json
 
-from perfhistory.collect import Result, collect, sections
+from perfhistory.collect import Result, _wider_than_noise, collect, sections
 from perfhistory.errors import PerfhistoryError
 from perfhistory.formats import history_value
 from perfhistory.records import Metric, Value
@@ -587,6 +587,40 @@ K1_TIME = "k1\ttime_ns\t100\t97\t103\n"
                 M_WARNINGS[6],
             ],
         ),
+        # an interval near the largest float: both sides of the comparison are `inf` as written,
+        # and the scaling keeps them finite, so `(high - low) * 50` is above `3 * abs(value)`:
+        # half `k1`'s width of 2e307 is above 3% of 1e308
+        (
+            [("a.tsv", K1_TIME, "k1\ttime_ns\t1e308\t9e307\t1.1e308\n")],
+            m_results(k1=[("time_ns", Metric(1e308, 9e307, 1.1e308)), ("samples", Metric(10))]),
+            [
+                *M_WARNINGS[:5],
+                "time_ns: an interval wider than the noise of 3% for k1 and 1 more",
+                M_WARNINGS[6],
+            ],
+        ),
+        # bounds that are `int`s past 2 ** 53 are compared in `float`s: exactly,
+        # `(high - low) * 50` is 100 above `3 * value`, and in floats the two sides are equal,
+        # so nothing is warned of `k1`
+        (
+            [
+                (
+                    "a.tsv",
+                    K1_TIME,
+                    "k1\ttime_ns\t56294995342131200\t54606145481867263\t57983845202395137\n",
+                )
+            ],
+            m_results(
+                k1=[
+                    (
+                        "time_ns",
+                        Metric(56294995342131200, 54606145481867263, 57983845202395137),
+                    ),
+                    ("samples", Metric(10)),
+                ]
+            ),
+            M_WARNINGS,
+        ),
         (
             [("perfhistory.toml", '{ key = "k3" }, ', "")],
             m_results(k3=[]),
@@ -766,6 +800,8 @@ K1_TIME = "k1\ttime_ns\t100\t97\t103\n"
         "first-source-asks-one",
         "noise-3.5",
         "k1-wider",
+        "k1-near-the-largest-float",
+        "k1-ints-past-2-to-the-53",
         "k3-in-no-table",
         "k4-one-sample",
         "rows-reversed",
@@ -793,6 +829,57 @@ def test_the_project_m_changed(
     got, warnings = run_m(project_m(tmp_path, edits))
     assert view(got) == results
     assert warnings == expected
+
+
+@pytest.mark.parametrize(
+    ("metric", "noise", "expected"),
+    [
+        # scaled, the value falls below the least normal float and loses its low bits, so the
+        # comparison is always made after the scaling: as written it is not wider, scaled it is
+        (Metric(1.0586608791610082e-301, 2.0**30, 2.0**30 + 1), 4.7229477337091345e302, True),
+        # as written both sides are `inf`; scaled, `(high - low) * 50` is above
+        # `3 * abs(value)`: half a width of 2e307 is above 3% of 1e308
+        (Metric(1e308, 9e307, 1.1e308), 3.0, True),
+        # the largest in magnitude is `low`, which is below 0: an exponent of `value` or `high`
+        # alone, or of the largest without `abs`, overflows at `low`'s scaling
+        (Metric(1e-300, -1e308, 2e-300), 3.0, True),
+        # the largest in magnitude is `low` and the largest without `abs` is `high`, 0: its
+        # exponent leaves both sides `inf`, and the interval unwarned of
+        (Metric(-1e308, -1.1e308, 0.0), 3.0, True),
+        # a value need not lie within its interval, and here it is the largest in magnitude:
+        # scaled, the width falls to 0, and an exponent of `low` and `high` alone overflows at
+        # the value's scaling
+        (Metric(1e308, 1e-300, 2e-300), 3.0, False),
+        # the bounds' width overflows to `inf` as written where neither bound does, so they are
+        # subtracted after the scaling: scaled, `(high - low) * 50` is below `150 * abs(value)`:
+        # half a width of 2e308 is below 150% of 1e308
+        (Metric(1e308, -1e308, 1e308), 150.0, False),
+        # the largest in magnitude is the value, which is below 0 and outside its interval:
+        # scaled, the width falls to 0, and an exponent of the value without `abs` overflows at
+        # the value's scaling
+        (Metric(-1e308, 1e-300, 2e-300), 3.0, False),
+        # the largest in magnitude is `high`, which is below 0 and below `low`: the width is
+        # negative, and an exponent of `high` without `abs` overflows at `high`'s scaling
+        (Metric(1e-300, 0.0, -1e308), 3.0, False),
+        # the largest in magnitude is subnormal, so its exponent is below -1023: a power of two
+        # to multiply by overflows there, where `math.ldexp`'s scaling up is exact; half a width
+        # of 1.5e-310 is above 3% of 1e-310, as written and scaled
+        (Metric(1e-310, 5e-311, 2e-310), 3.0, True),
+    ],
+    ids=[
+        "value-made-subnormal",
+        "near-the-largest-float",
+        "largest-is-a-negative-low",
+        "largest-is-low-and-high-is-zero",
+        "largest-is-the-value",
+        "width-overflows-as-written",
+        "largest-is-a-negative-value",
+        "largest-is-a-negative-high",
+        "largest-is-subnormal",
+    ],
+)
+def test_wider_than_noise(metric: Metric, noise: float, expected: bool) -> None:
+    assert _wider_than_noise(metric, noise) is expected
 
 
 def test_samples_is_not_divided(tmp_path: Path) -> None:
