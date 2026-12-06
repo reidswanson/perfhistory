@@ -9,9 +9,22 @@ from pathlib import Path
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from support import CHART, FIRST_TABLE, PAIRS_TABLE, PIVOT_ROWS_TABLE, PIVOT_TABLE, SAMPLE, entry
+from support import (
+    CHART,
+    FIRST_TABLE,
+    NEEDS_MATPLOTLIB,
+    PAIRS_TABLE,
+    PIVOT_ROWS_TABLE,
+    PIVOT_TABLE,
+    SAMPLE,
+    H,
+    changed,
+    entry,
+    without_matplotlib,
+)
 from support import result as make_result
 
+from perfhistory import charts as charts_module
 from perfhistory import draw
 from perfhistory.charts import (
     ChartModel,
@@ -35,15 +48,7 @@ from perfhistory.charts import (
 from perfhistory.errors import PerfhistoryError
 from perfhistory.history import Entry, History
 from perfhistory.records import Metric
-from perfhistory.settings import Settings, Table, read_settings
-
-
-def changed(text: str, *changes: tuple[str, str]) -> str:
-    """`text` with each `old` replaced by its `new`, each `old` found exactly once."""
-    for old, new in changes:
-        assert text.count(old) == 1, old
-        text = text.replace(old, new)
-    return text
+from perfhistory.settings import Chart, Settings, Table, read_settings
 
 
 def indexes(value: object) -> Iterator[object]:
@@ -129,30 +134,6 @@ def one_panel(
 ) -> tuple[ModelPanel, ...]:
     """The one panel, with no title, of a model of no `panels`."""
     return (ModelPanel(None, label, series, bands),)
-
-
-# The history `H` (four entries, in order; every metric not named is absent).
-H = History(
-    (
-        entry("o", make_result("inputs/small", words=Metric(3))),
-        entry(
-            "a",
-            make_result("query/t4/small", time_ns=Metric(100, 90, 110)),
-            make_result("query/t4/large", time_ns=Metric(2000)),
-        ),
-        entry(
-            "b",
-            make_result("query/t4/small", time_ns=Metric(120)),
-            make_result("query/top10/small", time_ns=Metric("n/a")),
-        ),
-        entry(
-            "c",
-            make_result("query/t4/small", time_ns=Metric(80, 70, 95), instructions=Metric(5000)),
-            make_result("query/t4/large", time_ns=Metric(1500)),
-            make_result("query/top10/small", time_ns=Metric(40)),
-        ),
-    )
-)
 
 
 def with_metric(history: History, id: str, key: str, name: str, metric: Metric) -> History:
@@ -2283,7 +2264,6 @@ PICTURES = changed(SAMPLE, ('images = "docs/trend"', 'images = "pictures"'))
 H_C0 = with_metric(H, "c", "query/t4/small", "time_ns", ZERO)
 
 LOG_ERROR = "the chart times is log, and time_ns of query/t4/small is 0 at c"
-NEEDS_MATPLOTLIB = "the chart times needs matplotlib; install perfhistory[charts]"
 
 
 def hash_line(settings: Settings, history: History) -> bytes:
@@ -2309,11 +2289,6 @@ def every_file(root: Path) -> dict[str, bytes]:
 # sorts before `times` and comes after it in the settings' order.
 ALPHA = ("", "[[chart]]", 'id = "alpha"', 'table = "search"', 'metric = "time_ns"')
 ALPHA_IMAGE = "docs/trend/alpha.svg"
-
-
-def without_matplotlib(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stands for a machine without the extra."""
-    monkeypatch.setattr(draw, "has_matplotlib", lambda: False)
 
 
 @pytest.mark.parametrize(
@@ -2542,6 +2517,75 @@ def test_the_first_stale_chart_in_the_settings_order(
     with pytest.raises(PerfhistoryError) as error:
         check_charts(tmp_path, settings, H)
     assert str(error.value) == "the chart alpha needs matplotlib; install perfhistory[charts]"
+
+
+def counted_models(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Replaces `charts.chart_model` by one that gives what it gives and appends the chart's id of
+    each call, in the order of the calls, to the list returned."""
+    calls: list[str] = []
+    made = charts_module.chart_model
+
+    def counting(settings: Settings, history: History, chart: Chart) -> ChartModel | None:
+        calls.append(chart.id)
+        return made(settings, history, chart)
+
+    monkeypatch.setattr(charts_module, "chart_model", counting)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("written", "matplotlib", "drawing", "message"),
+    [
+        pytest.param(False, False, True, NEEDS_MATPLOTLIB, id="without-matplotlib"),
+        # these two pass when `check_charts` makes the models again only to find the stale ones,
+        # and are kept for an implementation that makes them again in another branch
+        pytest.param(False, False, False, None, id="not-drawing"),
+        pytest.param(False, True, True, None, id="with-matplotlib"),
+        # the image of `times` is there, so that its hash is compared with its model
+        pytest.param(
+            True,
+            False,
+            True,
+            "the chart alpha needs matplotlib; install perfhistory[charts]",
+            id="an-image-there-without-matplotlib",
+        ),
+    ],
+)
+def test_check_charts_makes_each_model_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    written: bool,
+    matplotlib: bool,
+    drawing: bool,
+    message: str | None,
+) -> None:
+    settings = times(*ALPHA)
+    if written:
+        (tmp_path / "docs/trend").mkdir(parents=True)
+        (tmp_path / IMAGE).write_bytes(image_bytes(times(), H))
+    # otherwise both charts are stale, since the root has no image
+    if matplotlib:
+        monkeypatch.setattr(draw, "has_matplotlib", lambda: True)
+    else:
+        without_matplotlib(monkeypatch)
+    # the calls are taken after the image is written, which makes a model of its own
+    calls = counted_models(monkeypatch)
+    if message is None:
+        check_charts(tmp_path, settings, H, drawing=drawing)
+    else:
+        with pytest.raises(PerfhistoryError) as error:
+            check_charts(tmp_path, settings, H, drawing=drawing)
+        assert str(error.value) == message
+    # each chart's model once, in the settings' order
+    assert calls == ["times", "alpha"]
+
+
+def test_divided() -> None:
+    series = Series("k", 1, 2, (Point(0, 100.0, 90.0, 110.0), Point(2, 50.0, None, None)))
+    assert charts_module.divided(series, 1000.0) == Series(
+        "k", 1, 2, (Point(0, 0.1, 0.09, 0.11), Point(2, 0.05, None, None))
+    )
+    assert charts_module.divided(series, 1.0) == series
 
 
 def outside(metric: str, label: str, value: str, x: str, chart: str = "times") -> str:

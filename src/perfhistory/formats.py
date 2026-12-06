@@ -1,5 +1,8 @@
 """Numbers, durations and sizes as text; a key's slug; a value as the history writes it.
 
+Also numbers scaled for a comparison in floats (`docs/spec.md`, "What a time comes with" and
+"Comparing").
+
 `docs/spec.md`, "Formats".
 """
 
@@ -196,3 +199,22 @@ def cell(name: str, metric: Metric, format: str, unit: str | None = None) -> str
     if format == "ratio":
         return ratio(value)
     return rate(value)
+
+
+def scaled(*numbers: float) -> tuple[float, ...]:
+    """The numbers, scaled by the power of two that brings the largest in magnitude to [0.5, 1).
+
+    Each result is a `float`, an `int`'s too, in the order given.
+    When every number is 0, each result is 0.0.
+    It is given one number at least, each finite and no `int` too large for a `float`; given none,
+    or one that is neither, it may fail in any way.
+
+    `docs/spec.md`, "What a time comes with" and "Comparing".
+    """
+    # The numbers of a comparison in floats are scaled so that neither side of it overflows to
+    # inf, and no number within 2.0 ** 1021 of the largest falls below the least normal float; the
+    # scaling is exact for the largest, and changes no mark, since a smaller number that it makes
+    # inexact is below a rounding of the largest. When every number is 0, `frexp` gives the
+    # exponent 0.
+    exponent = math.frexp(max(abs(n) for n in numbers))[1]
+    return tuple(math.ldexp(n, -exponent) for n in numbers)

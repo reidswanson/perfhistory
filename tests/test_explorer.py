@@ -16,6 +16,7 @@ from support import (
     PIVOT_ROWS_TABLE,
     PIVOT_TABLE,
     SAMPLE,
+    H,
     entry,
 )
 from support import result as make_result
@@ -34,29 +35,6 @@ TEMPLATE = (Path(__file__).parent.parent / "src/perfhistory/templates/explorer.h
 PLOTLY = "/* plotly */ var Plotly = {}"
 
 SETTINGS = read_settings(SAMPLE)
-
-# The history `H` (four entries, in order; every metric not named is absent).
-H = History(
-    (
-        entry("o", make_result("inputs/small", words=Metric(3))),
-        entry(
-            "a",
-            make_result("query/t4/small", time_ns=Metric(100, 90, 110)),
-            make_result("query/t4/large", time_ns=Metric(2000)),
-        ),
-        entry(
-            "b",
-            make_result("query/t4/small", time_ns=Metric(120)),
-            make_result("query/top10/small", time_ns=Metric("n/a")),
-        ),
-        entry(
-            "c",
-            make_result("query/t4/small", time_ns=Metric(80, 70, 95), instructions=Metric(5000)),
-            make_result("query/t4/large", time_ns=Metric(1500)),
-            make_result("query/top10/small", time_ns=Metric(40)),
-        ),
-    )
-)
 
 
 def entry_data(id: str, text: str = "t") -> dict[str, object]:

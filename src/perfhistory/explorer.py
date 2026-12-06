@@ -7,7 +7,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Final
 
-from perfhistory.charts import Series, axis, view
+from perfhistory.charts import Series, axis, divided, view
 from perfhistory.history import History, write_all
 from perfhistory.settings import Settings, Table, labels
 
@@ -108,16 +108,14 @@ def _series(
 
     A point's `x` is the index among the history's entries of its x text, an entry's id.
     """
-    # divided as `charts._divided` divides a chart's series (docs/spec.md, "The model", step 4):
-    # each value, low and high by the size, None kept, since docs/spec.md, "Its data", gives a
-    # view's numbers in the axis's unit
-    points = series.points
+    # docs/spec.md, "Its data": a view's numbers are in the axis's unit, divided as a chart's are
+    points = divided(series, size).points
     return {
         "label": series.label,
         "x": [index[xs[point.x]] for point in points],
-        "y": [point.value / size for point in points],
-        "low": [None if point.low is None else point.low / size for point in points],
-        "high": [None if point.high is None else point.high / size for point in points],
+        "y": [point.value for point in points],
+        "low": [point.low for point in points],
+        "high": [point.high for point in points],
     }
 
 

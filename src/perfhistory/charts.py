@@ -284,7 +284,7 @@ def chart_model(settings: Settings, history: History, chart: Chart) -> ChartMode
     for panel in shown.panels:
         if chart.relative:
             label, size = _RELATIVE, 1.0
-            divided = tuple(_divided(s, s.points[0].value) for s in panel.series)
+            in_unit = tuple(divided(s, s.points[0].value) for s in panel.series)
         else:
             # docs/spec.md, "The model", step 3: with `share_y`, or one panel, the points of the
             # whole chart choose the unit
@@ -297,9 +297,9 @@ def chart_model(settings: Settings, history: History, chart: Chart) -> ChartMode
             )
             values = (point.value for series in chosen for point in series.points)
             label, size = axis(names, chart.unit, values)
-            divided = tuple(_divided(s, size) for s in panel.series)
+            in_unit = tuple(divided(s, size) for s in panel.series)
         if y_log:
-            divided = tuple(_log_bounds(s) for s in divided)
+            in_unit = tuple(_log_bounds(s) for s in in_unit)
         # docs/spec.md, "The model", step 7: a panel's bands are its series', each pair once, in
         # the order met
         pairs: list[tuple[float, float]] = []
@@ -309,7 +309,7 @@ def chart_model(settings: Settings, history: History, chart: Chart) -> ChartMode
                 pair = (band[0] / size, band[1] / size)
                 if pair not in pairs:
                     pairs.append(pair)
-        panels.append(ModelPanel(panel.title, label, divided, tuple(pairs)))
+        panels.append(ModelPanel(panel.title, label, in_unit, tuple(pairs)))
 
     # docs/spec.md, "The model", steps 8 to 10
     positions = None if chart.x_scale is None else tuple(float(text) for text in shown.xs)
@@ -327,8 +327,8 @@ def chart_model(settings: Settings, history: History, chart: Chart) -> ChartMode
     )
 
 
-def _divided(series: Series, by: float) -> Series:
-    """The series with each value, `low` and `high` divided by `by`."""
+def divided(series: Series, by: float) -> Series:
+    """The series with each value, `low` and `high` divided by `by`, a `None` kept."""
     return dataclasses.replace(
         series,
         points=tuple(
@@ -429,7 +429,7 @@ def stale_charts(root: Path, settings: Settings, history: History) -> list[str]:
 
     It writes nothing and needs no matplotlib.
     """
-    return sorted(path for _, path, _ in _stale(root, settings, history))
+    return sorted(path for _, path, _ in _stale(root, settings, _models(settings, history)))
 
 
 def check_charts(root: Path, settings: Settings, history: History, drawing: bool = True) -> None:
@@ -438,13 +438,13 @@ def check_charts(root: Path, settings: Settings, history: History, drawing: bool
     Each model's error first, the charts in the settings' order; then, with `drawing`, the need of
     matplotlib of the first stale chart. With `drawing` false, that need is not looked for.
     """
-    # every model is made before any image is read, so that a model's error comes first
-    for chart in settings.charts:
-        chart_model(settings, history, chart)
+    # every model is made before any image is read, so that a model's error comes first, and
+    # once, so that the stale images are found among the same models
+    models = _models(settings, history)
     # `draw.has_matplotlib`, read through the module, so that a test's change of it is seen
     if not drawing or draw.has_matplotlib():
         return
-    stale = _stale(root, settings, history)
+    stale = _stale(root, settings, models)
     if stale:
         chart, _, _ = stale[0]
         raise PerfhistoryError(
@@ -458,7 +458,7 @@ def write_charts(root: Path, settings: Settings, history: History) -> list[str]:
     An image that is not stale is left as it is. It does not call `check_charts`: each of its
     callers has, by filling the page just before.
     """
-    stale = _stale(root, settings, history)
+    stale = _stale(root, settings, _models(settings, history))
     for _, path, model in stale:
         file = root / path
         # docs/spec.md, "The image": the directory is made only when an image is written to it
@@ -551,14 +551,21 @@ def _hash_line(model: ChartModel) -> bytes:
     return f"<!-- perfhistory:{chart_hash(model)} -->".encode()
 
 
-def _stale(root: Path, settings: Settings, history: History) -> list[tuple[Chart, str, ChartModel]]:
-    """Each stale chart, with its image's path and its model, in the settings' order.
+def _models(settings: Settings, history: History) -> list[tuple[Chart, ChartModel | None]]:
+    """Each chart with its model, or None when it has none, in the settings' order."""
+    return [(chart, chart_model(settings, history, chart)) for chart in settings.charts]
 
-    `docs/spec.md`, "The image": a chart with no model has no image, and so none that is stale.
+
+def _stale(
+    root: Path, settings: Settings, models: list[tuple[Chart, ChartModel | None]]
+) -> list[tuple[Chart, str, ChartModel]]:
+    """Each stale chart, with its image's path and its model, in the order of `models`.
+
+    `models` is each chart's, as `_models` gives them. `docs/spec.md`, "The image": a chart with
+    no model has no image, and so none that is stale.
     """
     stale = []
-    for chart in settings.charts:
-        model = chart_model(settings, history, chart)
+    for chart, model in models:
         if model is None:
             continue
         path = chart_path(settings, chart)

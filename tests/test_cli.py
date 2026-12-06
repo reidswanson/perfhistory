@@ -11,7 +11,16 @@ from importlib.metadata import version
 from pathlib import Path
 
 import pytest
-from support import CHART, CRITERION_FIRST, EXPECTED, SAMPLE_ROOT, edit_json, files
+from support import (
+    CHART,
+    CRITERION_FIRST,
+    EXPECTED,
+    NEEDS_MATPLOTLIB,
+    SAMPLE_ROOT,
+    edit_json,
+    files,
+    without_matplotlib,
+)
 
 from perfhistory import draw
 from perfhistory import explorer as explorer_module
@@ -1220,7 +1229,6 @@ def test_an_error_is_printed_once(
 
 IMAGE = f"{IMAGES}/times.svg"
 LOG_ERROR = "the chart times is log, and time_ns of query/t4/small is 0 at first"
-NEEDS_MATPLOTLIB = "the chart times needs matplotlib; install perfhistory[charts]"
 NO_POINT = "warning: the chart times has no point\n"
 
 
@@ -1265,11 +1273,6 @@ def zero_small(root: Path, baseline: str) -> None:
     """Makes the mean of `query/t4/small` in criterion's baseline 0, so its `time_ns` is 0."""
     estimates = root / f"target/criterion/query/t4/small/{baseline}/estimates.json"
     edit_json(estimates, lambda data: data["mean"].update(point_estimate=0.0))
-
-
-def without_matplotlib(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stands for a machine without the extra."""
-    monkeypatch.setattr(draw, "has_matplotlib", lambda: False)
 
 
 def record_args(entry_id: str, text: str, date: str, machine: str = "box") -> list[str]:

@@ -22,6 +22,7 @@ from support import (
     PIVOT_TABLE,
     SAMPLE,
     SAMPLE_ROOT,
+    changed,
 )
 
 from perfhistory.errors import PerfhistoryError
@@ -45,14 +46,6 @@ from perfhistory.settings import (
     panel_title,
     read_settings,
 )
-
-
-def changed(text: str, *changes: tuple[str, str]) -> str:
-    """`text` with each `old` replaced by its `new`, each `old` found exactly once."""
-    for old, new in changes:
-        assert text.count(old) == 1, old
-        text = text.replace(old, new)
-    return text
 
 
 def with_history(path: str) -> tuple[str, str]:

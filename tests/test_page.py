@@ -5,7 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from support import CHART, EXPECTED, SAMPLE_ROOT, files
+from support import CHART, EXPECTED, NEEDS_MATPLOTLIB, SAMPLE_ROOT, files
 
 from perfhistory import draw
 from perfhistory.collect import Result, collect
@@ -734,7 +734,6 @@ CHART_REGION = lines(BEGIN_TIMES, "", END_TIMES)
 CHART_FILLED = lines(BEGIN_TIMES, "", "![times](trend/times.svg)", "", END_TIMES)
 
 CHART_LOG_ERROR = "the chart times is log, and time_ns of query/t4/small is 0 at first"
-NEEDS_MATPLOTLIB = "the chart times needs matplotlib; install perfhistory[charts]"
 
 
 def with_chart(root: Path, *chart_lines: str) -> Settings:

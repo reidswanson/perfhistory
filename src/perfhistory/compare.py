@@ -3,7 +3,7 @@
 import math
 from collections.abc import Mapping
 
-from perfhistory.formats import cell, default_format
+from perfhistory.formats import cell, default_format, scaled
 from perfhistory.history import Entry
 from perfhistory.records import Metric
 
@@ -65,14 +65,9 @@ def _change(x: float, y: float, a: Metric, b: Metric, noise: float | None) -> st
     if change in ("+0.0", "-0.0"):
         change = "0.0"
     change += "%"
-    # docs/spec.md, "Comparing": the page's comparison in floats, and not the printed percent, so
-    # that a change whose two sides are equal in floats is within it; both values are scaled by
-    # the power of two that brings the larger to between 0.5 and 1, so that neither side of it
-    # overflows to inf, and no value within 2.0 ** 1021 of the larger falls below the least
-    # normal float; the scaling is exact for the larger, and changes no mark, since a smaller
-    # value that it makes inexact is below a rounding of the larger
-    exponent = math.frexp(max(abs(x), abs(y)))[1]
-    x, y = math.ldexp(x, -exponent), math.ldexp(y, -exponent)
+    # docs/spec.md, "Comparing": the page's comparison in floats, after `scaled`, and not the
+    # printed percent, so that a change whose two sides are equal in floats is within it
+    x, y = scaled(x, y)
     if noise is not None and abs(y - x) * 100 <= noise * abs(x):
         return change + " (within noise)"
     if a.low is not None and a.high is not None and b.low is not None and b.high is not None:

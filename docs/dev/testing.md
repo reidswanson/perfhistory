@@ -11,7 +11,7 @@ CI sets it on both of its test steps.
 | Module | What it holds |
 |---|---|
 | `errors` | `PerfhistoryError` |
-| `formats` | numbers, durations and sizes as text; a key's slug; a value as the history writes it |
+| `formats` | numbers, durations and sizes as text; a key's slug; a value as the history writes it; numbers scaled for a comparison in floats |
 | `records` | the records format, read and written |
 | `settings` | `perfhistory.toml`, read and checked; a table's labels, its panels' titles and its lines |
 | `readers` | criterion's, gungraun's and records' results, read |
