@@ -1,3 +1,16 @@
-{"results": [{"command": "sleep 0.01", "mean": 0.0123456789, "stddev": 0.0005, "median": 0.0123,
-              "user": 0.001, "system": 0.001, "min": 0.0119, "max": 0.0131,
-              "times": [0.0119, 0.0131], "exit_codes": [0, 0]}]}
+{"results": [
+  {"command": "sleep 0.01", "mean": 0.0123456789, "stddev": 0.0004, "median": 0.0123,
+   "user": 0.001, "system": 0.001, "min": 0.0119, "max": 0.0131,
+   "times": [0.0119, 0.012, 0.012, 0.0121, 0.0121, 0.0122, 0.0122, 0.0123,
+             0.0123, 0.0124, 0.0124, 0.0125, 0.0125, 0.0126, 0.0127, 0.0131],
+   "exit_codes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+  {"command": "echo größe", "mean": 0.001, "stddev": null, "median": 0.001,
+   "user": 0.0005, "system": 0.0005, "min": 0.001, "max": 0.001,
+   "times": [0.001], "exit_codes": [0]},
+  {"command": "sleep 0.002", "mean": 0.002, "stddev": null, "median": 0.002,
+   "user": 0.001, "system": 0.001, "min": 0.002, "max": 0.002,
+   "times": [0.002, 0.002], "exit_codes": [0, 0]},
+  {"command": "sleep 0.003", "mean": 0.003, "stddev": 0.0, "median": 0.003,
+   "user": 0.001, "system": 0.001, "min": 0.003, "max": 0.003,
+   "times": [0.003, 0.003], "exit_codes": [0, 0]}
+]}

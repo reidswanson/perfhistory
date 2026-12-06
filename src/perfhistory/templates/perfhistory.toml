@@ -2,6 +2,8 @@
 # Replace the examples with this project's benchmarks.
 
 page = "{page}"  # required
+# explorer = "target/benchmarks/index.html"   # written by perfhistory explorer; not committed
+# noise = { time_ns = 3 }       # how far a metric differs between two runs of the same code, in percent; default none
 
 [[run]]                       # any number
 command = "cargo bench --bench search -- --save-baseline {id}"
@@ -12,6 +14,7 @@ command = "cargo bench --bench search -- --save-baseline {id}"
 [[source]]                    # one at least
 reader = "criterion"          # "criterion", "gungraun" or "records"
 path = "target/criterion"
+# min_samples = 10              # any reader; default 10; 1 asks nothing of the source's times
 
 # [[source]]
 # reader = "gungraun"
@@ -36,6 +39,11 @@ columns = [
 rows = [
   { key = "query/t4", label = ["threshold 4"] },
 ]
+
+# [[chart]]                     # any number; needs perfhistory[charts]
+# id = "search_times"
+# table = "search"
+# metric = "time_ns"
 
 # [[block]]                     # any number
 # id = "speedup"

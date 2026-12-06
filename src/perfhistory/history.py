@@ -1,6 +1,7 @@
 """The history file, written and read, and the artifacts (`docs/spec.md`, "The history")."""
 
 import csv
+import dataclasses
 import io
 import os
 from collections.abc import Sequence
@@ -88,9 +89,7 @@ def load_history(root: Path, settings: Settings) -> History:
 def record_entry(root: Path, settings: Settings, entry: Entry) -> None:
     """Records an entry in the history, replacing every row of its id, and copies the artifacts."""
     file = _load(root, settings)
-    # docs/spec.md, "Writing": an entry of no rows would remove its id from the history
-    if not entry.results:
-        raise PerfhistoryError(f"no result to record for {entry.id}")
+    check_entry(entry.id, entry.results)
     for artifact in settings.artifacts:
         if not (root / artifact.source).is_file():
             raise PerfhistoryError(f"missing result: {artifact.source}; run the benchmarks first")
@@ -118,6 +117,25 @@ def record_entry(root: Path, settings: Settings, entry: Entry) -> None:
     # the history last, so that a move that fails leaves it as it was
     writes.append((root / settings.history, _write(file.columns, rows).encode("utf-8")))
     write_all(writes)
+
+
+def with_entry(history: History, entry: Entry) -> History:
+    """The history as reading it would give it once `record_entry` has recorded the entry.
+
+    `docs/spec.md`, "Writing": the entries of the other ids stay in their order, and the entry
+    follows them, each of its results as `as_recorded` gives it.
+    """
+    recorded = dataclasses.replace(entry, results=tuple(as_recorded(r) for r in entry.results))
+    return History((*(old for old in history.entries if old.id != entry.id), recorded))
+
+
+def check_entry(entry_id: str, results: Sequence[Result]) -> None:
+    """Raises when an entry of these results has none (`docs/spec.md`, "Writing").
+
+    An entry of no rows would remove its id from the history.
+    """
+    if not results:
+        raise PerfhistoryError(f"no result to record for {entry_id}")
 
 
 def rename_key(root: Path, settings: Settings, old: str, new: str) -> int:

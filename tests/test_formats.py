@@ -1,9 +1,13 @@
-"""Tests of `formats`, from `docs/spec.md`, "Formats", "Records" and "The history"."""
+"""Tests of `formats`, from `docs/spec.md`, "Formats", "Records", "The history", "What a time comes
+with" and "Comparing".
+"""
 
+import math
+from fractions import Fraction
 from types import FunctionType
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import event, given, settings
 from hypothesis import strategies as st
 
 from perfhistory.formats import (
@@ -16,6 +20,7 @@ from perfhistory.formats import (
     plain,
     rate,
     ratio,
+    scaled,
     sig3,
     size,
     slug,
@@ -288,3 +293,96 @@ def test_default_format(metric: str, value: int | float | str, expected: str) ->
 )
 def test_value_field(metric: Metric, expected: str) -> None:
     assert value_field(metric) == expected
+
+
+# Each case: the numbers, and what `scaled` gives of them, by the power of two that brings the
+# largest in magnitude to [0.5, 1) (docs/spec.md, "What a time comes with" and "Comparing").
+LEAST_SUBNORMAL = 2.0**-1074
+SCALED = [
+    pytest.param((1.0, 3.0), (0.25, 0.75), id="two"),
+    pytest.param((3.0, 1.0), (0.75, 0.25), id="the-order-given-kept"),
+    pytest.param((-8.0, 2.0), (-0.5, 0.125), id="the-largest-by-magnitude-a-sign-kept"),
+    pytest.param((1.0,), (0.5,), id="one-brought-below-one"),
+    pytest.param((0.5,), (0.5,), id="already-in-range"),
+    pytest.param((0.0, 4.0, -1.0), (0.0, 0.5, -0.125), id="a-zero-among-others"),
+    pytest.param((0.0, 0.0), (0.0, 0.0), id="every-number-zero"),
+    pytest.param((3,), (0.75,), id="an-int"),
+    pytest.param((0, 0), (0.0, 0.0), id="every-number-the-int-zero"),
+    pytest.param((0, 4.0), (0.0, 0.5), id="the-int-zero-among-others"),
+    pytest.param(
+        (10**17, 2 * 10**17), (10**17 / 2**58, 2 * 10**17 / 2**58), id="ints-beyond-2-to-the-53"
+    ),
+    pytest.param(
+        (1e308, 1.5e308),
+        (1e308 / 2.0**1023 / 2, 1.5e308 / 2.0**1023 / 2),
+        id="near-the-largest-float",
+    ),
+    pytest.param(
+        (10 * LEAST_SUBNORMAL, 11 * LEAST_SUBNORMAL), (0.625, 0.6875), id="a-subnormal-largest"
+    ),
+    # just below a power of two, where `math.log2` rounds up to the whole power, and an exponent
+    # found by it would bring the largest below 0.5
+    pytest.param(
+        (math.nextafter(2.0**100, 0),), (1 - 2.0**-53,), id="a-float-just-below-a-power-of-two"
+    ),
+    pytest.param((2**53 - 1,), ((2**53 - 1) / 2**53,), id="an-int-just-below-a-power-of-two"),
+    # exact, so that its expected value depends on no rounding
+    pytest.param((1.0, 2.0**-1030), (0.5, 2.0**-1031), id="a-subnormal-result-kept"),
+]
+
+
+@pytest.mark.parametrize(("numbers", "expected"), SCALED)
+def test_scaled(numbers: tuple[float, ...], expected: tuple[float, ...]) -> None:
+    result = scaled(*numbers)
+    assert result == expected
+    assert all(type(r) is float for r in result)
+
+
+def is_power_of_two(p: Fraction) -> bool:
+    """Whether `p`, above 0, is 2 to some whole power, positive, negative or 0."""
+    n, d = p.numerator, p.denominator
+    return p > 0 and (n & (n - 1)) == 0 and (d & (d - 1)) == 0 and (n == 1 or d == 1)
+
+
+LEAST_NORMAL = Fraction(2.0**-1022)
+
+
+# Finite floats, subnormals allowed, with 0 and numbers no larger in magnitude than the least
+# normal float drawn often enough that a list of all 0, and one whose largest is subnormal, are
+# reached; ints that a float holds exactly, whose results are floats too; and the float just below
+# each power of two, where an exponent found by `math.log2` is one too large.
+SCALED_NUMBERS = st.one_of(
+    st.floats(allow_nan=False, allow_infinity=False),
+    st.floats(min_value=-(2.0**-1022), max_value=2.0**-1022),
+    st.just(0.0),
+    st.integers(-(2**53), 2**53),
+    st.integers(-1073, 1023).map(lambda k: math.nextafter(2.0**k, 0)),
+)
+
+
+@given(st.lists(SCALED_NUMBERS, min_size=1, max_size=4))
+def test_scaled_any_numbers(numbers: list[float | int]) -> None:
+    result = scaled(*numbers)
+    assert len(result) == len(numbers)
+    assert all(type(r) is float for r in result)
+    if any(type(n) is int for n in numbers):
+        event("an int")
+    if all(n == 0 for n in numbers):
+        event("every number 0")
+        assert all(r == 0.0 for r in result)
+        return
+    # the first of the numbers largest in magnitude, and its result
+    i = max(range(len(numbers)), key=lambda j: abs(numbers[j]))
+    m, r = numbers[i], result[i]
+    if abs(Fraction(m)) < LEAST_NORMAL:
+        event("a subnormal largest")
+    assert 0.5 <= abs(r) < 1
+    p = Fraction(r) / Fraction(m)
+    assert is_power_of_two(p)
+    for n, s in zip(numbers, result, strict=True):
+        exact = Fraction(n) * p
+        if exact == 0 or abs(exact) >= LEAST_NORMAL:
+            assert Fraction(s) == exact
+        else:
+            # rounded, which the rule asks nothing of
+            event("a number scaled to below the least normal float")

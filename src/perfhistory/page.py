@@ -5,6 +5,7 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
+from perfhistory.charts import chart_text, check_charts
 from perfhistory.collect import Result
 from perfhistory.commands import run_command
 from perfhistory.errors import PerfhistoryError
@@ -32,7 +33,8 @@ def fill(
 
     `texts` holds the text of each region the page must have, by id, and `own` that of each of
     perfhistory's own regions, which it may have; `hidden` holds the hidden tables' ids, which
-    have no region; an id in none of the three is no table's or block's.
+    have no region; an id in none of the three is no table's, block's or chart's.
+    `texts` is in the order in which a missing region is reported: tables, charts, blocks.
     Each text is as `render_table` or `run_block` gives it; a last line break makes no difference.
     """
     filled: list[str] = []
@@ -62,7 +64,7 @@ def fill(
                 f"{page}:{number}: the table {region} is hidden, and has no region"
             )
         if region not in texts and region not in own:
-            raise PerfhistoryError(f"{page}:{number}: no table or block has the id {region}")
+            raise PerfhistoryError(f"{page}:{number}: no table, block or chart has the id {region}")
         if region in seen:
             raise PerfhistoryError(f"{page}:{number}: a second region for {region}")
         seen.add(region)
@@ -130,13 +132,15 @@ def fill_page(root: Path, settings: Settings, history: History, write: bool = Tr
     """Fills the page from the history's latest entry: whether it changed.
 
     With `write` false, nothing is written, and the result is whether the page would change;
-    the blocks still run, and raise as they would.
+    the blocks still run, and raise as they would, and the charts are checked without the need
+    of matplotlib, since nothing is drawn.
     The history has an entry at least: the commands report a history with none before they
     call it.
     """
     data = _read_page(root, settings)
     text = data.decode("utf-8")
-    # docs/spec.md, "The page": the page's errors, then the tables', then the blocks'
+    # docs/spec.md, "The page": the page's errors, then the tables', then the charts', then the
+    # blocks'
     _check_regions(text, settings)
     latest = history.entries[-1]
     cell = trend_cell(settings, history)
@@ -145,6 +149,9 @@ def fill_page(root: Path, settings: Settings, history: History, write: bool = Tr
         for table in settings.tables
         if table.show
     }
+    check_charts(root, settings, history, drawing=write)
+    for chart in settings.charts:
+        texts[chart.id] = chart_text(settings, history, chart)
     for block in settings.blocks:
         texts[block.id] = run_block(root, settings, block, latest)
     own = {"entry": entry_table(latest), "entries": entries_table(history)}
@@ -190,7 +197,9 @@ def _read_page(root: Path, settings: Settings) -> bytes:
 
 def _check_regions(text: str, settings: Settings) -> None:
     """Raises the first error of the page's regions, before any table is drawn or block run."""
+    # docs/spec.md, "The page": a missing region is the first table's, then chart's, then block's
     ids = [table.id for table in settings.tables if table.show]
+    ids += [chart.id for chart in settings.charts]
     ids += [block.id for block in settings.blocks]
     hidden = [table.id for table in settings.tables if not table.show]
     fill(text, settings.page, dict.fromkeys(ids, ""), dict.fromkeys(OWN_REGIONS, ""), hidden)

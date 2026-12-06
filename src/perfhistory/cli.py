@@ -9,7 +9,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final
 
-from perfhistory import __version__
+from perfhistory import __version__, explorer
+from perfhistory.charts import (
+    band_warnings,
+    check_charts,
+    empty_charts,
+    stale_charts,
+    write_charts,
+)
 from perfhistory.collect import Result, collect, sections
 from perfhistory.commands import run_command
 from perfhistory.compare import compare
@@ -19,9 +26,11 @@ from perfhistory.history import (
     Entry,
     History,
     as_recorded,
+    check_entry,
     load_history,
     record_entry,
     rename_key,
+    with_entry,
 )
 from perfhistory.init import init, page_problem
 from perfhistory.page import check_page, fill_page
@@ -107,7 +116,7 @@ def _parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParse
         help=f"the machine; default: ${MACHINE_VARIABLE}, or {UNNAMED}",
     )
 
-    page = subparsers.add_parser("page", help="fill the page and write the trends")
+    page = subparsers.add_parser("page", help="fill the page and write the trends and charts")
     page.add_argument(
         "--check", action="store_true", help="write nothing; fail if the page is not up to date"
     )
@@ -121,6 +130,10 @@ def _parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParse
     rename.add_argument("old", metavar="OLD", help="the key's name in the history")
     rename.add_argument("new", metavar="NEW", help="its new name")
 
+    explorer_parser = subparsers.add_parser(
+        "explorer", help="write the explorer, an HTML page of the history"
+    )
+
     commands = {
         "init": init,
         "run": run,
@@ -129,6 +142,7 @@ def _parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParse
         "page": page,
         "compare": compare,
         "rename": rename,
+        "explorer": explorer_parser,
     }
     return parser, commands
 
@@ -238,8 +252,10 @@ def _dispatch(args: argparse.Namespace) -> None:
         _page(root, args.check)
     elif command == "compare":
         _compare(root, args.a, args.b, args.baseline)
-    else:
+    elif command == "rename":
         _rename(root, args.old, args.new)
+    else:
+        _explorer(root)
 
 
 # Each subcommand, from `--root` as given (None without it): it finds the root and loads the
@@ -286,7 +302,9 @@ def _report(root: str | None, baseline: str) -> None:
 
 
 def _record(root: str | None, entry_id: str, entry: str, date: str, machine: str) -> None:
-    """`record ID ENTRY`: records the run `entry_id` as an entry, then fills the page and trends.
+    """`record ID ENTRY`: records the run `entry_id` as an entry, then fills the page and images.
+
+    The images are the trends and the charts.
 
     `date` is in the history's form and `machine` is final, each as `_check` made it.
     """
@@ -295,17 +313,31 @@ def _record(root: str | None, entry_id: str, entry: str, date: str, machine: str
     results = collect(directory, settings, entry_id, _warn)
     # docs/spec.md, "Checking": before anything is written, and before the warnings
     check_page(directory, settings, results)
+    # docs/spec.md, "The command": a run with no result, before the charts' check and the warnings,
+    # so that it is not reported as a chart's fault
+    check_entry(entry_id, results)
     history = load_history(directory, settings)
+    new = Entry(entry_id, date, machine, entry, tuple(results))
+    # docs/spec.md, "The command": the charts are checked against the history as it will be
+    future = with_entry(history, new)
+    check_charts(directory, settings, future)
     _warn_of_record(settings, history, entry_id, machine, results)
-    record_entry(directory, settings, Entry(entry_id, date, machine, entry, tuple(results)))
+    for text in band_warnings(settings, future):
+        _warn(text)
+    _warn_of_empty_charts(settings, future)
+    record_entry(directory, settings, new)
     history = load_history(directory, settings)
     fill_page(directory, settings, history)
     write_trends(directory, settings, history)
+    write_charts(directory, settings, history)
     print(f"recorded {entry_id} in {settings.history}")
 
 
 def _page(root: str | None, check: bool) -> None:
-    """`page`: fills the page and writes the trends; with `check`, checks them, writing nothing."""
+    """`page`: fills the page and writes the trends and the charts.
+
+    With `check`, it checks them, writing nothing and drawing nothing.
+    """
     directory = _find_root(root)
     settings = load_settings(directory)
     history = load_history(directory, settings)
@@ -316,17 +348,24 @@ def _page(root: str | None, check: bool) -> None:
         stale = fill_page(directory, settings, history, write=False)
         if stale:
             raise PerfhistoryError(f"{settings.page} {NOT_UP_TO_DATE}")
-        trends = stale_trends(directory, settings, history)
-        if trends:
-            raise PerfhistoryError(f"{trends[0]} {NOT_UP_TO_DATE}")
+        # docs/spec.md, "The command": the first of the stale images, the two kinds together
+        images = sorted(
+            stale_trends(directory, settings, history) + stale_charts(directory, settings, history)
+        )
+        if images:
+            raise PerfhistoryError(f"{images[0]} {NOT_UP_TO_DATE}")
         print(f"{settings.page} is up to date")
         return
     changed = fill_page(directory, settings, history)
-    # docs/spec.md, "The command": a `wrote` line for each trend written, those that were stale
-    trends = write_trends(directory, settings, history)
+    # docs/spec.md, "The command": a `wrote` line for each image written, those that were stale,
+    # the two kinds together in sorted order
+    images = sorted(
+        write_trends(directory, settings, history) + write_charts(directory, settings, history)
+    )
     print(f"wrote {settings.page}" if changed else f"{settings.page} is up to date")
-    for path in trends:
+    for path in images:
         print(f"wrote {path}")
+    _warn_of_empty_charts(settings, history)
 
 
 def _compare(root: str | None, a: str | None, b: str | None, baseline: str | None) -> None:
@@ -365,11 +404,13 @@ def _compare(root: str | None, a: str | None, b: str | None, baseline: str | Non
         for result in one.results:
             if result.key not in keys:
                 _warn(f"{result.key} is only in {one.id}")
-    print(compare(entry_a, entry_b), end="")
+    print(compare(entry_a, entry_b, dict(settings.noise)), end="")
 
 
 def _rename(root: str | None, old: str, new: str) -> None:
-    """`rename OLD NEW`: renames the key in the history, then fills the page and writes the trends.
+    """`rename OLD NEW`: renames the key in the history, then fills the page and images.
+
+    It fills them as `page` does, printing none of its lines but its warnings.
 
     `new` is not empty, holds no tab and no line break, and is not `old`.
     """
@@ -380,7 +421,30 @@ def _rename(root: str | None, old: str, new: str) -> None:
     history = load_history(directory, settings)
     fill_page(directory, settings, history)
     write_trends(directory, settings, history)
+    write_charts(directory, settings, history)
+    _warn_of_empty_charts(settings, history)
     print(f"renamed {old} to {new} in {rows} rows of {settings.history}")
+
+
+def _explorer(root: str | None) -> None:
+    """`explorer`: writes the explorer to the settings' `explorer` and prints `wrote {explorer}`.
+
+    It looks for the three errors of `docs/spec.md`, "The explorer", in their order, before it
+    writes anything; plotly by `explorer.has_plotly`, through the module.
+    """
+    directory = _find_root(root)
+    settings = load_settings(directory)
+    if settings.explorer is None:
+        raise PerfhistoryError(f"{SETTINGS} has no explorer")
+    history = load_history(directory, settings)
+    if not history.entries:
+        raise PerfhistoryError(NO_ENTRY)
+    if not explorer.has_plotly():
+        raise PerfhistoryError("the explorer needs plotly; install perfhistory[charts]")
+    # docs/spec.md, "The explorer": written always, and no chart is checked, since none is drawn
+    explorer.write_explorer(directory, settings, history)
+    # named as the settings give it
+    print(f"wrote {settings.explorer}")
 
 
 def _find_root(root: str | None) -> Path:
@@ -404,6 +468,12 @@ def _find_root(root: str | None) -> Path:
 def _warn(text: str) -> None:
     """Prints a warning to standard error."""
     print(f"warning: {text}", file=sys.stderr)
+
+
+def _warn_of_empty_charts(settings: Settings, history: History) -> None:
+    """Warns of each chart with no point, in the settings' order (`docs/spec.md`, "The command")."""
+    for chart_id in empty_charts(settings, history):
+        _warn(f"the chart {chart_id} has no point")
 
 
 def _warn_of_record(

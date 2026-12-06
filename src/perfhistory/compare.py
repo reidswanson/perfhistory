@@ -1,19 +1,27 @@
 """The table of what changed between two entries (`docs/spec.md`, "Comparing")."""
 
 import math
+from collections.abc import Mapping
 
-from perfhistory.formats import cell, default_format
+from perfhistory.formats import cell, default_format, scaled
 from perfhistory.history import Entry
 from perfhistory.records import Metric
 
 
-def compare(a: Entry, b: Entry) -> str:
-    """The table of what changed from `a` to `b`, ending in a line break."""
+def compare(a: Entry, b: Entry, noise: Mapping[str, float] | None = None) -> str:
+    """The table of what changed from `a` to `b`, ending in a line break.
+
+    `noise` gives a metric's noise in percent, and `None` is as no noise.
+    """
+    noise = noise or {}
     lines = [f"| Key | Metric | {a.id} | {b.id} | Change |\n", "|---|---|---:|---:|---:|\n"]
     before = {result.key: result.metrics for result in a.results}
     # docs/spec.md, "Comparing": in the order of B's rows
     for result in b.results:
         for name, new in result.metrics.items():
+            # docs/spec.md, "Comparing": no row for `samples`, which differs at each run
+            if name == "samples":
+                continue
             old = before.get(result.key, {}).get(name)
             if old is None:
                 continue
@@ -26,7 +34,7 @@ def compare(a: Entry, b: Entry) -> str:
                 name.replace("|", "\\|"),
                 _shown(name, old, default_format(name, x)),
                 _shown(name, new, default_format(name, y)),
-                _change(x, y, old, new),
+                _change(x, y, old, new, noise.get(name)),
             ]
             lines.append(f"| {' | '.join(cells)} |\n")
     return "".join(lines)
@@ -40,10 +48,11 @@ def _shown(name: str, metric: Metric, format: str) -> str:
     return shown
 
 
-def _change(x: float, y: float, a: Metric, b: Metric) -> str:
+def _change(x: float, y: float, a: Metric, b: Metric, noise: float | None) -> str:
     """The change from `a`, whose value is `x`, to `b`, whose value is `y`, in percent.
 
-    It is marked when the two intervals overlap.
+    It is marked when it is within `noise`, the metric's noise in percent or None, and otherwise
+    when the two intervals overlap.
     """
     if x == 0:
         return ""
@@ -56,6 +65,11 @@ def _change(x: float, y: float, a: Metric, b: Metric) -> str:
     if change in ("+0.0", "-0.0"):
         change = "0.0"
     change += "%"
+    # docs/spec.md, "Comparing": the page's comparison in floats, after `scaled`, and not the
+    # printed percent, so that a change whose two sides are equal in floats is within it
+    x, y = scaled(x, y)
+    if noise is not None and abs(y - x) * 100 <= noise * abs(x):
+        return change + " (within noise)"
     if a.low is not None and a.high is not None and b.low is not None and b.high is not None:
         if a.low <= b.high and b.low <= a.high:
             change += " (intervals overlap)"

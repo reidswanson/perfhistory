@@ -181,3 +181,181 @@ def test_nothing_changed() -> None:
     same = entry("x", result("k", m=Metric(1)))
     assert compare(same, same) == "| Key | Metric | x | x | Change |\n|---|---|---:|---:|---:|\n"
     assert compare(entry("a"), entry("b")) == HEAD
+
+
+# docs/spec.md, "Comparing": the noise of `time_ns`, in percent, as the settings give it
+NOISE = {"time_ns": 3.0}
+
+
+def test_a_change_within_the_noise_is_marked() -> None:
+    # docs/spec.md, "Comparing": `abs(b - a) * 100 <= noise * abs(a)`, so that a change of
+    # exactly the noise is within it, where `(b / a - 1) * 100` is 3.0000000000000027 for 103 and
+    # for -103; `(within noise)` is the one mark when the intervals overlap too
+    cases: list[tuple[str, Metric, Metric, dict[str, float] | None, str]] = [
+        ("time_ns", Metric(100), Metric(103), NOISE, "100 ns | 103 ns | +3.0% (within noise)"),
+        ("time_ns", Metric(100), Metric(97), NOISE, "100 ns | 97 ns | -3.0% (within noise)"),
+        ("time_ns", Metric(1000), Metric(1031), NOISE, "1 µs | 1.03 µs | +3.1%"),
+        # printed as 3.0% and still not within it, since `30.4 * 100 > 3 * 1000`: the comparison
+        # is of the values, not of the printed percent
+        ("time_ns", Metric(1000), Metric(1030.4), NOISE, "1 µs | 1.03 µs | +3.0%"),
+        ("time_ns", Metric(1000), Metric(969.6), NOISE, "1 µs | 970 ns | -3.0%"),
+        (
+            "time_ns",
+            Metric(100, 90, 110),
+            Metric(102, 95, 109),
+            NOISE,
+            "100 ns | 102 ns | +2.0% (within noise)",
+        ),
+        (
+            "time_ns",
+            Metric(100, 90, 110),
+            Metric(105, 95, 115),
+            NOISE,
+            "100 ns | 105 ns | +5.0% (intervals overlap)",
+        ),
+        # within the noise, and the two intervals do not overlap: the noise is looked at whatever
+        # the intervals are
+        (
+            "time_ns",
+            Metric(100, 99.5, 100.5),
+            Metric(102, 101.5, 102.5),
+            NOISE,
+            "100 ns | 102 ns | +2.0% (within noise)",
+        ),
+        # within the noise, and one of the two has an interval and the other none
+        (
+            "time_ns",
+            Metric(100, 99, 101),
+            Metric(102),
+            NOISE,
+            "100 ns | 102 ns | +2.0% (within noise)",
+        ),
+        (
+            "time_ns",
+            Metric(100),
+            Metric(102, 101, 103),
+            NOISE,
+            "100 ns | 102 ns | +2.0% (within noise)",
+        ),
+        # the empty change has no mark: this row pins the empty cell, since with `a` 0 the
+        # noise's condition is false whatever the noise, and a change too large for a `float`
+        # needs a noise above the largest `float` to meet it, so no input reaches the rule's
+        # other condition
+        ("time_ns", Metric(0), Metric(5), NOISE, "0 ns | 5 ns | "),
+        # a metric that the noise does not give
+        ("cpu_ns", Metric(100), Metric(101), NOISE, "100 ns | 101 ns | +1.0%"),
+        ("time_ns", Metric(100), Metric(101), None, "100 ns | 101 ns | +1.0%"),
+        ("time_ns", Metric(-100), Metric(-103), NOISE, "-100 ns | -103 ns | +3.0% (within noise)"),
+        # at the edge of a noise that is not a whole number, in floats: the page's comparison,
+        # with no division, marks these two, where `abs(b - a) / abs(a) * 100 <= noise` leaves
+        # the first unmarked and `abs(b - a) <= noise * abs(a) / 100` the second
+        (
+            "time_ns",
+            Metric(91),
+            Metric(94.003),
+            {"time_ns": 3.3},
+            "91 ns | 94 ns | +3.3% (within noise)",
+        ),
+        (
+            "time_ns",
+            Metric(51),
+            Metric(54.57),
+            {"time_ns": 7.0},
+            "51 ns | 54.6 ns | +7.0% (within noise)",
+        ),
+        # in floats `1.881 * 100` is above `3.3 * 57`, so this one is not within the noise, where
+        # `abs(b - a) / abs(a) <= noise / 100` marks it
+        ("time_ns", Metric(57), Metric(58.881), {"time_ns": 3.3}, "57 ns | 58.9 ns | +3.3%"),
+        # a change that rounds to 0.0% is not the empty text, and is marked
+        (
+            "time_ns",
+            Metric(100000),
+            Metric(100001),
+            NOISE,
+            "100 µs | 100 µs | 0.0% (within noise)",
+        ),
+        # a noise's name is any text: it is looked up by the metric's name, not by its cell
+        ("a|b", Metric(100), Metric(101), {"a|b": 3.0}, "100 | 101 | +1.0% (within noise)"),
+        # near the largest `float`, `abs(b - a) * 100` and `noise * abs(a)` are each infinite
+        # in floats as written, and the change of 50% is above the noise of 20% all the same;
+        # 1e307 ns is 1e298 s, of 299 digits
+        (
+            "time_ns",
+            Metric(1e307),
+            Metric(1.5e307),
+            {"time_ns": 20.0},
+            "10" + ",000" * 99 + " s | 15" + ",000" * 99 + " s | +50.0%",
+        ),
+        # and a change of 50% within a noise of 60%, whose two sides are each infinite as written
+        # too: with the row above, it tells the scaling from a mark that asks the left side to be
+        # finite; 1e308 ns is 1e299 s, of 300 digits
+        (
+            "time_ns",
+            Metric(1e308),
+            Metric(1.5e308),
+            {"time_ns": 60.0},
+            "100" + ",000" * 99 + " s | 150" + ",000" * 99 + " s | +50.0% (within noise)",
+        ),
+        # below the least normal `float`, as written `9.96 * abs(a)` is 99.6 of the least
+        # subnormal, which rounds to 100 of it, equal to `abs(b - a) * 100`; scaled, the change of
+        # 10% is above the noise of 9.96%; 10 and 11 of the least subnormal are 4.94066e-323 ns and
+        # 5.43472e-323 ns, with 322 zeros after the point
+        (
+            "time_ns",
+            Metric(10 * 2.0**-1074),
+            Metric(11 * 2.0**-1074),
+            {"time_ns": 9.96},
+            "0." + "0" * 322 + "494066 ns | 0." + "0" * 322 + "543472 ns | +10.0%",
+        ),
+        # two `int`s, as "Records" reads a field with no `.` and no exponent, above `2.0 ** 53`:
+        # in floats the 1 is lost below a rounding and the change is within the noise, where as
+        # exact `int`s `abs(b - a) * 100` is above `noise * abs(a)` by 100
+        (
+            "time_ns",
+            Metric(10**17),
+            Metric(10**17 + 3 * 10**15 + 1),
+            NOISE,
+            "100,000,000 s | 103,000,000 s | +3.0% (within noise)",
+        ),
+    ]
+    tables = [
+        compare(
+            entry("a", Result("s", "k", {metric: a})),
+            entry("b", Result("s", "k", {metric: b})),
+            noise,
+        )
+        for metric, a, b, noise, _ in cases
+    ]
+    # the metric's cell has each `|` escaped as `\|`
+    assert tables == [
+        HEAD + "| `k` | " + metric.replace("|", "\\|") + f" | {row} |\n"
+        for metric, _, _, _, row in cases
+    ]
+
+
+def test_no_row_for_samples() -> None:
+    # docs/spec.md, "Comparing": no row for the metric `samples`, before or after a metric that
+    # has one
+    a = entry("a", result("k", samples=Metric(10), time_ns=Metric(100)))
+    b = entry("b", result("k", samples=Metric(12), time_ns=Metric(200)))
+    assert compare(a, b) == HEAD + "| `k` | time_ns | 100 ns | 200 ns | +100.0% |\n"
+    a = entry("a", result("k", time_ns=Metric(100), samples=Metric(10)))
+    b = entry("b", result("k", time_ns=Metric(100), samples=Metric(12)))
+    assert compare(a, b) == HEAD
+    # names that begin and end with `samples`, and are not it, keep their rows
+    a = entry("a", result("k", samples_bytes=Metric(100), max_samples=Metric(1)))
+    b = entry("b", result("k", samples_bytes=Metric(200), max_samples=Metric(2)))
+    assert compare(a, b) == HEAD + (
+        "| `k` | samples_bytes | 100 B | 200 B | +100.0% |\n"
+        "| `k` | max_samples | 1 | 2 | +100.0% |\n"
+    )
+
+
+def test_no_noise() -> None:
+    # passes at the stub, which ignores the noise: kept so that `None` and an empty noise each
+    # stay as in 0.1, with the intervals' mark
+    a = entry("a", result("k", time_ns=Metric(100, 90, 110)))
+    b = entry("b", result("k", time_ns=Metric(102, 95, 109)))
+    expected = HEAD + "| `k` | time_ns | 100 ns | 102 ns | +2.0% (intervals overlap) |\n"
+    assert compare(a, b) == expected
+    assert compare(a, b, {}) == expected

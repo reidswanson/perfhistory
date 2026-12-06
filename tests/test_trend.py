@@ -166,12 +166,12 @@ def test_paths_and_links(sample: Path) -> None:
         "docs/trend/query-t4-small.time_ns.svg"
     )
     assert trend_link(settings, "query/t4/small", "time_ns") == "trend/query-t4-small.time_ns.svg"
-    # a page at the root, and trends in `img/`
-    root = replace(settings, page="benchmarks.md", trends="img")
+    # a page at the root, and images in `img/`
+    root = replace(settings, page="benchmarks.md", images="img")
     assert trend_path(root, "query/t4/small", "time_ns") == "img/query-t4-small.time_ns.svg"
     assert trend_link(root, "query/t4/small", "time_ns") == "img/query-t4-small.time_ns.svg"
-    # trends beside the page's directory, and not below it
-    beside = replace(settings, trends="img/trend")
+    # images beside the page's directory, and not below it
+    beside = replace(settings, images="img/trend")
     assert trend_path(beside, "Query, T4", "m") == "img/trend/query-t4.m.svg"
     assert trend_link(beside, "Query, T4", "m") == "../img/trend/query-t4.m.svg"
 
@@ -186,8 +186,8 @@ def test_writing_the_trends_of_the_sample(sample: Path) -> None:
         assert (sample / path).read_bytes() == (EXPECTED / "trend" / name).read_bytes()
 
 
-def test_the_trends_directory_is_made_with_its_parents(sample: Path) -> None:
-    settings = replace(load_settings(sample), trends="img/deep/trend")
+def test_the_images_directory_is_made_with_its_parents(sample: Path) -> None:
+    settings = replace(load_settings(sample), images="img/deep/trend")
     deep = [path.replace("docs/trend/", "img/deep/trend/") for path in THREE]
     assert write_trends(sample, settings, first(sample, settings)) == deep
     assert svgs(sample) == deep
@@ -249,7 +249,7 @@ def test_trend_cell(sample: Path) -> None:
     history = History((Entry("first", "2026-11-27 10:00", "box", "t", (text,)),))
     assert trend_cell(settings, history)("query/t4/small", "time_ns") == ""
     # the link is relative to the page
-    beside = replace(settings, trends="img/trend")
+    beside = replace(settings, images="img/trend")
     assert trend_cell(beside, first(sample, settings))("query/t4/small", "time_ns") == (
         "![trend](../img/trend/query-t4-small.time_ns.svg)"
     )

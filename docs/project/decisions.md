@@ -6,6 +6,172 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-05: A chart that can't be drawn stops `record`
+
+- **Decided:** a chart whose model has an error, a relative chart whose first point is not above 0 or a log chart with a value not above 0, stops `record` before anything is written, as it stops `page`, as [the specification](../spec.md#the-model) says.
+- **Why:** the page is filled from the history, and an entry recorded beside a chart that can't be drawn would leave a history from which no command can fill the page until the settings change.
+  The error names the chart, the series' label and the point's x text, which along the entries is the entry, and nothing is lost: the run is still where the harness saved it.
+- **Costs:** a chart's settings can decide what is recorded, which the band's decision turned down for a band: a count that reaches 0 under a log chart, or an old 0 that `last` makes the first point of a relative chart, stops `record` until the chart is changed in `perfhistory.toml`.
+- **Alternatives:** a warning and an empty region, as a chart with no point has, which the roadmap keeps as proposed.
+
+## 2026-12-03: A key holds no `*`
+
+- **Decided:** a row's `key`, a column's `key` and a text of `over` hold no `*`, as [the specification](../spec.md#the-rules) says.
+- **Why:** a chart's label shows a key's `over` text as `*`, so a `*` of the key's own would make one label stand for two keys.
+- **Costs:** it breaks a project of 0.1 whose key holds one, which renames it.
+- **Alternatives:** allowing it, with the key a label stands for found from its parts, turned down since no harness's key has a `*`.
+
+## 2026-12-02: The projects adapt to the charts
+
+- **Decided:** `perfhistory` draws one kind of chart, and a project that drew another changes what it records or how it shows it.
+- **Why:** the charts were left out of 0.1.0 because `zimo-scorer`'s and `subexpectations`' differ most; taking each as it was needed a layout, colors and titles of its own, two scales and a program of the project's own for charts not drawn from the history.
+  What they show is two things, metrics over the entries and metrics along a parameter, and one shape shows both.
+- **Costs:** `zimo-scorer`'s title that says whether a time is within its estimate becomes a warning of `record`; `subexpectations` records its pair ratios in the history, some hundred rows an entry, in one table of both modes, and its panels are one above the other where they were side by side.
+- **Alternatives:** a setting for each touch of each chart; a program of the project's own that draws an image, which a block can already link to.
+
+## 2026-12-02: A grammar of benchmarks: a chart maps a table's dimensions to four channels
+
+- **Decided:** the numbers of a table differ in five dimensions, its rows, its columns, its `over` texts, the entries and the metrics, and a chart shows them in four channels, its x-axis, its panels, its lines' colors and its lines' dashes.
+  A chart says which dimension is its x-axis (`x`) and which its panels (`panels`), the metrics among those it may name; the dashes are the metrics, when `metric` lists more than one and they are not the panels; and every dimension left is the colors.
+  A feature asked of the charts is one of four things, or it is not `perfhistory`'s: a dimension, a channel, a filter of a dimension, as `keys` and `last` are, or a number made from the numbers, as `relative` is.
+- **Why:** a chart with one channel beside the x-axis, the color, can't draw two of the projects' charts as they are, since each needs one of the other two: `zimo-scorer`'s headline its panels, and `subexpectations`' pair bounds its panels and its dashes, where two bounds of one list are read against each other.
+  The two settings say what a chart shows, and none says how it looks, so the look stays `perfhistory`'s.
+  Saying it as a grammar tells a later task where it belongs: bars are a second mark, a machine's entries a filter, a computed column a number made from numbers.
+- **Costs:** a model of panels of series, where one channel beside the x-axis would need only a list of series; the rule of six lines; and a table shaped for its chart where a project wants panels of what its tables keep apart, since a dimension is what one table declares.
+  The dimensions are a table's three and no more: a key is a text with one hole, and not a list of named parameters, so a fourth way in which keys differ is no dimension.
+- **Alternatives:** one chart for each panel and each metric, which the user turned down for what it lost; panels given as lists of labels, which repeats the table; keys of named parameters, `query/{threshold}/{size}`, a grammar in full and a far larger change to the records, the settings and every project's history.
+
+## 2026-12-02: A chart is a table's metrics
+
+- **Decided:** a chart names a table and one metric to three, and is drawn along the entries or along the table's `over` texts; `keys` keeps some of the table's labels, on either axis.
+- **Why:** a table already says which keys belong together, what its parameter is and how its keys differ, so a chart needs no list of series of its own, and the explorer is every table's views with no setting at all.
+  `keys` is allowed along `over` too because a key is in one table only, so a project could not make a second table of the lines it wants, and would have to shape its shown tables to its charts.
+- **Costs:** a key is in one table, so a chart can't mix the keys of two; the metrics of one chart are three at most, and of one kind where they share its y-axis, a dash for each.
+  With `panels = "metrics"` each has a panel, a y-axis and a unit of its own, so that a time is drawn above its counts on one x-axis; such a chart has no `band` and no `unit`, which are of one metric.
+- **Alternatives:** a chart that lists its own keys and labels, which repeats the tables; charts of the explorer's views alone, with no image in the page; metrics as dashes alone, which left a time and its counts to two charts whose x-axes do not line up.
+
+## 2026-12-02: Panels share a y-axis, unless the chart says not
+
+- **Decided:** a chart's panels are one above the other on one x-axis, and have one y-axis, range and unit, unless the chart gives `share_y = false`; each panel then has its own.
+- **Why:** both are wanted: `subexpectations` reads its two modes against each other, and `zimo-scorer`'s three operations differ a hundredfold, so that one axis would flatten two of them.
+  It is a setting because no rule could choose: the numbers can't, since a chart whose axes changed as its history grew would say two things in two weeks, and nothing else in the settings knows whether the panels are to be compared.
+  The default is the shared axis, which can't mislead: two panels with axes of their own look alike whatever their sizes.
+- **Costs:** one setting more, and a unit for each panel without it.
+  Panels of the metrics always have their own, and take no `share_y`: metrics that are to share an axis are dashes.
+- **Alternatives:** always shared, with a log y-axis or `relative` for panels of different sizes; always their own; panels side by side, or wrapped into rows, which a setting of the look would have to choose.
+
+## 2026-12-02: A line is labeled by its key
+
+- **Decided:** a series' label is its key, and along `over` the key as written with `*` for its `{}`.
+  With `panels`, a panel's title and a line's label are the parts of that key that are theirs, as they are written in the table, with `*` for the other's.
+- **Why:** a key is unique and is what `compare` and the history show; a table's labels are Markdown, may be empty, may hold what is no name, as an estimate, and a pivot table's rows may have none, so two lines could share a label.
+  A panel's lines differ in less than their keys, and the whole key under each would say the panel's part once for every line.
+- **Costs:** a project whose keys read badly renames them, with `perfhistory rename`; a long key makes a wide legend, and the image grows to hold it; a line's label in a panel is a part, as `small` or `query/*/small`, and not a key that can be searched for.
+- **Alternatives:** the row's label texts joined, with rules for backticks, empty texts and pivot tables; a `labels` setting of the chart.
+
+## 2026-12-02: An x-axis is of evenly spaced texts, unless its chart gives a scale
+
+- **Decided:** the entries and the `over` texts are categories, evenly spaced in their order; a chart along `over` whose table's texts are all numbers may give `x_scale`, `linear` or `log`, and its points then stand at their numbers.
+  Such an x-axis is one of numbers, with matplotlib's own ticks; along `over` the axis is named by the table's `over_head`.
+  The y-axis has the setting of the same form, `y_scale`, which is `linear` unless it is `log`.
+- **Why:** entries are not evenly spaced in time, and `over` texts such as 10, 100 and 1,000 look as on a log axis with no setting at all.
+  But a chart of a metric against a size is how a project shows how its code scales, and its shape is the point: times for 100, 200, 500, 1,000 and 5,000 items, evenly spaced, draw a linear algorithm as a curve.
+- **Costs:** one setting more, with its rules for texts that are numbers; without it, `over` texts of 1, 2 and 10 are evenly spaced; with it, a tick need not stand at an `over` text, since a tick at each would write 100 and 200 over each other beside 5,000.
+- **Alternatives:** evenly spaced texts alone, turned down for the shape above; reading `over` texts as numbers wherever every one is, with no setting, which would space texts such as years or versions by their size unasked; the names `scale` and `log = true`, of which neither said its axis.
+
+## 2026-12-02: A chart may show its last entries, and labels at most 24 of them
+
+- **Decided:** a chart along the entries draws every entry, or with `last` the last that many; whatever their number, at most 24 x texts are labeled, every k-th counting back from the latest.
+- **Why:** a history grows for as long as its project lives, and a hundred ids on one axis are a black bar; github-action-benchmark has the same limit for the same reason.
+  The rule of the labels needs no setting and keeps every point; `last` is for a history so long that what changed lately is flat against it.
+- **Costs:** an entry whose id is not labeled is found in the explorer, or in the page's table of entries.
+- **Alternatives:** no limit; `last` alone, which leaves every chart without it to grow unreadable.
+
+## 2026-12-02: A chart may be relative to its first point
+
+- **Decided:** a chart along the entries with `relative = true` divides each line by its first point.
+- **Why:** lines of very different sizes, 40 ns beside 2,000 ns, leave the small one flat at the bottom, and a log y-axis shows sizes and not change; the explorer could already do this and an image could not.
+- **Costs:** the chart shows no unit and no band, which are refused beside it; a line whose first point is not above 0 is an error.
+- **Alternatives:** the explorer's checkbox alone; a reference entry named in the settings, which every project would have to keep up.
+
+## 2026-12-02: A band is a label's, and `record` warns of a point outside it
+
+- **Decided:** a chart's `band` is one pair for every label, or a pair for each label it names; a band is drawn in the panels of its series, and `record` warns when the entry it records has a point outside one.
+  A band of two equal numbers is a reference line: it is drawn, and nothing is warned of against it.
+- **Why:** a band says what is expected of a benchmark, and two benchmarks seldom expect the same: `zimo-scorer` estimates 20 to 100 ns for one operation and 100 to 500 ns for another, which one band for a chart could show only as two charts.
+  `zimo-scorer`'s chart also said in its title whether the latest time was within its estimate; the bands' numbers are in the settings, so the check costs no setting.
+  A line is what a chart of ratios is read against, as `subexpectations`' bounds against 1, and almost no point is on it: warned of as a band, it would give that project some 250 warnings at every `record`.
+- **Costs:** two forms of one key, and two meanings of a pair, by whether its numbers differ; a warning and not an error, so nothing stops a run; a gate that fails is the roadmap's proposed task of `compare`.
+  Every band is drawn in the one green, so two different bands in one panel don't say whose each is: a chart with a panel for each such label does.
+- **Alternatives:** one band for a chart; a band on a table's row, which stands for several keys and names no metric; a setting of its own for a reference line, which is one key more for what a pair of equal numbers already draws; no check, with the band a drawing alone; an error, which would make a chart's look decide what can be recorded.
+
+## 2026-12-02: Every image is in one directory, `images`
+
+- **Decided:** the trend images and the chart images are both written to the directory `images`, which was `trends`; its default is `images` beside the page.
+- **Why:** a trend image's name always has a `.` before its `.svg` and a chart image's never has, so the two can't share a name, and the rule of the paths already covers "a file of the directory whose name ends with `.svg`"; a directory of the charts' own would be a second place with its own rules, errors and tests, and a project whose images are in `.` could have no chart.
+- **Costs:** a breaking change: a project renames its `trends` key to `images`, and one that relied on the default moves its directory `trend` to `images` or names it; the old key is an error that names the new one.
+- **Alternatives:** a second directory `charts`; keeping the name `trends` for a directory that holds charts too.
+
+## 2026-12-02: matplotlib draws the charts, behind an extra
+
+- **Decided:** matplotlib draws a chart's image and plotly the explorer, both installed by the extra `perfhistory[charts]`; without it, everything of 0.1.0 works, and `page --check` checks the charts too.
+- **Why:** axes, ticks, legends and log scales are matplotlib's work, and a project with tables alone installs nothing.
+- **Costs:** matplotlib's SVG differs between its versions, so an image is checked by a hash of what it was drawn from, and an image edited by hand is not found; no test compares an image.
+- **Alternatives:** SVG written by hand, as the trends are, with the same bytes on every run, a byte-for-byte check and no dependency, at the cost of axes, ticks and text layout of `perfhistory`'s own; the user chose matplotlib with that in view.
+
+## 2026-12-02: The explorer is a command, and is not committed
+
+- **Decided:** `perfhistory explorer` writes the explorer; `record` and `page` do not, and no command checks it.
+- **Why:** it holds plotly's script, of several megabytes, and is every number of the history again.
+- **Costs:** it is as old as its last run.
+- **Alternatives:** writing it with every `record`, which asks plotly of every project that has `explorer` set; a page that loads a pinned plotly.js from its CDN, with an integrity hash, which needs no package and is small enough to commit, but can't be read without the network and trusts a third server, where the extra already exists for matplotlib.
+
+## 2026-12-02: A time is expected to come with an interval and its samples
+
+- **Decided:** a time, a metric whose name ends with `_ns`, is expected to come with an interval and with its key's `samples`, ten at least; collecting warns of each that does not, and stops nothing.
+  A source's `min_samples` changes the ten, and a source with `min_samples = 1` is asked for nothing.
+- **Why:** `perfhistory` measures nothing, so the one thing it can know of a measurement is what came with it; a time with no interval says nothing of its noise, and one of a few samples little.
+  A time is found by its name because a default format and a chart's unit already are, so no setting names the metrics to check, and counts and sizes, which are exact, are asked for nothing.
+  The check is on unless a source turns it down, since a project that must ask for a warning does not get it; it is a source's because a source is one harness's run, and a project with criterion's times may also time one long run once.
+  One warning names the first key and counts the others, so a records program with no interval gives a line and not one for each key.
+- **Costs:** a project whose records program prints a time alone is warned at every `report`, `record` and `compare --baseline` until the program prints more or its source says `min_samples = 1`; a time whose name does not end with `_ns` is not checked; ten is one number for every harness.
+- **Alternatives:** an error, which would stop a project from recording what it has; a setting that names the metrics to check; a setting of the whole file, which can't tell a harness's samples from one long run; a warning for each key.
+
+## 2026-12-02: `samples` is a metric of its key, recorded as any other
+
+- **Decided:** the number of samples is the metric `samples` of a key, as `elements` is: the criterion reader gives it from `sample.json`, a records program prints it, and the history records it; collecting divides nothing by it and it by nothing, and `compare` has no row of it.
+- **Why:** a records text has a key, a metric and a value and no place for more, and `elements` already says something of a key in a metric; recorded, the history says how well each entry was measured and not only what was.
+  `compare` passes it over because hyperfine and pytest-benchmark choose their number of runs by the clock, so it differs between two runs of the same code, and would be a row for every key.
+- **Costs:** a row more for each timed key of each entry; the explorer has a view of it; one number for a key, so two sources that each time one key can't both give it.
+  The sample project of the tests and of the specification's worked example has no `sample.json`, and its criterion source says `min_samples = 1`, so that every test of 0.1 compares what it compared.
+- **Alternatives:** a metric for each time, as `time_ns_samples`; a sixth field of a record, which every reader of the format would have to learn; a count that collecting checks and drops, which keeps the history as it was and loses what it would say.
+
+## 2026-12-02: A project states its noise, and `compare` reads a change against it
+
+- **Decided:** the settings' `noise` gives a metric the percent by which it differs between two runs of the same code on the project's machine.
+  `compare` marks a change of that size or less `(within noise)`, and collecting warns of an interval that is wider.
+  The skill measures it with a second run of the code just recorded, and nothing warns of a project that states none.
+- **Why:** a harness's interval is of one run, and two runs of the same code differ by more: criterion can give an interval of half a percent for a time that moves by three between runs.
+  So `(intervals overlap)` is too weak a test of whether a change is real, and only the project's machine knows the right one.
+  It is in percent, as `compare` prints a change, so the number read off one is the number written in the other.
+- **Costs:** a number that a person measures and that goes stale when the machine changes; one noise for a metric, though a benchmark of nanoseconds is noisier than one of seconds; a project with none is told nothing, where a warning would have asked every project of 0.1 for one.
+- **Alternatives:** a default, as five percent, which is wrong for most machines in one direction or the other; a noise estimated from the history, whose entries differ because the code did; a noise for each table or key, which the roadmap keeps as proposed; a command that runs the benchmarks twice and writes the setting, for what `run` and `compare --baseline` already show; a warning when a time has no noise.
+
+## 2026-12-02: An interval is a 95% confidence interval, and the example programs give one
+
+- **Decided:** the interval of a time is where its value is expected to be: `hyperfine_records.py` and `pytest_benchmark_records.py` print the mean with 1.96 standard errors to either side, where they printed the least and the greatest time, and the number of runs as `samples`.
+- **Why:** criterion's interval is a 95% confidence interval, and one meaning for every source lets one width be read against the noise, and lets `(intervals overlap)` mean one thing; the least and the greatest of ten runs are far wider, and the greatest is whatever else the machine did.
+- **Costs:** 1.96 is the normal distribution's, a little narrow for few samples, about an eighth at ten; a project that copied a program of 0.1 keeps its least and greatest until it copies again, and its column's head should then say `95% interval`.
+- **Alternatives:** a setting of a source that says which kind its interval is, and a width check for one kind alone; Student's t from a table in each program, thirty numbers more in a file meant to be copied and read; a bootstrap, as criterion's, which needs a seed to print the same twice.
+
+## 2026-12-02: `perfhistory` does not look at the machine
+
+- **Decided:** no command reads the machine's load, its power or its CPU's frequency; the skill asks the user for a steady machine, and the page's "Machine" says how a run is kept steady.
+- **Why:** each is read another way on each platform, and some nowhere: WSL has no governor to read.
+  A check that can't be made on the maintainer's own machine would be tested on none, and one that warns on every run is not read; the noise, measured, says what such a check would guess at.
+- **Costs:** a run on a busy machine is found only by its wide intervals, or by `compare`.
+- **Alternatives:** the load average before `run`, on the platforms that have one, which the roadmap keeps as proposed.
+
 ## 2026-12-02: One rule for the paths written
 
 - **Decided:** the paths that a command writes or must leave are a list of places, and no place is another, another's `.tmp` file, or inside either, but for a page, a history or `perfhistory.toml` inside `trends`.

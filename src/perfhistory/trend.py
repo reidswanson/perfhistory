@@ -39,15 +39,24 @@ def trend_svg(points: Sequence[float]) -> str:
 
 def trend_path(settings: Settings, key: str, metric: str) -> str:
     """The path of the trend image of a key's metric, relative to the root."""
-    return posixpath.join(settings.trends, f"{slug(key)}.{metric}.svg")
+    return posixpath.join(settings.images, f"{slug(key)}.{metric}.svg")
 
 
 def trend_link(settings: Settings, key: str, metric: str) -> str:
     """The link to the trend image of a key's metric, relative to the page."""
+    return page_link(settings, trend_path(settings, key, metric))
+
+
+def page_link(settings: Settings, path: str) -> str:
+    """The link to a file below the root, by its path relative to the root, from the page.
+
+    `docs/spec.md`, "The trends" and "The image": the path relative to the page's directory,
+    with `/` between its parts.
+    """
     # both paths are below the root: given a leading "/", relpath needs no current directory,
     # which it would otherwise ask for, and which may have been removed
     page_directory = "/" + posixpath.dirname(settings.page)
-    return posixpath.relpath("/" + trend_path(settings, key, metric), page_directory)
+    return posixpath.relpath("/" + path, page_directory)
 
 
 def trend_cell(settings: Settings, history: History) -> Callable[[str, str], str]:

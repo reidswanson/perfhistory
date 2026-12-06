@@ -4,6 +4,21 @@ Status: **record**.
 
 Finished tasks, newest first, under the version that has them.
 
+- **0.2.0**, 2026-12-05: charts and an explorer ([the specification](../spec.md#charts)).
+  A `[[chart]]` of the settings draws a table's metrics as an image in the page, along the entries or along the table's `over` texts: a color for each line, a dash for each metric of up to three, a panel for each row, column, `over` text or metric with `panels`, on one y-axis or with `share_y = false` each on its own, and a band for the chart or for each label.
+  `page --check` checks each image by a hash of what it was drawn from.
+  `record` warns of a point outside its band, but for a band of two equal numbers, which is a reference line, and of a chart with no point.
+  `perfhistory explorer` writes one HTML file of every table's metrics over the entries.
+  Both need the extra `perfhistory[charts]`, which installs matplotlib and plotly; without it everything else works as before.
+  **Breaking:** the setting `trends` is now `images`, the directory of the trend images and the chart images, and its default is `images` beside the page, where it was `trend`: a project renames the key, and one that gave none moves its directory or names it; the old key is the error `trends is named images since 0.2.0`.
+  **Breaking:** a row's or a column's `key`, and a text of `over`, holds no `*`, which a chart's label shows for an `over` text: a project whose key holds one renames it, and is refused with `{where} must be a key with no "*"` or `{where} must be a list of texts with no "*"` until it does.
+  **Breaking:** the metric `samples` now has a meaning, the number of its key's measurements, as `elements` is the number of its elements: collecting refuses one that is not a whole number above 0, and a project that used the name for something else renames its metric.
+  The messages that named `trends` name `images`, and `a trend image's path` reads `an image's path`.
+  The page's error for a region of an unknown id now reads `no table, block or chart has the id {id}`.
+  A time, a metric whose name ends with `_ns`, is now expected to come with an interval and with its key's `samples`, ten at least: collecting warns of each that does not, and a source's `min_samples` says what it asks, 1 for nothing ([the specification](../spec.md#what-a-time-comes-with)).
+  The criterion reader gives `samples` from `sample.json`, and the two programs of `examples/` print it, with a 95% confidence interval of the mean where they printed the least and the greatest time.
+  `noise` in the settings states how far a metric differs between two runs of the same code, in percent: `compare` marks a change of that size or less `(within noise)`, and collecting warns of an interval that is wider.
+  `compare` has no row for `samples`.
 - **0.1.1**, 2026-12-02: one rule keeps the paths written apart, in the place of a list of pairs ([the specification](../spec.md#the-rules)): no place is another, or another's `.tmp` file, or inside either.
   It refuses what the list refused; a path that is `perfhistory.toml` or a `.tmp` file, and an artifact's `to` that is `trends`, are now reported as `the same path as` it, and which of two faults is reported first may differ.
 - **0.1.0**, 2026-12-02: the first version ([the specification](../spec.md)): a project's `perfhistory.toml` names its sources, tables, blocks and artifacts; readers for criterion, gungraun and records, and two programs that make records of hyperfine's and pytest-benchmark's results; a history of entries, each with its machine; the page's tables, plain and pivot, and blocks, and the latest entry and the list of entries, filled from the history; a trend image for each row; a run compared with the latest entry before it is recorded; and the commands `init`, `run`, `report`, `record`, `page`, `compare` and `rename`; with the skill `add-benchmarks`.

@@ -4,15 +4,29 @@ import os
 import re
 import shutil
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
 
 import pytest
-from support import CRITERION_FIRST, EXPECTED, edit_json, files
+from support import (
+    CHART,
+    CRITERION_FIRST,
+    EXPECTED,
+    NEEDS_MATPLOTLIB,
+    SAMPLE_ROOT,
+    edit_json,
+    files,
+    without_matplotlib,
+)
 
+from perfhistory import draw
+from perfhistory import explorer as explorer_module
+from perfhistory.charts import chart_hash, chart_model
 from perfhistory.cli import main
+from perfhistory.explorer import explorer_data, explorer_page
 from perfhistory.history import History, load_history
 from perfhistory.settings import load_settings
 
@@ -20,9 +34,9 @@ AFTER = (EXPECTED / "benchmarks.md").read_text(encoding="utf-8")
 
 PAGE = "docs/benchmarks.md"
 HISTORY = "docs/history.csv"
-TRENDS = "docs/trend"
+IMAGES = "docs/trend"
 
-COMMANDS = ("init", "run", "report", "record", "page", "compare", "rename")
+COMMANDS = ("init", "run", "report", "record", "page", "compare", "rename", "explorer")
 
 # The line of the version, from the package's installed metadata, where `pyproject.toml` puts it
 # (docs/spec.md, "The command").
@@ -269,8 +283,19 @@ COMMANDS_WITH_A_ROOT = [
     ["compare"],
     ["compare", "--baseline", "other"],
     ["rename", "query/t4/small", "query/t4/x"],
+    ["explorer"],
 ]
-COMMAND_IDS = ["run", "report", "record", "page", "page-check", "compare", "compare-run", "rename"]
+COMMAND_IDS = [
+    "run",
+    "report",
+    "record",
+    "page",
+    "page-check",
+    "compare",
+    "compare-run",
+    "rename",
+    "explorer",
+]
 
 
 @pytest.mark.parametrize("args", COMMANDS_WITH_A_ROOT, ids=COMMAND_IDS)
@@ -397,10 +422,10 @@ def test_record(
     assert output.err == FIRST_WARNINGS
     assert (sample / HISTORY).read_bytes() == (EXPECTED / "history.csv").read_bytes()
     assert (sample / PAGE).read_bytes() == (EXPECTED / "benchmarks.md").read_bytes()
-    images = sorted(p.name for p in (sample / TRENDS).iterdir())
+    images = sorted(p.name for p in (sample / IMAGES).iterdir())
     assert images == sorted(p.name for p in (EXPECTED / "trend").iterdir())
     for name in images:
-        assert (sample / TRENDS / name).read_bytes() == (EXPECTED / "trend" / name).read_bytes()
+        assert (sample / IMAGES / name).read_bytes() == (EXPECTED / "trend" / name).read_bytes()
     assert (sample / "docs/bounds.tsv").read_bytes() == (sample / "target/bounds.tsv").read_bytes()
 
 
@@ -424,7 +449,7 @@ def test_record_checks_the_page_first(
     assert files(sample) == before
     assert not (sample / HISTORY).exists()
     assert not (sample / "docs/bounds.tsv").exists()
-    assert not (sample / TRENDS).exists()
+    assert not (sample / IMAGES).exists()
 
 
 def test_record_warns_only_after_the_check(
@@ -530,16 +555,16 @@ def test_record_keeps_the_entry_when_a_block_fails(
     assert (sample / HISTORY).read_bytes() == (EXPECTED / "history.csv").read_bytes()
     assert (sample / "docs/bounds.tsv").read_bytes() == (sample / "target/bounds.tsv").read_bytes()
     assert (sample / PAGE).read_bytes() == sample_page
-    assert not (sample / TRENDS).exists()
+    assert not (sample / IMAGES).exists()
     # the block put right, `page` fills the page and writes the trends
     (sample / "words.py").write_bytes(words)
     images = sorted(p.name for p in (EXPECTED / "trend").iterdir())
     assert perfhistory(capsys, "page") == Output(
-        0, f"wrote {PAGE}\n" + "".join(f"wrote {TRENDS}/{name}\n" for name in images), ""
+        0, f"wrote {PAGE}\n" + "".join(f"wrote {IMAGES}/{name}\n" for name in images), ""
     )
     assert (sample / PAGE).read_bytes() == (EXPECTED / "benchmarks.md").read_bytes()
     for name in images:
-        assert (sample / TRENDS / name).read_bytes() == (EXPECTED / "trend" / name).read_bytes()
+        assert (sample / IMAGES / name).read_bytes() == (EXPECTED / "trend" / name).read_bytes()
 
 
 def test_record_warns_of_another_machine(
@@ -762,13 +787,13 @@ def test_page(
     change(sample / PAGE, "Between, changed.\n", "Between.\n")
     # `page` writes the trends too, and names each that was stale, in sorted order: here not the
     # order the table shows them in, which has `query-top10-small` before `query-t4-large`
-    large = sample / TRENDS / "query-t4-large.time_ns.svg"
-    top10 = sample / TRENDS / "query-top10-small.time_ns.svg"
+    large = sample / IMAGES / "query-t4-large.time_ns.svg"
+    top10 = sample / IMAGES / "query-top10-small.time_ns.svg"
     large.unlink()
     top10.write_text("<svg/>\n", encoding="utf-8")
     assert perfhistory(capsys, "page") == Output(
         0,
-        f"{PAGE} is up to date\nwrote {TRENDS}/{large.name}\nwrote {TRENDS}/{top10.name}\n",
+        f"{PAGE} is up to date\nwrote {IMAGES}/{large.name}\nwrote {IMAGES}/{top10.name}\n",
         "",
     )
     for image in (large, top10):
@@ -777,7 +802,7 @@ def test_page(
     change(sample / PAGE, "| 336 ns |", "| 1 ns |")
     large.unlink()
     assert perfhistory(capsys, "page") == Output(
-        0, f"wrote {PAGE}\nwrote {TRENDS}/{large.name}\n", ""
+        0, f"wrote {PAGE}\nwrote {IMAGES}/{large.name}\n", ""
     )
     assert (sample / PAGE).read_bytes() == (EXPECTED / "benchmarks.md").read_bytes()
     assert large.read_bytes() == (EXPECTED / "trend" / large.name).read_bytes()
@@ -805,8 +830,8 @@ def test_page_check(
     )
     assert (sample / PAGE).read_bytes() == edited
     # the page is named before a stale trend
-    large = sample / TRENDS / "query-t4-large.time_ns.svg"
-    top10 = sample / TRENDS / "query-top10-small.time_ns.svg"
+    large = sample / IMAGES / "query-t4-large.time_ns.svg"
+    top10 = sample / IMAGES / "query-top10-small.time_ns.svg"
     large.unlink()
     assert perfhistory(capsys, "page", "--check") == Output(
         1, "", f"error: {PAGE} {NOT_UP_TO_DATE}\n"
@@ -815,12 +840,12 @@ def test_page_check(
     shutil.copyfile(EXPECTED / "benchmarks.md", sample / PAGE)
     top10.write_text("<svg/>\n", encoding="utf-8")
     assert perfhistory(capsys, "page", "--check") == Output(
-        1, "", f"error: {TRENDS}/query-t4-large.time_ns.svg {NOT_UP_TO_DATE}\n"
+        1, "", f"error: {IMAGES}/query-t4-large.time_ns.svg {NOT_UP_TO_DATE}\n"
     )
     assert not large.exists()
     shutil.copyfile(EXPECTED / "trend" / large.name, large)
     assert perfhistory(capsys, "page", "--check") == Output(
-        1, "", f"error: {TRENDS}/query-top10-small.time_ns.svg {NOT_UP_TO_DATE}\n"
+        1, "", f"error: {IMAGES}/query-top10-small.time_ns.svg {NOT_UP_TO_DATE}\n"
     )
     assert top10.read_text(encoding="utf-8") == "<svg/>\n"
     # it runs the blocks
@@ -968,6 +993,60 @@ def test_compare_with_a_run(
     )
 
 
+# The warnings of collecting the fixture `second` for the baseline `second`, but for the noise's.
+SECOND_WARNINGS = (
+    "warning: skipped extra: in no table\n"
+    "warning: the counts of query/t4/large are not of the baseline second\n"
+    "warning: the counts of query/missing/small are not of the baseline second\n"
+    "warning: the counts of query/t4/small are not of the baseline second\n"
+    "warning: skipped query/missing/small: in no table\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("noise", "change", "wider"),
+    [
+        ("20", "-10.7% (within noise)", ""),
+        # passes at the stub, which ignores the noise; kept so that a `compare` that marks every
+        # change once a noise is given is found
+        (
+            "1",
+            "-10.7%",
+            "warning: time_ns: an interval wider than the noise of 1% "
+            "for query/t4/small and 1 more\n",
+        ),
+    ],
+)
+def test_compare_reads_the_noise(
+    noise: str,
+    change: str,
+    wider: str,
+    second: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # docs/spec.md, "Comparing": the settings' noise, in each of the three forms; a change of
+    # 10.7% is within a noise of 20 and not of 1. Collecting `second` for `--baseline` warns, of a
+    # noise of 1 and not of 20, of `query/t4/small`'s 295 to 305 ns about 300 (`10 * 50 > 300`)
+    # and `query/top10/small`'s 1.34 to 1.37 µs about 1.35 (`30 * 50 > 1350`), and not of
+    # `query/t4/large`'s 24.94 to 25.3 ms about 25.1 (`0.36 * 50 < 25.1`) (docs/spec.md, "What a
+    # time comes with")
+    monkeypatch.chdir(second)
+    change_settings(
+        second,
+        'images = "docs/trend"\n',
+        f'images = "docs/trend"\nnoise = {{ time_ns = {noise} }}\n',
+    )
+    row = f"| `query/t4/small` | time_ns | 336 ns | 300 ns | {change} |\n"
+    record_first(capsys)
+    output = perfhistory(capsys, "compare", "--baseline", "second")
+    assert output == Output(0, COMPARE_HEAD + row, SECOND_WARNINGS + wider)
+    record_second(capsys)
+    expected = Output(0, COMPARE_HEAD + row, "")
+    assert perfhistory(capsys, "compare", "first", "second") == expected
+    assert perfhistory(capsys, "compare") == expected
+
+
 # rename
 
 RENAMED_SMALL = (
@@ -1026,7 +1105,7 @@ def test_rename(
     assert (second / PAGE).read_text(encoding="utf-8") == page_with(
         SEARCH_HEAD + RENAMED_SMALL + TOP10_SMALL
     )
-    assert (second / TRENDS / "query-threshold4-small.time_ns.svg").read_text(encoding="utf-8") == (
+    assert (second / IMAGES / "query-threshold4-small.time_ns.svg").read_text(encoding="utf-8") == (
         '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20" viewBox="0 0 80 20">'
         '<polyline points="3.0,3.0 77.0,17.0" fill="none" stroke="#888888" stroke-width="1.2"/>'
         '<circle cx="77.0" cy="17.0" r="2.2" fill="#888888"/></svg>\n'
@@ -1144,3 +1223,712 @@ def test_an_error_is_printed_once(
         1, "", "error: perfhistory.toml: unknown key color\n"
     )
     assert files(sample) == before
+
+
+# charts (docs/spec.md, "The image", and "The command")
+
+IMAGE = f"{IMAGES}/times.svg"
+LOG_ERROR = "the chart times is log, and time_ns of query/t4/small is 0 at first"
+NO_POINT = "warning: the chart times has no point\n"
+
+
+def add_chart(root: Path, *lines: str, id: str = "times", metric: str = "time_ns") -> None:
+    """Appends a chart of the table `search` to the settings, each line after it, and its region
+    to the page; `CHART` itself with the defaults, as the sample with a chart has it."""
+    text = CHART.replace('id = "times"', f'id = "{id}"').replace("time_ns", metric)
+    settings = root / "perfhistory.toml"
+    settings.write_text(
+        settings.read_text(encoding="utf-8") + text + "".join(f"{line}\n" for line in lines),
+        encoding="utf-8",
+    )
+    page = root / PAGE
+    region = f"<!-- perfhistory:begin {id} -->\n\n<!-- perfhistory:end {id} -->\n"
+    page.write_text(page.read_text(encoding="utf-8") + region, encoding="utf-8")
+
+
+def append_settings(root: Path, line: str) -> None:
+    """Appends a line to the settings: to the last chart, when they end with one."""
+    settings = root / "perfhistory.toml"
+    settings.write_text(settings.read_text(encoding="utf-8") + f"{line}\n", encoding="utf-8")
+
+
+def chart_image(root: Path, id: str = "times") -> bytes:
+    """The image of the chart `id` that the history gives: `draw` of its model, then its hash."""
+    settings = load_settings(root)
+    [chart] = [c for c in settings.charts if c.id == id]
+    model = chart_model(settings, history(root), chart)
+    assert model is not None
+    return f"{draw.draw(model)}<!-- perfhistory:{chart_hash(model)} -->\n".encode()
+
+
+def chart_filled(id: str = "times") -> str:
+    """The region of the chart `id`, filled with its link."""
+    return (
+        f"<!-- perfhistory:begin {id} -->\n\n![{id}](trend/{id}.svg)\n\n"
+        f"<!-- perfhistory:end {id} -->\n"
+    )
+
+
+def zero_small(root: Path, baseline: str) -> None:
+    """Makes the mean of `query/t4/small` in criterion's baseline 0, so its `time_ns` is 0."""
+    estimates = root / f"target/criterion/query/t4/small/{baseline}/estimates.json"
+    edit_json(estimates, lambda data: data["mean"].update(point_estimate=0.0))
+
+
+def record_args(entry_id: str, text: str, date: str, machine: str = "box") -> list[str]:
+    """The arguments of `record`, with a date and a machine."""
+    return ["record", entry_id, text, "--date", date, "--machine", machine]
+
+
+FIRST_ARGS = record_args("first", "The first entry", "2026-11-27 10:00")
+SECOND_ARGS = record_args("second", "Faster", "2026-11-28 10:00")
+# On another machine, so that the warning of the machine would be due after the checks.
+SECOND_OTHER_ARGS = record_args("second", "Faster", "2026-11-28 10:00", "other")
+
+
+def test_record_draws_the_chart(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    add_chart(sample)
+    assert record_first(capsys).err == FIRST_WARNINGS
+    assert (sample / PAGE).read_text(encoding="utf-8") == AFTER + chart_filled()
+    # of a model that holds the new entry
+    settings = load_settings(sample)
+    model = chart_model(settings, history(sample), settings.charts[0])
+    assert model is not None
+    assert model.xs == ("first",)
+    assert (sample / IMAGE).read_bytes() == chart_image(sample)
+    # recording the id again draws its entry once
+    output = record_first(capsys)
+    assert own_warnings(output.err) == ["warning: replacing the entry first"]
+    model = chart_model(settings, history(sample), settings.charts[0])
+    assert model is not None
+    assert model.xs == ("first",)
+    assert (sample / IMAGE).read_bytes() == chart_image(sample)
+
+
+def test_record_checks_the_history_as_it_will_be(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the entry it replaces is not in it: its 0 is no error of a log chart
+    monkeypatch.chdir(sample)
+    add_chart(sample)
+    zero_small(sample, "first")
+    record_first(capsys)
+    append_settings(sample, 'y_scale = "log"')
+    shutil.copyfile(
+        SAMPLE_ROOT / "target/criterion/query/t4/small/first/estimates.json",
+        sample / "target/criterion/query/t4/small/first/estimates.json",
+    )
+    record_first(capsys)
+    assert (sample / IMAGE).read_bytes() == chart_image(sample)
+
+
+def without_region(root: Path, id: str) -> None:
+    """Takes the region `id` out of the page, with the line break after its end line."""
+    page = root / PAGE
+    text = page.read_text(encoding="utf-8")
+    begin = text.index(f"<!-- perfhistory:begin {id} -->")
+    end = f"<!-- perfhistory:end {id} -->\n"
+    page.write_text(text[:begin] + text[text.index(end) + len(end) :], encoding="utf-8")
+
+
+def test_record_checks_the_charts(
+    second: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(second)
+    add_chart(second, 'y_scale = "log"')
+    record_first(capsys)
+    # a model's error: the history, the page, the images and the artifacts are as they were,
+    # and no warning is printed, though the machine's would be due after the checks
+    zero_small(second, "second")
+    (second / "target/bounds.tsv").write_text("changed\n", encoding="utf-8")
+    before = files(second)
+    output = perfhistory(capsys, *SECOND_OTHER_ARGS)
+    assert output.status == 1
+    assert output.out == ""
+    message = "the chart times is log, and time_ns of query/t4/small is 0 at second"
+    assert own_warnings(output.err) == [f"error: {message}"]
+    assert files(second) == before
+    # the page is checked before the charts
+    without_region(second, "search")
+    before = files(second)
+    output = perfhistory(capsys, *SECOND_OTHER_ARGS)
+    assert output.status == 1
+    assert output.out == ""
+    assert own_warnings(output.err) == [f"error: {PAGE}: no region for search"]
+    assert files(second) == before
+
+
+def test_record_needs_matplotlib(
+    second: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(second)
+    add_chart(second)
+    record_first(capsys)
+    (second / "target/bounds.tsv").write_text("changed\n", encoding="utf-8")
+    before = files(second)
+    without_matplotlib(monkeypatch)
+    # no warning is printed, though the machine's would be due after the checks
+    output = perfhistory(capsys, *SECOND_OTHER_ARGS)
+    assert output.status == 1
+    assert output.out == ""
+    assert own_warnings(output.err) == [f"error: {NEEDS_MATPLOTLIB}"]
+    assert files(second) == before
+
+
+def test_record_reports_a_run_with_no_result_before_the_charts(
+    second: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # docs/spec.md, "The command": a run with no result is reported once the page is checked,
+    # before the charts are and before any warning; recording `first` again would leave its
+    # chart stale, which needs matplotlib, and the machine's warning would be due
+    monkeypatch.chdir(second)
+    add_chart(second)
+    record_first(capsys)
+    record_second(capsys)
+    settings = second / "perfhistory.toml"
+    text = settings.read_text(encoding="utf-8")
+    sources = text[text.index("[[source]]") : text.index("[[table]]")]
+    change_settings(second, sources, '[[source]]\nreader = "records"\npath = "target/none.tsv"\n\n')
+    (second / "target/none.tsv").write_text("", encoding="utf-8")
+    before = files(second)
+    without_matplotlib(monkeypatch)
+    output = perfhistory(capsys, *record_args("first", "Again", "2026-11-29 10:00", "other"))
+    assert output == Output(1, "", "error: no result to record for first\n")
+    assert files(second) == before
+
+
+def outside(key: str, value: str) -> str:
+    """The warning of a point of `time_ns` at `first` outside the band of the chart `banded`."""
+    return f"warning: time_ns of {key} is {value} at first, outside the band of the chart banded"
+
+
+def test_record_warns_of_the_charts(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a chart with no point, before one with a band, in the settings' order: the warnings of the
+    # bands come first all the same
+    monkeypatch.chdir(sample)
+    add_chart(sample, metric="cpu_ns")
+    add_chart(sample, "band = [1, 2]", id="banded")
+    assert own_warnings(record_first(capsys).err) == [
+        outside("query/t4/small", "336"),
+        outside("query/top10/small", "1350"),
+        outside("query/t4/large", "25100000"),
+        NO_POINT.removesuffix("\n"),
+    ]
+    # after the other three, of the history as it was
+    shutil.rmtree(sample / "target/criterion/query/top10/small/first")
+    output = record_first(capsys, machine="other")
+    assert own_warnings(output.err) == [
+        "warning: replacing the entry first",
+        "warning: the latest entry was measured on box and this one on other",
+        "warning: time_ns of query/top10/small was in the latest entry and has no result now",
+        "warning: elements of query/top10/small was in the latest entry and has no result now",
+        outside("query/t4/small", "336"),
+        outside("query/t4/large", "25100000"),
+        NO_POINT.removesuffix("\n"),
+    ]
+
+
+def test_record_warns_of_the_values_as_recorded(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 336.0000001 is outside the band, but the history holds it as 336, which is inside it
+    monkeypatch.chdir(sample)
+    add_chart(sample, 'band = { "query/t4/small" = [1, 336] }')
+    estimates = sample / "target/criterion/query/t4/small/first/estimates.json"
+    edit_json(estimates, lambda data: data["mean"].update(point_estimate=5376.0000016))
+    assert record_first(capsys).err == FIRST_WARNINGS
+    [result] = [r for r in history(sample).entries[0].results if r.key == "query/t4/small"]
+    assert result.metrics["time_ns"].value == 336
+
+
+def test_page_writes_the_charts(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # two charts, whose images sort before and after the trend images
+    monkeypatch.chdir(sample)
+    add_chart(sample)
+    add_chart(sample, id="plot")
+    record_first(capsys)
+    for name in ("times.svg", "plot.svg", "query-t4-large.time_ns.svg"):
+        (sample / IMAGES / name).unlink()
+    (sample / IMAGES / "query-top10-small.time_ns.svg").write_text("<svg/>\n", encoding="utf-8")
+    assert perfhistory(capsys, "page") == Output(
+        0,
+        f"{PAGE} is up to date\n"
+        f"wrote {IMAGES}/plot.svg\n"
+        f"wrote {IMAGES}/query-t4-large.time_ns.svg\n"
+        f"wrote {IMAGES}/query-top10-small.time_ns.svg\n"
+        f"wrote {IMAGES}/times.svg\n",
+        "",
+    )
+    assert (sample / IMAGE).read_bytes() == chart_image(sample)
+    assert (sample / IMAGES / "plot.svg").read_bytes() == chart_image(sample, "plot")
+    assert perfhistory(capsys, "page") == Output(0, f"{PAGE} is up to date\n", "")
+    # without matplotlib, with no chart stale: matplotlib is needed only to draw a stale chart
+    without_matplotlib(monkeypatch)
+    assert perfhistory(capsys, "page") == Output(0, f"{PAGE} is up to date\n", "")
+
+
+def test_page_needs_matplotlib(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    add_chart(sample)
+    record_first(capsys)
+    # the page, a trend image and the chart image all stale: nothing is written
+    change(sample / PAGE, "| 336 ns |", "| 1 ns |")
+    (sample / IMAGES / "query-t4-large.time_ns.svg").unlink()
+    (sample / IMAGE).unlink()
+    before = files(sample)
+    without_matplotlib(monkeypatch)
+    assert perfhistory(capsys, "page") == Output(1, "", f"error: {NEEDS_MATPLOTLIB}\n")
+    assert files(sample) == before
+
+
+def test_page_reports_the_page_before_a_chart(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    add_chart(sample)
+    zero_small(sample, "first")
+    record_first(capsys)
+    append_settings(sample, 'y_scale = "log"')
+    page = (sample / PAGE).read_bytes()
+    without_region(sample, "search")
+    before = files(sample)
+    assert perfhistory(capsys, "page") == Output(1, "", f"error: {PAGE}: no region for search\n")
+    assert files(sample) == before
+    (sample / PAGE).write_bytes(page)
+    before = files(sample)
+    assert perfhistory(capsys, "page") == Output(1, "", f"error: {LOG_ERROR}\n")
+    assert files(sample) == before
+
+
+def test_page_warns_of_a_chart_with_no_point(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    add_chart(sample)
+    record_first(capsys)
+    # a point outside its band is not warned of
+    append_settings(sample, "band = [1, 2]")
+    assert perfhistory(capsys, "page") == Output(0, f"{PAGE} is up to date\nwrote {IMAGE}\n", "")
+    # its region is emptied, and its image left as it is
+    image = (sample / IMAGE).read_bytes()
+    change_settings(sample, 'metric = "time_ns"\nband', 'metric = "cpu_ns"\nband')
+    assert perfhistory(capsys, "page") == Output(0, f"wrote {PAGE}\n", NO_POINT)
+    assert (sample / PAGE).read_text(encoding="utf-8") == AFTER + (
+        "<!-- perfhistory:begin times -->\n\n<!-- perfhistory:end times -->\n"
+    )
+    assert (sample / IMAGE).read_bytes() == image
+    assert perfhistory(capsys, "page") == Output(0, f"{PAGE} is up to date\n", NO_POINT)
+
+
+def restore_older(root: Path, capsys: pytest.CaptureFixture[str], *names: str) -> None:
+    """Records `second`, then puts back the images `names` as they were after `first` alone."""
+    older = {name: (root / IMAGES / name).read_bytes() for name in names}
+    record_second(capsys)
+    for name, data in older.items():
+        (root / IMAGES / name).write_bytes(data)
+
+
+# Each case of `page --check`, on the fixture `second`: the chart's id and metric; what is done
+# before the entry `first` is recorded, and after it; whether matplotlib is installed; and what
+# the check prints.
+PAGE_CHECKS = [
+    pytest.param(
+        ("times", "time_ns"),
+        None,
+        lambda root, capsys: perfhistory(capsys, "page"),
+        True,
+        Output(0, f"{PAGE} is up to date\n", ""),
+        id="up-to-date",
+    ),
+    pytest.param(
+        ("times", "time_ns"),
+        None,
+        lambda root, capsys: restore_older(root, capsys, "times.svg"),
+        True,
+        Output(1, "", f"error: {IMAGE} {NOT_UP_TO_DATE}\n"),
+        id="another-entry",
+    ),
+    pytest.param(
+        ("times", "time_ns"),
+        None,
+        lambda root, capsys: restore_older(root, capsys, "times.svg", "query-t4-small.time_ns.svg"),
+        True,
+        Output(1, "", f"error: {IMAGES}/query-t4-small.time_ns.svg {NOT_UP_TO_DATE}\n"),
+        id="a-trend-image-sorted-first",
+    ),
+    pytest.param(
+        ("plot", "time_ns"),
+        None,
+        lambda root, capsys: restore_older(root, capsys, "plot.svg", "query-t4-small.time_ns.svg"),
+        True,
+        Output(1, "", f"error: {IMAGES}/plot.svg {NOT_UP_TO_DATE}\n"),
+        id="a-chart-image-sorted-first",
+    ),
+    pytest.param(
+        ("times", "time_ns"),
+        None,
+        lambda root, capsys: None,
+        False,
+        Output(0, f"{PAGE} is up to date\n", ""),
+        id="without-matplotlib",
+    ),
+    pytest.param(
+        ("times", "time_ns"),
+        None,
+        lambda root, capsys: restore_older(root, capsys, "times.svg"),
+        False,
+        Output(1, "", f"error: {IMAGE} {NOT_UP_TO_DATE}\n"),
+        id="stale-without-matplotlib",
+    ),
+    pytest.param(
+        ("times", "time_ns"),
+        lambda root: zero_small(root, "first"),
+        lambda root, capsys: append_settings(root, 'y_scale = "log"'),
+        True,
+        Output(1, "", f"error: {LOG_ERROR}\n"),
+        id="a-models-error",
+    ),
+    pytest.param(
+        ("times", "cpu_ns"),
+        None,
+        lambda root, capsys: None,
+        True,
+        Output(0, f"{PAGE} is up to date\n", ""),
+        id="no-point",
+    ),
+    # every point of `first` is outside the band, and none is warned of
+    pytest.param(
+        ("times", "time_ns"),
+        None,
+        lambda root, capsys: (
+            append_settings(root, "band = [1, 2]"),
+            perfhistory(capsys, "page"),
+        ),
+        True,
+        Output(0, f"{PAGE} is up to date\n", ""),
+        id="a-point-outside-its-band",
+    ),
+]
+
+
+@pytest.mark.parametrize(("chart", "before", "after", "matplotlib", "expected"), PAGE_CHECKS)
+def test_page_check_with_a_chart(
+    second: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    chart: tuple[str, str],
+    before: Callable[[Path], None] | None,
+    after: Callable[[Path, pytest.CaptureFixture[str]], object],
+    matplotlib: bool,
+    expected: Output,
+) -> None:
+    monkeypatch.chdir(second)
+    id, metric = chart
+    add_chart(second, id=id, metric=metric)
+    if before is not None:
+        before(second)
+    record_first(capsys)
+    after(second, capsys)
+    if not matplotlib:
+        without_matplotlib(monkeypatch)
+    unchanged = files(second)
+    assert perfhistory(capsys, "page", "--check") == expected
+    assert files(second) == unchanged
+
+
+def test_rename_draws_the_chart(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # every point of `first` is outside the band, and none is warned of
+    monkeypatch.chdir(sample)
+    add_chart(sample, "band = [1, 2]")
+    record_first(capsys)
+    image = (sample / IMAGE).read_bytes()
+    change_settings(sample, 'key = "query/t4/{}"', 'key = "query/threshold4/{}"')
+    assert perfhistory(capsys, "rename", "query/t4/small", "query/threshold4/small") == Output(
+        0, f"renamed query/t4/small to query/threshold4/small in 6 rows of {HISTORY}\n", ""
+    )
+    assert (sample / IMAGE).read_bytes() == chart_image(sample)
+    assert (sample / IMAGE).read_bytes() != image
+
+
+def test_rename_warns_of_a_chart_with_no_point(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    add_chart(sample, metric="cpu_ns")
+    record_first(capsys)
+    assert perfhistory(capsys, "rename", "query/t4/small", "query/t4/x") == Output(
+        0, f"renamed query/t4/small to query/t4/x in 6 rows of {HISTORY}\n", NO_POINT
+    )
+
+
+def test_rename_needs_matplotlib(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    add_chart(sample)
+    record_first(capsys)
+    change_settings(sample, 'key = "query/t4/{}"', 'key = "query/threshold4/{}"')
+    page = (sample / PAGE).read_bytes()
+    images = files(sample / IMAGES)
+    with_matplotlib = draw.has_matplotlib
+    without_matplotlib(monkeypatch)
+    assert perfhistory(capsys, "rename", "query/t4/small", "query/threshold4/small") == Output(
+        1, "", f"error: {NEEDS_MATPLOTLIB}\n"
+    )
+    # the history renamed, and the page and every image as they were
+    keys = {r.key for e in history(sample).entries for r in e.results}
+    assert "query/threshold4/small" in keys and "query/t4/small" not in keys
+    assert (sample / PAGE).read_bytes() == page
+    assert files(sample / IMAGES) == images
+    # `page`, with matplotlib again, writes them
+    monkeypatch.setattr(draw, "has_matplotlib", with_matplotlib)
+    assert perfhistory(capsys, "page") == Output(
+        0,
+        f"wrote {PAGE}\nwrote {IMAGES}/query-threshold4-small.time_ns.svg\nwrote {IMAGE}\n",
+        "",
+    )
+    assert (sample / IMAGE).read_bytes() == chart_image(sample)
+
+
+def test_rename_without_matplotlib_with_no_chart_stale(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `inputs/small` is a key of the hidden table `inputs`, which no chart draws; the block
+    # `words` reads it, so the page changes, and every image is as it was
+    monkeypatch.chdir(sample)
+    add_chart(sample)
+    record_first(capsys)
+    change_settings(sample, 'key = "inputs/small"', 'key = "inputs/tiny"')
+    images = files(sample / IMAGES)
+    without_matplotlib(monkeypatch)
+    assert perfhistory(capsys, "rename", "inputs/small", "inputs/tiny") == Output(
+        0, f"renamed inputs/small to inputs/tiny in 2 rows of {HISTORY}\n", ""
+    )
+    assert files(sample / IMAGES) == images
+    # the page it wrote is what the history gives
+    assert perfhistory(capsys, "page") == Output(0, f"{PAGE} is up to date\n", "")
+
+
+def test_report_writes_no_image(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    add_chart(sample)
+    record_first(capsys)
+    (sample / IMAGE).unlink()
+    before = files(sample)
+    assert perfhistory(capsys, "report", "--baseline", "first").status == 0
+    assert files(sample) == before
+
+
+# explorer (docs/spec.md, "The explorer", and "The command")
+
+EXPLORER = "target/explorer.html"
+
+
+def set_explorer(root: Path) -> None:
+    """Gives the sample's settings `explorer = "target/explorer.html"`."""
+    change_settings(
+        root, 'images = "docs/trend"\n', f'images = "docs/trend"\nexplorer = "{EXPLORER}"\n'
+    )
+
+
+def explorer_of(root: Path) -> bytes:
+    """The explorer of the root's settings and history, with plotly's own script, as its bytes.
+
+    `explorer_data` and `explorer_page` each have tests of their own in `test_explorer.py`.
+    """
+    import plotly.offline
+
+    settings = load_settings(root)
+    data = explorer_data(settings, load_history(root, settings))
+    return explorer_page(data, plotly.offline.get_plotlyjs()).encode("utf-8")
+
+
+def test_explorer(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    set_explorer(sample)
+    record_first(capsys)
+    before = files(sample)
+    assert perfhistory(capsys, "explorer") == Output(0, f"wrote {EXPLORER}\n", "")
+    after = files(sample)
+    # the explorer is the one file written, so no `.tmp` is left beside it
+    assert after.keys() - before.keys() == {EXPLORER}
+    assert {path: after[path] for path in before} == before
+    # the page of the root's settings and history, with plotly's script, whole: UTF-8, `\n` line
+    # ends
+    assert after[EXPLORER] == explorer_of(sample)
+    assert after[EXPLORER].startswith(b"<!doctype html>")
+    assert b'"id":"first"' in after[EXPLORER]
+
+
+def test_explorer_checks_no_chart(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a relative chart whose first point is 0, which `page` refuses: the explorer draws no chart,
+    # so it checks none, and is written
+    monkeypatch.chdir(sample)
+    set_explorer(sample)
+    add_chart(sample)
+    zero_small(sample, "first")
+    record_first(capsys)
+    append_settings(sample, "relative = true")
+    message = "the chart times is relative, and time_ns of query/t4/small is 0 at first"
+    assert perfhistory(capsys, "page") == Output(1, "", f"error: {message}\n")
+    before = files(sample)
+    assert perfhistory(capsys, "explorer") == Output(0, f"wrote {EXPLORER}\n", "")
+    after = files(sample)
+    assert after.keys() - before.keys() == {EXPLORER}
+    assert {path: after[path] for path in before} == before
+    assert after[EXPLORER] == explorer_of(sample)
+
+
+@pytest.mark.parametrize(
+    ("explorer", "entry", "plotly", "message"),
+    [
+        (False, True, True, "perfhistory.toml has no explorer"),
+        (True, False, True, "the history has no entry; record one first"),
+        (True, True, False, "the explorer needs plotly; install perfhistory[charts]"),
+        (False, False, True, "perfhistory.toml has no explorer"),
+        (False, True, False, "perfhistory.toml has no explorer"),
+        (True, False, False, "the history has no entry; record one first"),
+        (False, False, False, "perfhistory.toml has no explorer"),
+    ],
+    ids=[
+        "no-explorer",
+        "no-entry",
+        "no-plotly",
+        "no-explorer-no-entry",
+        "no-explorer-no-plotly",
+        "no-entry-no-plotly",
+        "none",
+    ],
+)
+def test_explorer_errors(
+    explorer: bool,
+    entry: bool,
+    plotly: bool,
+    message: str,
+    sample: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(sample)
+    if explorer:
+        set_explorer(sample)
+    if entry:
+        record_first(capsys)
+    if not plotly:
+        # stands for a machine without the extra
+        monkeypatch.setattr(explorer_module, "has_plotly", lambda: False)
+    before = files(sample)
+    assert perfhistory(capsys, "explorer") == Output(1, "", f"error: {message}\n")
+    assert files(sample) == before
+
+
+def test_explorer_replaces_the_file(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the explorer is written always, whatever was there, and not checked first
+    monkeypatch.chdir(sample)
+    set_explorer(sample)
+    record_first(capsys)
+    (sample / EXPLORER).write_text("an older explorer\n", encoding="utf-8")
+    assert perfhistory(capsys, "explorer") == Output(0, f"wrote {EXPLORER}\n", "")
+    assert (sample / EXPLORER).read_bytes() == explorer_of(sample)
+    assert not (sample / f"{EXPLORER}.tmp").exists()
+
+
+@pytest.mark.parametrize(
+    ("explorer", "written"),
+    [
+        ("out/a/x.html", "out/a/x.html"),
+        # the message names the explorer as the settings give it, its `./` and `//` kept
+        ("./out//x.html", "out/x.html"),
+    ],
+)
+def test_explorer_makes_its_directory(
+    explorer: str,
+    written: str,
+    sample: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(sample)
+    change_settings(
+        sample, 'images = "docs/trend"\n', f'images = "docs/trend"\nexplorer = "{explorer}"\n'
+    )
+    record_first(capsys)
+    assert not (sample / "out").exists()
+    before = files(sample)
+    assert perfhistory(capsys, "explorer") == Output(0, f"wrote {explorer}\n", "")
+    after = files(sample)
+    assert after.keys() - before.keys() == {written}
+    assert after[written].decode().startswith("<!doctype html>")
+
+
+def test_explorer_by_no_other_command(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `record` and `page` write no explorer, and `page --check` does not look for one: each
+    # prints what it prints with no `explorer` set
+    monkeypatch.chdir(sample)
+    set_explorer(sample)
+    assert record_first(capsys).err == FIRST_WARNINGS
+    assert perfhistory(capsys, "page") == Output(0, f"{PAGE} is up to date\n", "")
+    assert perfhistory(capsys, "page", "--check") == Output(0, f"{PAGE} is up to date\n", "")
+    assert not (sample / EXPLORER).exists()
+
+
+def test_explorer_in_the_root(
+    sample: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the explorer is written below the root, and not below the current directory: run from the
+    # root's docs/, and with --root from elsewhere
+    monkeypatch.chdir(sample)
+    set_explorer(sample)
+    record_first(capsys)
+    before = files(sample)
+    monkeypatch.chdir(sample / "docs")
+    assert perfhistory(capsys, "explorer") == Output(0, f"wrote {EXPLORER}\n", "")
+    after = files(sample)
+    assert after.keys() - before.keys() == {EXPLORER}
+    assert {path: after[path] for path in before} == before
+    (sample / EXPLORER).unlink()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    assert perfhistory(capsys, "--root", "../sample", "explorer") == Output(
+        0, f"wrote {EXPLORER}\n", ""
+    )
+    after = files(sample)
+    assert after.keys() - before.keys() == {EXPLORER}
+    assert {path: after[path] for path in before} == before
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_explorer_help(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `test_help` checks that `explorer -h` prints a help of its own; the command's help names it
+    # among its commands, since argparse's usage line names them all as `<command>`
+    monkeypatch.chdir(tmp_path)
+    output = perfhistory(capsys, "--help")
+    assert output.status == 0
+    assert "explorer" in [line.split()[0] for line in output.out.splitlines() if line.strip()]

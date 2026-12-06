@@ -5,8 +5,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from perfhistory import draw
 from perfhistory.collect import Result
-from perfhistory.history import Entry
+from perfhistory.history import Entry, History
 from perfhistory.records import Metric
 
 SAMPLE_ROOT = Path(__file__).parent / "sample"
@@ -81,6 +84,48 @@ rows = [
 ]
 """
 
+# The error of the chart `times` that is stale on a machine without the extra.
+NEEDS_MATPLOTLIB = "the chart times needs matplotlib; install perfhistory[charts]"
+
+# A chart of the sample's first table, appended to the sample's settings.
+CHART = """
+[[chart]]
+id = "times"
+table = "search"
+metric = "time_ns"
+"""
+
+# A pivot table with rows, appended to the sample's settings: a number for each list, mode and
+# length.
+PAIRS_TABLE = """
+[[table]]
+id = "pairs"
+over = ["4", "5"]
+over_head = "Length"
+labels = ["Mode"]
+columns = [
+  { head = "`a`", key = "pairs/{row}/a/{}", metric = "at_most_ratio" },
+  { head = "`b`", key = "pairs/{row}/b/{}", metric = "at_most_ratio" },
+]
+rows = [
+  { key = "whole", label = ["whole"] },
+  { key = "internal", label = ["internal"] },
+]
+"""
+
+
+def changed(text: str, *changes: tuple[str, str]) -> str:
+    """`text` with each `old` replaced by its `new`, each `old` found exactly once."""
+    for old, new in changes:
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    return text
+
+
+def without_matplotlib(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stands for a machine without the extra."""
+    monkeypatch.setattr(draw, "has_matplotlib", lambda: False)
+
 
 def edit_json(path: Path, change: Callable[[dict[str, Any]], None]) -> None:
     """Changes the JSON file at `path` by `change`, which edits the object it is given."""
@@ -102,3 +147,27 @@ def entry(id: str, *results: Result, text: str = "t") -> Entry:
 def result(key: str, **metrics: Metric) -> Result:
     """A result of the section `s`, made by hand."""
     return Result("s", key, dict(metrics))
+
+
+# The history `H` (four entries, in order; every metric not named is absent).
+H = History(
+    (
+        entry("o", result("inputs/small", words=Metric(3))),
+        entry(
+            "a",
+            result("query/t4/small", time_ns=Metric(100, 90, 110)),
+            result("query/t4/large", time_ns=Metric(2000)),
+        ),
+        entry(
+            "b",
+            result("query/t4/small", time_ns=Metric(120)),
+            result("query/top10/small", time_ns=Metric("n/a")),
+        ),
+        entry(
+            "c",
+            result("query/t4/small", time_ns=Metric(80, 70, 95), instructions=Metric(5000)),
+            result("query/t4/large", time_ns=Metric(1500)),
+            result("query/top10/small", time_ns=Metric(40)),
+        ),
+    )
+)

@@ -1,6 +1,6 @@
 # perfhistory
 
-Records a project's benchmark results over time and shows them in its docs: a history of entries, the tables of a page, and a trend image for each row.
+Records a project's benchmark results over time and shows them in its docs: a history of entries, the tables of a page, a trend image for each row, and charts.
 
 A project keeps its own benchmarks, in whatever harness suits its language.
 `perfhistory` reads what they produce, as a settings file, `perfhistory.toml`, tells it to.
@@ -15,7 +15,13 @@ A project keeps its own benchmarks, in whatever harness suits its language.
 Once per machine:
 
 ```sh
-uv tool install git+https://github.com/reidswanson/perfhistory@v0.1.0
+uv tool install git+https://github.com/reidswanson/perfhistory@v0.2.0
+```
+
+For a project with charts or the explorer, install it with the extra `perfhistory[charts]`, which adds matplotlib and plotly:
+
+```sh
+uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.2.0"
 ```
 
 To work on `perfhistory` itself, install it from a clone's top instead:
@@ -63,20 +69,61 @@ For another harness, a program prints records: `examples/` has two, for hyperfin
 - `perfhistory run <id>`: runs the benchmarks, and saves them under the id, which is no entry's yet: the id the change would be recorded as, or `try` when none is in mind.
 - `perfhistory compare --baseline <id>`: has the change moved the numbers?
   It compares the run with the latest entry, recording nothing.
-- `perfhistory record <id> "<what changed>"`: if it has, records the run in the history, with no second run, and fills the page and its trend images.
+- `perfhistory record <id> "<what changed>"`: if it has, records the run that `compare` read in the history, running nothing itself, and fills the page and its images.
 - `perfhistory compare`: compares the last two entries.
 - `perfhistory rename <old> <new>`: renames a key in the history, when a benchmark is renamed.
-- `perfhistory page --check`: checks, before a commit, that the page and its trend images are what the history gives.
+- `perfhistory page --check`: checks, before a commit, that the page and its images are what the history gives.
 
 [The command](docs/spec.md#the-command) says what each does, exactly.
+
+### Charts and the explorer
+
+A `[[chart]]` in `perfhistory.toml` draws a table's metrics as an image in the page, along the entries or along the table's `over` texts ([Charts](docs/spec.md#charts)):
+
+```toml
+[[chart]]
+id = "search_times"
+table = "search"
+metric = "time_ns"
+```
+
+Its region in the page is where the image goes, as a table's is:
+
+```markdown
+<!-- perfhistory:begin search_times -->
+
+<!-- perfhistory:end search_times -->
+```
+
+`record` and `perfhistory page` draw it into the settings' `images` directory, beside the trend images.
+Its other settings say what it shows: which keys, which entries, a panel for each row, column, `over` text or metric, and a band each key is expected in.
+
+`perfhistory explorer` writes one HTML file, at the settings' `explorer`, of every table's metrics over the entries, to look through in a browser ([The explorer](docs/spec.md#the-explorer)).
+It is not committed, so `explorer` names a path that the project's `.gitignore` ignores, as `target/benchmarks/index.html`.
+
+Both need the extra `perfhistory[charts]`; without it everything else works.
+
+### Good measurements
+
+`perfhistory` measures nothing, so it can't make a benchmark a good one, but it says what a good measurement comes with, and warns of what it was not given ([What a time comes with](docs/spec.md#what-a-time-comes-with)).
+A time, a metric whose name ends with `_ns`, is expected to come with an interval and with its key's `samples`, ten at least.
+`report`, `record` and `compare --baseline` warn of each that does not; none of the warnings stops a command.
+A source's `min_samples` says how many samples it asks for, and `min_samples = 1` asks nothing of its times, for a time that can only be taken once.
+
+A project's `noise` states how far two runs of the same code differ on its machine, in percent for each metric, as `noise = { time_ns = 3 }`.
+Measure it on a machine left alone: run the benchmarks twice more after an entry is recorded on the same machine, compare each run with it, and take, for each metric with a row in either of the two tables, a time or not, its largest change in the two, whatever its sign, rounded up to a whole percent, and up to the next one where `compare` printed it as a whole percent, as `+3.0%` is to 4, since its printing to one decimal may hide up to 0.05 of a percent.
+Then `perfhistory report --baseline <id>` of the last run, as `record` and `compare --baseline` do, warns of an interval wider than it: mend the run, with more samples, and then record the entry again, under its own id, and measure the noise again, or raise the noise.
+`compare` marks a change no larger than the noise `(within noise)`: it moved nothing.
+What no data shows, a warm-up and a steady machine, is the project's to give: the skill `add-benchmarks` gives each harness its flags, and the page's "Machine" says how a run is kept steady.
 
 ### In a project's CI
 
 ```sh
-uvx --from git+https://github.com/reidswanson/perfhistory@v0.1.0 perfhistory page --check
+uvx --from git+https://github.com/reidswanson/perfhistory@v0.2.0 perfhistory page --check
 ```
 
 It names a tag, since a page is what one version of `perfhistory` draws.
+It needs no extra, charts or not: it draws nothing, and finds a stale chart by the hash its image ends with.
 The job installs `uv` first, as with `astral-sh/setup-uv`, and anything the project's blocks run.
 Give the job no secret: the check runs the project's blocks.
 

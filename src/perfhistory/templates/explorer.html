@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmark history</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; margin: 16px; background: Canvas; color: CanvasText; }
+  .controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+  #chart { width: 100%; height: 75vh; }
+</style>
+<script>{plotly}</script>
+</head>
+<body>
+<h1>Benchmark history</h1>
+<div class="controls">
+  <label>View <select id="view"></select></label>
+  <label>Machine <select id="machine"></select></label>
+  <label><input type="checkbox" id="relative"> Relative to the first point</label>
+  <label><input type="checkbox" id="log"> Log scale</label>
+</div>
+<div id="chart"></div>
+<script>
+const DATA = {data};
+// The six Okabe-Ito colors that show on a light and on a dark background.
+const PALETTE = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9"];
+const DASHES = ["solid", "dash", "dot"];
+const INK = "#888888";
+const GRID = "rgba(136,136,136,0.3)";
+const view = document.getElementById("view");
+const machine = document.getElementById("machine");
+const relative = document.getElementById("relative");
+const log = document.getElementById("log");
+DATA.views.forEach((v, i) => view.add(new Option(v.table + ": " + v.metric, i)));
+// No machine's name is empty, so the empty value stands for every machine.
+machine.add(new Option("Every machine", ""));
+[...new Set(DATA.entries.map(e => e.machine))].forEach(m => machine.add(new Option(m, m)));
+function draw() {
+  const v = DATA.views[view.value];
+  const traces = [];
+  v.series.forEach((s, i) => {
+    // The points of the machine chosen; a line with none is not drawn, and the others keep their colors.
+    const kept = s.x.map((e, j) => j).filter(j => !machine.value || DATA.entries[s.x[j]].machine === machine.value);
+    if (!kept.length) return;
+    // A line that starts at 0 has nothing to be relative to, so it is drawn as it is.
+    const first = s.y[kept[0]];
+    const by = relative.checked && first > 0 ? first : 1;
+    const y = kept.map(j => s.y[j] / by);
+    traces.push({
+      name: s.label,
+      x: kept.map(j => DATA.entries[s.x[j]].id),
+      y: y,
+      // A point with no bounds has NaN for both, the one case that plotly draws no bar for:
+      // it reads a null as 0, and draws a bar of no length with its caps.
+      error_y: { type: "data", symmetric: false, thickness: 1,
+                 array: kept.map((j, n) => s.high[j] === null ? NaN : s.high[j] / by - y[n]),
+                 arrayminus: kept.map((j, n) => s.low[j] === null ? NaN : y[n] - s.low[j] / by) },
+      text: kept.map(j => DATA.entries[s.x[j]]).map(e => e.date + ", " + e.machine + ": " + e.text),
+      hovertemplate: "%{x}<br>%{text}<br>%{y:.4g}<extra>%{fullData.name}</extra>",
+      mode: "lines+markers",
+      line: { color: PALETTE[i % PALETTE.length], dash: DASHES[Math.floor(i / PALETTE.length) % DASHES.length] },
+    });
+  });
+  // A log axis has no place for 0, so a view with one is linear whatever the checkbox says.
+  const positive = traces.every(trace => trace.y.every(y => y > 0));
+  Plotly.react("chart", traces, {
+    paper_bgcolor: "rgba(0,0,0,0)",
+    plot_bgcolor: "rgba(0,0,0,0)",
+    font: { color: INK },
+    xaxis: { type: "category", categoryorder: "array", categoryarray: DATA.entries.map(e => e.id),
+             tickangle: 30, automargin: true, gridcolor: GRID },
+    yaxis: { type: log.checked && positive ? "log" : "linear", gridcolor: GRID,
+             title: { text: relative.checked ? "relative to the first point" : v.label } },
+    legend: { orientation: "h" },
+    margin: { t: 24 },
+  }, { responsive: true });
+}
+[view, machine, relative, log].forEach(control => control.addEventListener("change", draw));
+if (DATA.views.length) draw();
+</script>
+</body>
+</html>

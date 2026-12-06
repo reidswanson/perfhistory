@@ -1,6 +1,6 @@
 # Conventions
 
-<!-- A copy of the shared page conventions.md at 1ef52d95ecec: never edit it here -->
+<!-- A copy of the shared page conventions.md at 41d5e8ce13dc: never edit it here -->
 
 Status: **built**.
 
@@ -26,6 +26,8 @@ Where this repository departs from the page, [exceptions.md](exceptions.md) says
 - The repository's checks, which its `CLAUDE.md` lists, pass with warnings as errors on every commit that reaches a feature branch or `main`.
   The section for the repository's language, below, says what they are at least.
 - Where the repository has CI (`.github/workflows/ci.yml`), CI runs them.
+- No check reads the plans, `.claude/plans/`: they are not in git, and a plan quotes malformed Markdown, other pages' links and sketches of code on purpose.
+  `.rumdl.toml` leaves the directory out (`exclude` under `[global]`), and so do the settings of any other tool that would read it, such as `ruff`'s `extend-exclude`.
 
 ### Algorithm pages
 

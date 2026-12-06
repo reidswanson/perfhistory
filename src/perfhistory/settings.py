@@ -1,5 +1,6 @@
 """`perfhistory.toml`, read and checked (`docs/spec.md`, "The settings")."""
 
+import math
 import posixpath
 import re
 import shlex
@@ -10,6 +11,7 @@ from typing import Final, Literal, NoReturn
 
 from perfhistory.errors import PerfhistoryError
 from perfhistory.formats import SIZE_UNITS, TIME_UNITS, slug
+from perfhistory.records import NUMBER
 
 # The settings file's name, the one place it is written.
 SETTINGS: Final = "perfhistory.toml"
@@ -34,6 +36,7 @@ class Source:
     key: str  # "{function}/{id}" unless given, whatever the reader
     rename: tuple[tuple[re.Pattern[str], str], ...]
     per_element: bool  # unless given: True for criterion and gungraun, False for records
+    min_samples: int = 10  # the TOML key `min_samples`, or 10
 
 
 @dataclass(frozen=True)
@@ -126,28 +129,94 @@ class Artifact:
 
 
 @dataclass(frozen=True)
+class Chart:
+    """A chart of the settings: a table's metrics, drawn."""
+
+    id: str
+    table: str  # the id of a table of the settings
+    metrics: tuple[str, ...]  # the TOML key `metric`: one to three, each once, in the order given
+    x: str  # "entries" or "over"
+    keys: tuple[str, ...] | None  # the labels kept, or None for every one
+    panels: str | None  # "rows", "columns", "over" or "metrics": a panel for each, or None for one
+    share_y: bool  # True unless given; False with `panels` "metrics", where it is not given
+    last: int | None  # the last entries drawn, or None for every one
+    relative: bool
+    x_scale: str | None  # "linear" or "log": the x-axis of numbers, or None for evenly spaced texts
+    unit: str | None
+    y_scale: str  # "linear" unless given, or "log"
+    band: tuple[float, float] | None  # the band of every label, in the metric's own unit
+    # or, with a TOML table, each label and its band, in the order given
+    bands: tuple[tuple[str, tuple[float, float]], ...]
+
+
+# `band` and `bands` are the one TOML key `band`: a pair gives the first, and a table the second.
+# One of the two at most is given; without the key they are None and ().
+
+
+@dataclass(frozen=True)
+class Label:
+    """A label of a table along an x-axis, with its parts (docs/spec.md, "The labels")."""
+
+    text: str  # a key, or along over a key with * for its over text
+    row: int | None  # the index of its row among the table's; None in a pivot table with no rows
+    column: int | None  # in a pivot table, the index of its column, the first of its key; else None
+    over: str | None  # along the entries of a table with over, its over text; else None
+
+
+@dataclass(frozen=True)
 class Settings:
     """The settings of a project."""
 
     page: str
     history: str
-    trends: str
+    images: str
     runs: tuple[Command, ...]
     sources: tuple[Source, ...]
     tables: tuple[Table, ...]
     blocks: tuple[Block, ...]
     artifacts: tuple[Artifact, ...]
+    charts: tuple[Chart, ...] = ()
+    explorer: str | None = None  # the explorer's file, as given, or None
+    # each metric's name and its noise, in the file's order
+    noise: tuple[tuple[str, float], ...] = ()
 
 
 # The TOML keys of each part, in the order of the example of docs/spec.md, "The settings".
-TOP_KEYS = ("page", "history", "trends", "run", "source", "table", "block", "artifact")
+TOP_KEYS = (
+    "page",
+    "history",
+    "images",
+    "explorer",
+    "noise",
+    "run",
+    "source",
+    "table",
+    "chart",
+    "block",
+    "artifact",
+)
 RUN_KEYS = ("command",)
-SOURCE_KEYS = ("reader", "path", "key", "rename", "per_element", "command")
+SOURCE_KEYS = ("reader", "path", "key", "rename", "per_element", "min_samples", "command")
 TABLE_KEYS = ("id", "show", "over", "over_head", "labels", "columns", "rows")
 COLUMN_KEYS = ("head", "key", "metric", "format", "unit")
 ROW_KEYS = ("key", "label")
 BLOCK_KEYS = ("id", "command")
 ARTIFACT_KEYS = ("from", "to")
+CHART_KEYS = (
+    "id",
+    "table",
+    "metric",
+    "x",
+    "keys",
+    "panels",
+    "share_y",
+    "last",
+    "relative",
+    "x_scale",
+    "unit",
+    "y_scale",
+    "band",
+)
 
 READERS = ("criterion", "gungraun", "records")
 FORMATS = (
@@ -169,6 +238,12 @@ UNITS = {
     "interval": tuple(name for name, _ in TIME_UNITS + SIZE_UNITS),
 }
 OWN_REGIONS = ("entry", "entries")
+CHART_XS = ("entries", "over")
+CHART_PANELS = ("rows", "columns", "over", "metrics")
+CHART_SCALES = ("linear", "log")
+CHART_UNITS = UNITS["interval"]
+# A chart of more than one metric has this many lines at most (docs/spec.md, "The rules").
+MOST_LINES = 6
 
 ID = re.compile(r"[a-z0-9_]+")
 TREND_METRIC = re.compile(r"[A-Za-z0-9_]+")
@@ -192,7 +267,9 @@ def read_settings(text: str) -> Settings:
     if page is None:
         _fail("page is missing")
     history = _path(data, "", "history")
-    trends = _path(data, "", "trends", is_file=False)
+    images = _path(data, "", "images", is_file=False)
+    explorer = _path(data, "", "explorer")
+    noise = _noise(data)
     folder = posixpath.dirname(page)
 
     runs = tuple(_run(run, f"run[{i}]") for i, run in enumerate(_tables(data, "", "run")))
@@ -204,6 +281,9 @@ def read_settings(text: str) -> Settings:
         _table(table, f"table[{i}]")
         for i, table in enumerate(_tables(data, "", "table", required=True))
     )
+    charts = tuple(
+        _chart(chart, f"chart[{i}]", tables) for i, chart in enumerate(_tables(data, "", "chart"))
+    )
     blocks = tuple(
         _block(block, f"block[{i}]") for i, block in enumerate(_tables(data, "", "block"))
     )
@@ -212,24 +292,27 @@ def read_settings(text: str) -> Settings:
         for i, artifact in enumerate(_tables(data, "", "artifact"))
     )
 
-    _check_ids(tables, blocks)
+    _check_ids(tables, charts, blocks)
     _check_rows(tables)
     _check_slugs(tables)
     if history is None:
         history = posixpath.join(folder, "history.csv")
-    if trends is None:
-        trends = posixpath.join(folder, "trend")
-    _check_paths(page, history, trends, artifacts)
+    if images is None:
+        images = posixpath.join(folder, "images")
+    _check_paths(page, history, images, artifacts, explorer)
 
     return Settings(
         page=page,
         history=history,
-        trends=trends,
+        images=images,
         runs=runs,
         sources=sources,
         tables=tables,
         blocks=blocks,
         artifacts=artifacts,
+        charts=charts,
+        explorer=explorer,
+        noise=noise,
     )
 
 
@@ -243,7 +326,139 @@ def load_settings(root: Path) -> Settings:
     return read_settings(text)
 
 
+# The labels, the panels' titles and the lines (docs/spec.md, "Charts", "The view"): the one
+# place that makes them, for the checks of a chart here and for `charts.view`. Given a `panels`
+# that the table can't have, as "columns" of a plain table, the three that take one may fail in
+# any way; none is given "metrics", which is no part of a label.
+
+
+def labels(table: Table, x: str) -> tuple[Label, ...]:
+    """The labels of the table along `x`, "entries" or "over", in the table's order.
+
+    They are the same whatever the history holds. Along "over" the table has `over`.
+    """
+    found: list[Label] = []
+    if x == "entries":
+        # the keys of each line shown, in the lines' order, a key met again passed over
+        # (docs/spec.md, "The labels"); a row given twice, which `_check_rows` reports after the
+        # charts, gives keys already met, so its index is never read
+        seen: set[str] = set()
+        for line in table.lines():
+            row_index = None if line.row is None else table.rows.index(line.row)
+            for (column_index, _), key in zip(_templates(table), line.keys, strict=True):
+                if key not in seen:
+                    seen.add(key)
+                    found.append(Label(key, row_index, column_index, line.over))
+    else:
+        # a label for each row and column, a column of a key met before passed over
+        firsts: dict[str, int | None] = {}
+        for column_index, template in _templates(table):
+            firsts.setdefault(template, column_index)
+        rows: list[tuple[int | None, Row | None]] = list(enumerate(table.rows)) or [(None, None)]
+        for row_index, row in rows:
+            for template, column_index in firsts.items():
+                text = _key_of(template, "*", row)
+                found.append(Label(text, row_index, column_index, None))
+    return tuple(found)
+
+
+def label_key(label: Label, over: str) -> str:
+    """The key that a label along "over" stands for at an over text of its table.
+
+    A label along "entries" stands for its `text`.
+    """
+    # a key holds no * (docs/spec.md, "The rules"): a label along "over" has one *, its over
+    # text's place, and a label along "entries" has none, and so is its own text
+    return label.text.replace("*", over)
+
+
+def panel_title(table: Table, label: Label, panels: str) -> str:
+    """The title of the label's panel, with `panels` "rows", "columns" or "over"."""
+    if panels == "rows":
+        row = _row_of(table, label)
+        # a pivot table's row key holds no {} (docs/spec.md, "The rules"), so is its own title
+        return row.key.replace("{}", "*")
+    if panels == "columns":
+        return _column_of(table, label).replace("{row}", "*").replace("{}", "*")
+    return _over_of(label)
+
+
+def line_label(table: Table, label: Label, panels: str) -> str:
+    """The label of the label's line, with `panels` "rows", "columns" or "over"."""
+    if panels == "rows":
+        if not table.pivot:
+            return label.over or ""
+        over = label.over if label.over is not None else "*"
+        return _column_of(table, label).replace("{row}", "*").replace("{}", over)
+    if panels == "columns":
+        row = _row_of(table, label).key if label.row is not None else None
+        return ", ".join(part for part in (row, label.over) if part is not None)
+    if table.pivot:
+        row = _row_of(table, label) if label.row is not None else None
+        return _key_of(_column_of(table, label), "*", row)
+    return _row_of(table, label).key.replace("{}", "*")
+
+
+def line_parts(label: Label, panels: str) -> tuple[int | None, int | None, str | None]:
+    """What tells a label's line from another: its `row`, `column` and `over`.
+
+    That of `panels` is made None; two labels are one line when these are equal.
+    """
+    return (
+        None if panels == "rows" else label.row,
+        None if panels == "columns" else label.column,
+        None if panels == "over" else label.over,
+    )
+
+
+def _templates(table: Table) -> list[tuple[int | None, str]]:
+    """Each key template of a table, with its column's index in a pivot table, or None.
+
+    A plain table's one template is `{row}`, which `_key_of` makes the row's own key.
+    """
+    if table.pivot:
+        return [(i, column.key) for i, column in enumerate(table.columns) if column.key is not None]
+    return [(None, "{row}")]
+
+
+def _row_of(table: Table, label: Label) -> Row:
+    """The row a label comes of; it has one."""
+    if label.row is None:
+        raise ValueError(f"the label {label.text} has no row")
+    return table.rows[label.row]
+
+
+def _column_of(table: Table, label: Label) -> str:
+    """The key template of the column a label comes of; it has one."""
+    key = table.columns[label.column].key if label.column is not None else None
+    if key is None:
+        raise ValueError(f"the label {label.text} has no column")
+    return key
+
+
+def _over_of(label: Label) -> str:
+    """The over text of a label; it has one."""
+    if label.over is None:
+        raise ValueError(f"the label {label.text} has no over text")
+    return label.over
+
+
 # The parts of the file, each checked in the order of docs/spec.md, "The errors".
+
+
+def _noise(data: Data) -> tuple[tuple[str, float], ...]:
+    """The top level's `noise`: each name with its number, in the file's order, or ()."""
+    value = data.get("noise", {})
+    if not isinstance(value, dict):
+        _must("noise", "a table of a number for each metric")
+    noise = []
+    for name, given in value.items():
+        number = _finite(given)
+        if number is None or number <= 0:
+            # the name as TOML gives it (docs/spec.md, "The errors")
+            _must(f'noise["{name}"]', "a number above 0")
+        noise.append((name, number))
+    return tuple(noise)
 
 
 def _source(data: Data, where: str) -> Source:
@@ -273,13 +488,17 @@ def _source(data: Data, where: str) -> Source:
     if not isinstance(per_element, bool):
         _must(_at(where, "per_element"), "true or false")
 
+    min_samples = data.get("min_samples", 10)
+    if not isinstance(min_samples, int) or isinstance(min_samples, bool) or min_samples <= 0:
+        _must(_at(where, "min_samples"), "a whole number above 0")
+
     command = None
     if "command" in data:
         if not records or path is not None:
             _not_allowed(_at(where, "command"))
         command = _command(data, where, "command")
 
-    return Source(reader, path, command, key, rename, per_element)
+    return Source(reader, path, command, key, rename, per_element, min_samples)
 
 
 def _rename(data: Data, where: str) -> tuple[tuple[re.Pattern[str], str], ...]:
@@ -373,6 +592,9 @@ def _over(data: Data, where: str) -> tuple[str, ...] | None:
         _must(here, 'a list of texts with no "|" and no backtick')
     if any(_has_tab_or_break(text) for text in over):
         _must(here, "a list of texts with no tab and no line break")
+    # a chart's label shows an over text as * (docs/spec.md, "The rules")
+    if any("*" in text for text in over):
+        _must(here, 'a list of texts with no "*"')
     return over
 
 
@@ -475,6 +697,276 @@ def _row(
     return Row(key, label)
 
 
+def _chart(data: Data, where: str, tables: tuple[Table, ...]) -> Chart:
+    """A chart of the settings, checked against the first of `tables` of the id it names.
+
+    Its TOML keys are checked in the order of the example, each its value first, then its being
+    allowed beside the keys before it, then what it must be against the table
+    (`docs/spec.md`, "The errors").
+    """
+    _unknown(data, where, CHART_KEYS)
+    chart_id = _id(data, where)
+
+    if "table" not in data:
+        _missing(_at(where, "table"))
+    table = next((t for t in tables if t.id == data["table"]), None)
+    if table is None:
+        _must(_at(where, "table"), "a table's id")
+
+    metrics = _chart_metrics(data, where)
+
+    x = _one_of(data, where, "x", CHART_XS) if "x" in data else "entries"
+    if x == "over" and table.over is None:
+        _must(_at(where, "x"), f"entries, since the table {table.id} has no over")
+    found = labels(table, x)
+    texts = [label.text for label in found]
+
+    keys = None
+    if "keys" in data:
+        keys = tuple(dict.fromkeys(_texts(data, where, "keys")))
+        if not keys:
+            _missing(_at(where, "keys"))
+        if any(key not in texts for key in keys):
+            _not_labels(_at(where, "keys"), table, x)
+
+    panels = _chart_panels(data, where, table, x)
+    if panels != "metrics":
+        _check_lines(where, found, metrics, keys, panels)
+
+    share_y = panels != "metrics"
+    if "share_y" in data:
+        share_y = data["share_y"]
+        if not isinstance(share_y, bool):
+            _must(_at(where, "share_y"), "true or false")
+        if panels in (None, "metrics"):
+            _not_allowed(_at(where, "share_y"))
+
+    last = None
+    if "last" in data:
+        last = data["last"]
+        if not isinstance(last, int) or isinstance(last, bool) or last <= 0:
+            _must(_at(where, "last"), "a whole number above 0")
+        if x != "entries":
+            _not_allowed(_at(where, "last"))
+
+    relative = data.get("relative", False)
+    if not isinstance(relative, bool):
+        _must(_at(where, "relative"), "true or false")
+    if "relative" in data and x != "entries":
+        _not_allowed(_at(where, "relative"))
+
+    x_scale = None
+    if "x_scale" in data:
+        x_scale = _one_of(data, where, "x_scale", CHART_SCALES)
+        if x != "over":
+            _not_allowed(_at(where, "x_scale"))
+        _check_numbers(_at(where, "x_scale"), table, x_scale)
+
+    # a unit and a band are of one metric's values as they are (docs/spec.md, "The rules")
+    of_one_unit = not relative and panels != "metrics"
+    unit = None
+    if "unit" in data:
+        unit = _one_of(data, where, "unit", CHART_UNITS)
+        if not of_one_unit:
+            _not_allowed(_at(where, "unit"))
+
+    y_scale = "linear"
+    if "y_scale" in data:
+        y_scale = _one_of(data, where, "y_scale", CHART_SCALES)
+
+    band = None
+    bands: tuple[tuple[str, tuple[float, float]], ...] = ()
+    if "band" in data:
+        here = _at(where, "band")
+        value = data["band"]
+        # its value, a table or a pair, is checked before its being allowed
+        if isinstance(value, dict):
+            if not of_one_unit:
+                _not_allowed(here)
+            bands = _bands(here, value, table, x, texts, keys, y_scale)
+        else:
+            band = _pair(here, value)
+            if not of_one_unit:
+                _not_allowed(here)
+            _check_above_0(here, band, y_scale)
+
+    return Chart(
+        id=chart_id,
+        table=table.id,
+        metrics=metrics,
+        x=x,
+        keys=keys,
+        panels=panels,
+        share_y=share_y,
+        last=last,
+        relative=relative,
+        x_scale=x_scale,
+        unit=unit,
+        y_scale=y_scale,
+        band=band,
+        bands=bands,
+    )
+
+
+def _chart_metrics(data: Data, where: str) -> tuple[str, ...]:
+    """A chart's `metric`: a text, or a list of one to three texts, each once."""
+    here = _at(where, "metric")
+    if "metric" not in data:
+        _missing(here)
+    value = data["metric"]
+    if isinstance(value, list):
+        if not all(isinstance(metric, str) and metric for metric in value):
+            _must(here, "a list of one to three texts that are not empty")
+        # a repeat is dropped where it stands before the texts are counted
+        metrics = tuple(dict.fromkeys(value))
+        if not 1 <= len(metrics) <= 3:
+            _must(here, "a list of one to three texts that are not empty")
+        return metrics
+    if not isinstance(value, str) or not value:
+        _must(here, "a text that is not empty")
+    return (value,)
+
+
+def _chart_panels(data: Data, where: str, table: Table, x: str) -> str | None:
+    """A chart's `panels`, a dimension its table has and that is not its `x`, or None."""
+    if "panels" not in data:
+        return None
+    here = _at(where, "panels")
+    panels = _one_of(data, where, "panels", CHART_PANELS)
+    if panels == "over" and x == "over":
+        _must(here, "rows or columns, since the chart's x is over")
+    if panels == "rows" and not table.rows:
+        _fail(f"{here} must not be rows, since the table {table.id} has no rows")
+    if panels == "columns" and not table.pivot:
+        _fail(f"{here} must not be columns, since the table {table.id} is not a pivot table")
+    if panels == "over" and table.over is None:
+        _fail(f"{here} must not be over, since the table {table.id} has no over")
+    return panels
+
+
+def _check_lines(
+    where: str,
+    found: tuple[Label, ...],
+    metrics: tuple[str, ...],
+    keys: tuple[str, ...] | None,
+    panels: str | None,
+) -> None:
+    """Raises when a chart's metrics, which share a y-axis, are of two kinds or have too many lines.
+
+    `found` are the labels of the chart's table along its `x`, and `panels` is not "metrics"; the
+    lines are those of the labels the chart keeps (`docs/spec.md`, "The panels and the lines").
+    """
+    here = _at(where, "metric")
+    if len({_kind(metric) for metric in metrics}) > 1:
+        _must(here, "metrics of one unit")
+    if len(metrics) == 1:
+        return
+    kept = [label for label in found if keys is None or label.text in keys]
+    if panels is None:
+        lines = len(kept)
+    else:
+        lines = len({line_parts(label, panels) for label in kept})
+    if lines > MOST_LINES:
+        _must(here, f"one metric, since the chart has {lines} lines")
+
+
+def _kind(metric: str) -> str:
+    """The kind of a metric by its name: a time, a size, or neither."""
+    if metric.endswith("_ns"):
+        return "time"
+    if metric.endswith("_bytes"):
+        return "size"
+    return "other"
+
+
+def _check_numbers(where: str, table: Table, x_scale: str) -> None:
+    """Raises unless the table's over texts are numbers that increase, above 0 for a log scale."""
+    over = table.over or ()
+    if not all(NUMBER.fullmatch(text) and math.isfinite(float(text)) for text in over):
+        _fail(f"{where} needs every over text of the table {table.id} to be a number")
+    numbers = [float(text) for text in over]
+    if any(a >= b for a, b in zip(numbers, numbers[1:], strict=False)):
+        _fail(f"{where} needs the over texts of the table {table.id} to increase")
+    if x_scale == "log":
+        for text, number in zip(over, numbers, strict=True):
+            if number <= 0:
+                problem = f"is log, and the over text {text} of the table {table.id} is not above 0"
+                _fail(f"{where} {problem}")
+
+
+def _pair(where: str, value: object) -> tuple[float, float]:
+    """A band's pair: two numbers, the first not the greater, each a `float`."""
+    if isinstance(value, list) and len(value) == 2:
+        numbers = [_finite(number) for number in value]
+        low, high = numbers
+        if low is not None and high is not None and low <= high:
+            return (low, high)
+    _must(where, "two numbers, the first not the greater")
+
+
+def _finite(value: object) -> float | None:
+    """A TOML integer or float as a `float`; None if it is neither or its `float` is not finite."""
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        # an integer too large for a float
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _check_above_0(where: str, pair: tuple[float, float], y_scale: str) -> None:
+    """Raises when a band's pair, of a log y_scale, has a number not above 0."""
+    if y_scale == "log" and pair[0] <= 0:
+        _must(where, "two numbers above 0")
+
+
+def _bands(
+    where: str,
+    value: Data,
+    table: Table,
+    x: str,
+    texts: list[str],
+    keys: tuple[str, ...] | None,
+    y_scale: str,
+) -> tuple[tuple[str, tuple[float, float]], ...]:
+    """A chart's `band` that is a table: each label whole, in the file's order, with its pair.
+
+    `texts` are the texts of the labels of the chart's table along its `x`.
+    """
+    if not value:
+        _missing(where)
+    bands = []
+    for label, given in value.items():
+        pair = _pair(f'{where}["{label}"]', given)
+        _check_above_0(f'{where}["{label}"]', pair, y_scale)
+        if label not in texts:
+            _not_labels(where, table, x)
+        if keys is not None and label not in keys:
+            _must(where, "among the chart's keys")
+        bands.append((label, pair))
+    return tuple(bands)
+
+
+def _not_labels(where: str, table: Table, x: str) -> NoReturn:
+    """Raises the error of a text that is no label of a chart's table along its `x`."""
+    if x == "over":
+        _must(where, f"keys of the table {table.id}, with * for its over text")
+    _must(where, f"keys of the table {table.id}")
+
+
+def _one_of(data: Data, where: str, key: str, values: tuple[str, ...]) -> str:
+    """A TOML key of a chart, which the part has, that is one of `values`.
+
+    Any other value, one that is not a text included, is refused with its row's message.
+    """
+    value = data[key]
+    if not isinstance(value, str) or value not in values:
+        _must(_at(where, key), f"one of {', '.join(values)}")
+    return value
+
+
 def _block(data: Data, where: str) -> Block:
     """A block of the settings."""
     _unknown(data, where, BLOCK_KEYS)
@@ -503,10 +995,12 @@ def _run(data: Data, where: str) -> Command:
 # The conditions of the whole file, looked for last.
 
 
-def _check_ids(tables: tuple[Table, ...], blocks: tuple[Block, ...]) -> None:
-    """No two of the tables and blocks share an id."""
+def _check_ids(
+    tables: tuple[Table, ...], charts: tuple[Chart, ...], blocks: tuple[Block, ...]
+) -> None:
+    """No two of the tables, charts and blocks share an id."""
     seen: set[str] = set()
-    for part_id in [table.id for table in tables] + [block.id for block in blocks]:
+    for part_id in [part.id for part in (*tables, *charts, *blocks)]:
         if part_id in seen:
             _fail(f"the id {part_id} is used twice")
         seen.add(part_id)
@@ -544,19 +1038,31 @@ class _Place:
     name: str  # as a message gives it
     path: str  # compared: normalized, and its case folded
     kind: Literal["kept", "file", "directory"]
-    may_be_inside_images: bool  # perfhistory.toml, page and history: trends may hold it
+    may_be_inside_images: bool  # perfhistory.toml, page and history: images may hold it
 
 
-def _check_paths(page: str, history: str, trends: str, artifacts: tuple[Artifact, ...]) -> None:
+def _check_paths(
+    page: str,
+    history: str,
+    images: str,
+    artifacts: tuple[Artifact, ...],
+    explorer: str | None,
+) -> None:
     """No place is another, or another's `.tmp` file, or inside either.
 
-    But `perfhistory.toml`, the page and the history may be inside `trends` where none is a
-    trend image's path or inside one (`docs/spec.md`, "The rules").
+    But `perfhistory.toml`, the page and the history may be inside `images` where none is an
+    image's path or inside one (`docs/spec.md`, "The rules").
     """
-    _check_places(_places(page, history, trends, artifacts))
+    _check_places(_places(page, history, images, artifacts, explorer))
 
 
-def _places(page: str, history: str, trends: str, artifacts: tuple[Artifact, ...]) -> list[_Place]:
+def _places(
+    page: str,
+    history: str,
+    images: str,
+    artifacts: tuple[Artifact, ...],
+    explorer: str | None,
+) -> list[_Place]:
     """The places of the settings, in the order they are looked at."""
     return [
         _Place(SETTINGS, SETTINGS, "kept", may_be_inside_images=True),
@@ -566,7 +1072,12 @@ def _places(page: str, history: str, trends: str, artifacts: tuple[Artifact, ...
             _Place(f"artifact[{i}].to", _compared(artifact.to), "file", may_be_inside_images=False)
             for i, artifact in enumerate(artifacts)
         ),
-        _Place("trends", _compared(trends), "directory", may_be_inside_images=False),
+        *(
+            [_Place("explorer", _compared(explorer), "file", may_be_inside_images=False)]
+            if explorer is not None
+            else []
+        ),
+        _Place("images", _compared(images), "directory", may_be_inside_images=False),
     ]
 
 
@@ -594,13 +1105,13 @@ def _check_pair(p: _Place, q: _Place) -> None:
         _fail(f"{p.name} is inside {q.name}")
     if _is_inside(q.path, p.path):
         if p.kind == "directory" and q.may_be_inside_images:
-            # a place that may be inside images, inside trends: allowed where it is no trend
-            # image's path (docs/spec.md, "The rules")
+            # page, history or perfhistory.toml inside images: allowed where none is an image's
+            # path (docs/spec.md, "The rules")
             image = _trend_image(q.path, p.path)
             if image == "is":
-                _fail(f"{q.name} is a trend image's path")
+                _fail(f"{q.name} is an image's path")
             if image == "inside":
-                _fail(f"{q.name} is inside a trend image's path")
+                _fail(f"{q.name} is inside an image's path")
         else:
             _fail(f"{q.name} is inside {p.name}")
     if q_tmp is not None and _is_inside(p.path, q_tmp):
@@ -615,10 +1126,10 @@ def _is_inside(path: str, outer: str) -> bool:
 
 
 def _trend_image(path: str, folder: str) -> Literal["is", "inside"] | None:
-    """`"is"` when a compared path is a trend image's path, `"inside"` when inside one, or None.
+    """`"is"` when a compared path is an image's path, `"inside"` when inside one, or None.
 
-    The path is inside the compared `folder`, which is `trends`. A trend image's path is a file
-    of `trends` itself whose name ends with `.svg`: the part of the path right after `folder`
+    The path is inside the compared `folder`, which is `images`. An image's path is a file of
+    `images` itself whose name ends with `.svg`: the part of the path right after `folder`
     (`docs/spec.md`, "The rules").
     """
     rest = path if folder == "." else path.removeprefix(f"{folder}/")
@@ -662,9 +1173,15 @@ def _at(where: str, key: str) -> str:
 
 
 def _unknown(data: Data, where: str, known: tuple[str, ...]) -> None:
-    """Raises for the first TOML key of a part, in the file's order, that it does not know."""
+    """Raises for the first TOML key of a part, in the file's order, that it does not know.
+
+    A `trends` at the top level, the name of `images` in 0.1, is such a key with a message of
+    its own (`docs/spec.md`, "The errors").
+    """
     for key in data:
         if key not in known:
+            if not where and key == "trends":
+                _fail("trends is named images since 0.2.0")
             _fail(f"unknown key {_at(where, key)}")
 
 
@@ -700,17 +1217,20 @@ def _not_empty(data: Data, where: str, key: str) -> str | None:
 
 
 def _key(data: Data, where: str, name: str) -> str | None:
-    """A key of a row or a column: not empty, with no tab and no line break."""
+    """A key of a row or a column: not empty, with no tab, no line break and no `*`."""
     key = _not_empty(data, where, name)
     if key is not None and _has_tab_or_break(key):
         _must(_at(where, name), "a key with no tab and no line break")
+    # a chart's label shows an over text as * (docs/spec.md, "The rules")
+    if key is not None and "*" in key:
+        _must(_at(where, name), 'a key with no "*"')
     return key
 
 
 def _path(data: Data, where: str, key: str, is_file: bool = True) -> str | None:
     """A path that perfhistory writes, below the root, or None when it is absent.
 
-    A file's path is not the root itself; a directory's, as `trends` is, may be
+    A file's path is not the root itself; a directory's, as `images` is, may be
     (`docs/spec.md`, "The rules").
     """
     path = _not_empty(data, where, key)

@@ -1,5 +1,6 @@
 """Tests of `readers`, from `docs/spec.md`, "The readers", and `tests/sample/`."""
 
+import json
 import re
 import shlex
 import shutil
@@ -147,6 +148,96 @@ def test_criterion_bytes(
         *(Record("query/t4/small", metric, Metric(value)) for metric, value in expected),
     ]
     assert warnings == []
+
+
+# The records of the sample's criterion source for the baseline `first`, but `query/t4/small`'s.
+OTHER_CRITERION_RECORDS = [
+    Record("extra", "time_ns", Metric(1.0, 1.0, 1.0)),
+    Record("query/t4/large", "time_ns", Metric(25100000.0, 24940000.0, 25300000.0)),
+    Record("query/top10/small", "time_ns", Metric(21600.0, 21440.0, 21920.0)),
+    Record("query/top10/small", "elements", Metric(16)),
+]
+
+SMALL_T4_TIME = Record("query/t4/small", "time_ns", Metric(5376.0, 5280.0, 5488.0))
+
+# The records of the sample's `query/t4/small` for the baseline `first`.
+SMALL_T4_RECORDS = [SMALL_T4_TIME, Record("query/t4/small", "elements", Metric(16))]
+
+
+def write_sample_json(directory: Path, iters: list[float]) -> None:
+    """Writes criterion's `sample.json` of these `iters` into `directory`."""
+    (directory / "sample.json").write_text(
+        json.dumps({"sampling_mode": "Linear", "iters": iters, "times": [10.0, 20.0, 30.0]}),
+        encoding="utf-8",
+    )
+
+
+# The `iters` of a sample.json: their number, 3, is neither their last, their sum nor their greatest.
+ITERS = [5.0, 10.0, 15.0]
+
+
+@pytest.mark.parametrize(
+    ("directory", "iters", "throughput", "expected"),
+    [
+        (SMALL_T4, ITERS, None, [("elements", 16), ("samples", 3)]),
+        # 0 samples are read as they are: Collecting refuses them (docs/spec.md, "criterion")
+        (SMALL_T4, [], None, [("elements", 16), ("samples", 0)]),
+        (
+            SMALL_T4,
+            ITERS,
+            {"ElementsAndBytes": {"elements": 16, "bytes": 64}},
+            [("elements", 16), ("throughput_bytes", 64), ("samples", 3)],
+        ),
+        # bytes and no elements
+        (SMALL_T4, ITERS, {"Bytes": 64}, [("throughput_bytes", 64), ("samples", 3)]),
+        # `extra`'s throughput is null: no elements and no bytes
+        ("target/criterion/extra/first", ITERS, None, [("samples", 3)]),
+    ],
+    ids=["three", "none", "after the bytes", "bytes alone", "no throughput"],
+)
+def test_criterion_samples(
+    sample: Path,
+    directory: str,
+    iters: list[float],
+    throughput: dict[str, Any] | None,
+    expected: list[tuple[str, int]],
+) -> None:
+    # docs/spec.md, "criterion": the samples are the number of items of `iters` of the
+    # `sample.json` beside the result's `benchmark.json`, and come last, an int, whatever else
+    # the result has; the results with no `sample.json` have none
+    write_sample_json(sample / directory, iters)
+    if throughput is not None:
+        edit_json(
+            sample / directory / "benchmark.json",
+            lambda data: data.update(throughput=throughput),
+        )
+    key = "extra" if directory.endswith("extra/first") else "query/t4/small"
+    records: list[Record] = []
+    for record in [*OTHER_CRITERION_RECORDS[:2], *SMALL_T4_RECORDS, *OTHER_CRITERION_RECORDS[2:]]:
+        if record.key != key:
+            records.append(record)
+        elif record.metric == "time_ns":
+            records.append(record)
+            records.extend(Record(key, metric, Metric(value)) for metric, value in expected)
+    result, warnings = read(sample, criterion(sample))
+    assert result == records
+    assert warnings == []
+    # Metric(3.0) compares equal to Metric(3)
+    samples = next(record for record in result if record.metric == "samples")
+    assert type(samples.value.value) is int
+
+
+def test_criterion_samples_of_another_baseline(sample: Path) -> None:
+    # docs/spec.md, "criterion": the sample.json beside `other`'s benchmark.json is not `first`'s
+    write_sample_json(sample / "target/criterion/query/t4/small/other", ITERS)
+    assert read(sample, criterion(sample)) == (
+        [
+            *OTHER_CRITERION_RECORDS[:2],
+            *SMALL_T4_RECORDS,
+            *OTHER_CRITERION_RECORDS[2:],
+        ],
+        [],
+    )
 
 
 def test_criterion_order_is_that_of_the_paths_texts(sample: Path) -> None:
