@@ -1,6 +1,7 @@
 """What the test files share: the sample's paths and texts, and helpers that make or read files."""
 
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -8,6 +9,7 @@ from typing import Any
 import pytest
 
 from perfhistory import draw
+from perfhistory.awake import Helper
 from perfhistory.collect import Result
 from perfhistory.history import Entry, History
 from perfhistory.records import Metric
@@ -171,3 +173,148 @@ H = History(
         ),
     )
 )
+
+
+def helper(code: str, *arguments: str) -> Helper:
+    """A helper that runs `code` with this test's own Python, named `fake`."""
+    return Helper("fake", (sys.executable, "-c", code, *arguments))
+
+
+# The helpers' programs, each run by `helper`. `{dir}` is `sys.argv[1]`, the directory a test
+# gives as the helper's one argument, so that no program depends on the directory it starts in.
+# Each reads and writes its pipes as bytes, so no platform's line ends are put in on either side.
+
+# Writes `{dir}/started`, then `held`, holds until its standard input ends, then writes
+# `{dir}/ended`.
+HOLDS = """
+import pathlib, sys
+pathlib.Path(sys.argv[1], "started").write_text("", encoding="utf-8")
+sys.stdout.buffer.write(b"held\\n")
+sys.stdout.buffer.flush()
+sys.stdin.buffer.read()
+pathlib.Path(sys.argv[1], "ended").write_text("", encoding="utf-8")
+"""
+
+# As `HOLDS`, with `held` ended by `\\r\\n`, written in two parts, so that the line comes in two
+# reads, split between its `\\r` and its `\\n`.
+HOLDS_CRLF = """
+import pathlib, sys, time
+pathlib.Path(sys.argv[1], "started").write_text("", encoding="utf-8")
+sys.stdout.buffer.write(b"held\\r")
+sys.stdout.buffer.flush()
+time.sleep(0.2)
+sys.stdout.buffer.write(b"\\n")
+sys.stdout.buffer.flush()
+sys.stdin.buffer.read()
+pathlib.Path(sys.argv[1], "ended").write_text("", encoding="utf-8")
+"""
+
+# As `HOLDS`, but writes `refused` 20000 times to standard error, more than a pipe's buffer,
+# before `held`.
+HOLDS_NOISY = """
+import pathlib, sys
+pathlib.Path(sys.argv[1], "started").write_text("", encoding="utf-8")
+sys.stderr.buffer.write(b"refused\\n" * 20000)
+sys.stderr.buffer.flush()
+sys.stdout.buffer.write(b"held\\n")
+sys.stdout.buffer.flush()
+sys.stdin.buffer.read()
+pathlib.Path(sys.argv[1], "ended").write_text("", encoding="utf-8")
+"""
+
+# Writes `held` and holds until its standard input ends; takes no argument and writes no file.
+HOLDS_PLAIN = """
+import sys
+sys.stdout.buffer.write(b"held\\n")
+sys.stdout.buffer.flush()
+sys.stdin.buffer.read()
+"""
+
+
+def _says(line: bytes) -> str:
+    """A program that writes `line`, holds until its standard input ends, then writes `ended`."""
+    return f"""
+import pathlib, sys
+sys.stdout.buffer.write({line!r})
+sys.stdout.buffer.flush()
+sys.stdin.buffer.read()
+pathlib.Path(sys.argv[1], "ended").write_text("", encoding="utf-8")
+"""
+
+
+# A first line other than `held`.
+SAYS_OTHER = _says(b"holding\n")
+# `held` with more after it on the line.
+SAYS_MORE = _says(b"held and more\n")
+# `held` with a space before the line's end.
+SAYS_SPACE = _says(b"held \n")
+# `held` with two `\r` before the line's end, of which only one is taken from the line.
+SAYS_CRCR = _says(b"held\r\r\n")
+# `held` on the second line, after a first line that is not `held`.
+SAYS_THEN_HELD = _says(b"holding\nheld\n")
+# `held` with no line end, then holds until its standard input ends.
+HALF_LINE = _says(b"held")
+
+# Writes `refused` to standard error and exits with status 1, having written nothing to
+# standard output.
+ENDS = """
+import sys
+sys.stderr.buffer.write(b"refused\\n")
+sys.stderr.buffer.flush()
+sys.exit(1)
+"""
+
+# Ignores `SIGTERM`, so that only a kill ends it; writes its process id to `{dir}/pid`, then
+# sleeps, reading nothing.
+SILENT = """
+import os, pathlib, signal, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+pathlib.Path(sys.argv[1], "pid").write_text(str(os.getpid()), encoding="utf-8")
+time.sleep(60)
+"""
+
+# Writes `held` with no line end and exits with status 0, reading nothing.
+NO_LINE_END = """
+import sys
+sys.stdout.buffer.write(b"held")
+sys.stdout.buffer.flush()
+sys.exit(0)
+"""
+
+# Writes `held` and a lone `\r`, with no `\n`, and exits with status 0, reading nothing.
+CR_THEN_END = """
+import sys
+sys.stdout.buffer.write(b"held\\r")
+sys.stdout.buffer.flush()
+sys.exit(0)
+"""
+
+# Writes `held` and exits with status 1, reading nothing: a helper that held, then ended.
+HOLDS_BRIEFLY = """
+import sys
+sys.stdout.buffer.write(b"held\\n")
+sys.stdout.buffer.flush()
+sys.exit(1)
+"""
+
+# Ignores `SIGTERM`, so that only a kill ends it; writes its process id to `{dir}/pid` and
+# `held`, then sleeps, reading nothing.
+HOLDS_DEAF = """
+import os, pathlib, signal, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+pathlib.Path(sys.argv[1], "pid").write_text(str(os.getpid()), encoding="utf-8")
+sys.stdout.buffer.write(b"held\\n")
+sys.stdout.buffer.flush()
+time.sleep(60)
+"""
+
+# Writes `{dir}/shown`: its working directory and its environment's `PERFHISTORY_SEEN`, a line
+# each; then `held`, and holds until its standard input ends.
+SHOWS = """
+import os, pathlib, sys
+shown = f"{os.getcwd()}\\n{os.environ.get('PERFHISTORY_SEEN')}\\n"
+pathlib.Path(sys.argv[1], "shown").write_text(shown, encoding="utf-8")
+sys.stdout.buffer.write(b"held\\n")
+sys.stdout.buffer.flush()
+sys.stdin.buffer.read()
+"""
