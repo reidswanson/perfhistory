@@ -991,7 +991,7 @@ No test runs the page's script.
 perfhistory [--root DIR] [-V | --version] <command>
 
   init [--page PATH]
-  run ID
+  run ID [--allow-sleep]
   report [--baseline ID]
   record ID ENTRY [--date "YYYY-MM-DD HH:MM"] [--machine NAME]
   page [--check]
@@ -1030,7 +1030,7 @@ The parser does not require the subcommand, since the version option stands with
 | Command | What it does |
 |---|---|
 | `init` | [Starting a project](#starting-a-project). |
-| `run ID` | Runs each `run` command in order, in the root, with `{id}` replaced by `ID`, and with the terminal's own input and output. One that can't be started or exits with a status other than 0 is the error `the command {command} failed: {cause}` ([The readers](#the-readers)), the command as written with its `{id}` not replaced, and the rest are not run, so a command whose tool a machine may lack, as gungraun's `valgrind`, is put last. With no `run` command: the error `perfhistory.toml has no run command`. |
+| `run ID` | Runs each `run` command in order, in the root, with `{id}` replaced by `ID`, and with the terminal's own input and output, while the system is asked not to sleep, and then warns of each command that was paused ([Keeping a run awake](#keeping-a-run-awake)); with `--allow-sleep` it asks nothing of the system. One that can't be started or exits with a status other than 0 is the error `the command {command} failed: {cause}` ([The readers](#the-readers)), the command as written with its `{id}` not replaced, and the rest are not run, so a command whose tool a machine may lack, as gungraun's `valgrind`, is put last. With no `run` command: the error `perfhistory.toml has no run command`, found before anything is asked of the system. |
 | `report` | Collects for the baseline, `new` without `--baseline`, and prints each shown table: `### {id}`, an empty line, the table, an empty line. The trend cells are those of the history as it is. It writes nothing, and draws no chart. |
 | `record ID ENTRY` | Collects for the baseline `ID`; checks the page against the results ([Checking](#checking)); with no result, ends in the error `no result to record for {ID}` ([Writing](#writing)); checks the charts ([The image](#the-image)) against the history as it will be: its entries without one of this id, and then the entry, each result as `as_recorded` gives it, which is as reading the history would give it ([Comparing](#comparing)); records the entry and copies the artifacts ([The history](#the-history)); fills the page ([The page](#the-page)); writes the trends ([The trends](#the-trends)) and then the charts; prints `recorded {ID} in {history}`. |
 | `page` | Fills the page, which checks the charts before any block runs, and writes the trends and the charts from the history, and prints `wrote {page}` or `{page} is up to date`, and then `wrote {path}` for each trend image ([The trends](#the-trends)) and each chart image ([The image](#the-image)) that was stale before it was written, the two kinds together in sorted order: so each file that changed is named by a `wrote` line, and no other is. Then it warns `the chart {id} has no point`, for each chart with no model, in the settings' order. With no entry: the error `the history has no entry; record one first`. `page --check` writes nothing: it runs the blocks, checks the charts without the need of matplotlib, and prints `{page} is up to date` when the page, every trend image and every chart image are what the history gives. Otherwise, for the page if it is not, or else for the first of the stale trend images and chart images, the two kinds together in sorted order, the error `{path} is not what the history gives; perfhistory page writes it`. So it reports a model's error where filling finds it, needs no matplotlib, and warns of no chart. |
@@ -1063,6 +1063,104 @@ For `record`:
   So a chart whose metric is misspelled, or whose metric the latest entry lacks along `over`, does not leave its region empty unremarked.
 
 `run` checks `ID` the same way.
+
+## Keeping a run awake
+
+A machine that goes to sleep while a benchmark runs pauses it, and the benchmark shows a wider interval and no other sign.
+So `run` asks the system not to sleep while its commands run, and warns of a command that was paused all the same.
+Neither stops a command, changes what a command is given, or changes the status `run` exits with: each fault here is a warning.
+No other command does either: `report`, `record` and `compare --baseline` run a records source's command as before.
+
+**The helper.**
+Unless `--allow-sleep` is given, `run` starts one program, the helper, once the settings are read and a `run` command is found, and before its first command.
+The helper asks the system not to sleep on idle, writes the line `held` to its standard output, and holds the request until its standard input ends.
+Which program it is depends on the system, by `platform.system()` and `platform.release()`:
+
+| The system | The helper's arguments |
+|---|---|
+| `Linux`, with a release that holds `microsoft`, its case ignored, which is WSL | `powershell.exe` `-NoLogo` `-NoProfile` `-NonInteractive` `-EncodedCommand` `{script}` |
+| `Linux`, with any other release | `systemd-inhibit` `--what=idle` `--who=perfhistory` `--why=benchmarks are running` `--mode=block` `--no-ask-password` `sh` `-c` `{both}` |
+| `Darwin` | `caffeinate` `-i` `sh` `-c` `{hold}` |
+| any other, native Windows among them | none |
+
+`{hold}` is the one argument `echo held; exec cat >/dev/null`.
+`{both}` is the one argument below, which holds `{hold}` twice: once the request of `idle` is held, it asks for one of `sleep` as well, and where that is refused it holds the first alone.
+
+```sh
+systemd-inhibit --what=sleep --who=perfhistory --why="benchmarks are running" --mode=block --no-ask-password sh -c 'echo held; exec cat >/dev/null' || { echo held; exec cat >/dev/null; }
+```
+
+`logind` grants a request of `idle` to every session and one of `sleep` to a local session alone, so a run over SSH holds the first and a run at the machine holds both, and each writes `held` once.
+A desktop puts an idle machine to sleep by a timer of its own, and may read either request, or neither: Plasma, from 5.21 on, reads both, and either one stops its sleep.
+The second is asked for a desktop that reads neither, since such a desktop asks `logind` for the sleep, and `logind`, from `systemd` 257 on, refuses it while a request of `sleep` is held.
+Before 257 `logind` does not refuse the user who holds the request, so there a desktop that reads neither still sleeps, with no warning, and the warning of a paused command, below, is what finds it.
+A desktop may also keep its display on while a request of `idle` is held, as Plasma does.
+
+`{script}` is the text below, with `\n` at the end of each of its seven lines, encoded as UTF-16 with the low byte first and no mark, and then as base64, which is how PowerShell takes a script with no quoting:
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$member = '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
+$power = Add-Type -MemberDefinition $member -Name Power -Namespace Perfhistory -PassThru
+if ($power::SetThreadExecutionState([uint32]2147483649) -eq 0) { exit 1 }
+[Console]::Out.Write("held`n")
+[Console]::Out.Flush()
+[void][Console]::In.ReadToEnd()
+```
+
+2147483649 is `ES_CONTINUOUS | ES_SYSTEM_REQUIRED`, written in decimal since PowerShell reads `0x80000001` as a negative number.
+Under WSL the helper is Windows's own, since the host is what sleeps, and a request made of the Linux inside it would hold nothing.
+A WSL whose release does not hold `microsoft`, as one with a kernel of its user's own, is taken for Linux: its `systemd-inhibit` may take a request that holds nothing of the host, with no warning, and the warning of a paused command, below, is then what finds a sleep.
+
+The helper is found on the `PATH`, and is run with no shell, in `run`'s own directory and environment.
+Its standard input is a pipe that `run` holds, its standard output a pipe that `run` reads, and its standard error is discarded.
+`run` waits up to 10 seconds for the helper's first line, which must be `held` ended by `\n` or `\r\n`; its commands start only then, so that the helper's own start is no part of what they measure.
+Each of these is a warning, given before the first command, and the commands then run as they would with `--allow-sleep`:
+
+| When | The warning |
+|---|---|
+| the system has no helper | `the machine may sleep during the run: no way to keep this system awake is known` |
+| the helper can't be started | `the machine may sleep during the run: {program} failed: {cause}`, the cause being the `strerror` of the `OSError`, as `No such file or directory` |
+| the helper's first line is not `held`, or its standard output ends before a line's end, `held` with no line end among it, or no line comes in 10 seconds | `the machine may sleep during the run: {program} did not hold it awake` |
+
+`{program}` is the first of the helper's arguments: `powershell.exe`, `systemd-inhibit` or `caffeinate`.
+The third warning gives no cause, since the helper's standard error is discarded: the helper's arguments, run by hand in a shell, show what it wrote.
+A helper that did not hold is ended at once, before the first command.
+
+The helper is ended when the last command has run, or one has failed, or anything else ends `run`: its standard input is closed, and one that has not ended 5 seconds later is killed.
+Its exit status is not read.
+Should `run` itself be killed, the pipe closes with it, and the helper ends on its own.
+
+With `--allow-sleep`, no helper is started and none of the three warnings is given: it is for a machine that has no helper, such as one in CI, or whose user wants none.
+
+A helper stops the sleep of an idle machine, and on Linux, where the request of `sleep` was granted and `systemd` is 257 or later, a sleep that is asked of `logind` too.
+A closed lid, an empty battery and, everywhere else, a sleep asked for by hand still pause a run, and so may a helper that ended early, which nothing reports; the warning below is for all of them.
+
+**A paused command.**
+`run` reads two clocks just before each command starts and just after it ends, whether it failed or not: the wall clock, `time.time()`, and the monotonic clock, `time.monotonic()`.
+On Linux and on macOS the monotonic clock stops while the machine sleeps, and under WSL while Windows pauses the Linux, and the wall clock is set right afterwards.
+The command's pause is how far the wall clock moved further than the monotonic one, in seconds:
+
+```text
+pause = (wall after - wall before) - (monotonic after - monotonic before)
+```
+
+A pause of 5 seconds or more is the warning:
+
+```text
+the command {command} was paused for about {duration}: the machine slept, or its clock was set
+```
+
+`{command}` is the command as written, with its `{id}` not replaced, as its error has it.
+`{duration}` is `{n} s` for a pause below 120 seconds, `n` being the pause rounded to a whole second, a half up; and `{n} min` from 120 seconds on, `n` being the pause in minutes rounded the same way: `5 s`, `120 s` for 119.5 seconds, `2 min`, `48 min`.
+A pause below 5 seconds, a negative one among them, as of a clock set back, warns of nothing.
+
+The warnings come once the last command has run, or one has failed, in the commands' order, and before the error of a command that failed, so that they are the last lines of a long run and not lost above a harness's output.
+`--allow-sleep` does not change them.
+A command that was paused is one to run again: its results are still where the harness saved them, and `record` does not know of the pause.
+
+The wall clock also moves when it is set, by hand or by a time service's step, and `run` can't tell that from a sleep, so the warning names both.
+On native Windows Python's monotonic clock goes on through a sleep, so no pause is found there.
 
 ## Starting a project
 

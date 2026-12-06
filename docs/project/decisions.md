@@ -6,6 +6,24 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-06: `run` asks the system not to sleep, by one helper for the whole run
+
+- **Decided:** unless `--allow-sleep` is given, `run` starts one program, the helper, before its first command and ends it after its last, as [the specification](../spec.md#keeping-a-run-awake) says: `powershell.exe` under WSL, `systemd-inhibit` on other Linux and `caffeinate` on macOS, by the system's table there.
+  The helper writes the line `held` once it holds its request, and `run` waits for the line before its first command; where there is no helper, or it can't be started or does not hold, `run` warns and runs the commands anyway.
+- **Why:** under WSL a host's sleep paused a run for 48 minutes, and the benchmark it fell in had a wider interval and no other sign; every project that runs its benchmarks with `run` gets the request with no setting.
+  One program for the whole run, held by a pipe, is the same on each system, leaves each command exactly as it was, with its process, its status and its terminal, and is released even when `run` is killed.
+  It narrows the decision of 2026-12-02, "`perfhistory` does not look at the machine", which stands: no command reads the machine's load, its power or its CPU's frequency, and what is asked here is asked the same way on every run and tested with a program of the tests' own.
+- **Costs:** a process beside the benchmarks, idle while they run; a start of about half a second under WSL, before the first command; a warning on every run on a system with no helper, until `--allow-sleep` is given; nothing on native Windows; and three programs' arguments that no test of CI runs for real.
+- **Alternatives:** each command wrapped, as `caffeinate -i {command}`, which changes the process that the terminal and the status belong to, has no form under WSL, and lets the machine sleep between two commands; D-Bus or `ctypes` from Python, which is a way for each system with no program to put in its place in a test; a dependency such as `wakepy`, which the rule of no dependency at run time turns down; a setting of `perfhistory.toml`, turned down since whether a machine can be kept awake is the machine's and the file is the project's; no line from the helper, which would leave a request that was refused, as a policy of `logind`'s may refuse `systemd-inhibit`'s, unseen.
+
+## 2026-12-06: A paused command is found by two clocks, and warned of
+
+- **Decided:** `run` reads the wall clock and the monotonic clock before and after each command, and warns of each command whose wall clock moved 5 seconds or more further than its monotonic one, once the last command has run or one has failed, as [the specification](../spec.md#keeping-a-run-awake) says; the warning stops nothing.
+- **Why:** a helper does not stop a closed lid or a sleep asked for by hand, and a pause is otherwise seen only as a wider interval.
+  The two clocks need nothing of the system, are read the same way on Linux, macOS and WSL, and cost nothing.
+- **Costs:** a clock that was set, by hand or by a time service's step, is warned of as a pause, so the warning names both; a pause under 5 seconds is not found; none is found on native Windows; and `record` does not know that the run it records was paused.
+- **Alternatives:** `CLOCK_BOOTTIME` against `CLOCK_MONOTONIC`, which no setting of the clock disturbs, turned down since it is Linux's alone and does not move when Windows pauses a WSL machine; an error, which would throw away the commands that were not paused, and whose cause may be a clock that was set; a warning after each command, lost above the next harness's output; a mark left for `record`, which is a file of state that `run` has none of today, and which the roadmap keeps as proposed.
+
 ## 2026-12-05: A chart that can't be drawn stops `record`
 
 - **Decided:** a chart whose model has an error, a relative chart whose first point is not above 0 or a log chart with a value not above 0, stops `record` before anything is written, as it stops `page`, as [the specification](../spec.md#the-model) says.
