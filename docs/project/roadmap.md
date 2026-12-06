@@ -26,3 +26,4 @@ None.
 - **A chart along `over` of two entries,** the latest beside one named.
 - **A noise for each table or key,** where one for a metric is too coarse.
 - **A warning at `run` of a machine that is busy,** by its load average, where the platform has one.
+- **A chart that can't be drawn as a warning,** with its region left empty, where it is now an error that stops `record`: a log chart with a value not above 0, or a relative one whose first point is not.

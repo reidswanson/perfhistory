@@ -6,6 +6,14 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-05: A chart that can't be drawn stops `record`
+
+- **Decided:** a chart whose model has an error, a relative chart whose first point is not above 0 or a log chart with a value not above 0, stops `record` before anything is written, as it stops `page`, as [the specification](../spec.md#the-model) says.
+- **Why:** the page is filled from the history, and an entry recorded beside a chart that can't be drawn would leave a history from which no command can fill the page until the settings change.
+  The error names the chart, the series' label and the point's x text, which along the entries is the entry, and nothing is lost: the run is still where the harness saved it.
+- **Costs:** a chart's settings can decide what is recorded, which the band's decision turned down for a band: a count that reaches 0 under a log chart, or an old 0 that `last` makes the first point of a relative chart, stops `record` until the chart is changed in `perfhistory.toml`.
+- **Alternatives:** a warning and an empty region, as a chart with no point has, which the roadmap keeps as proposed.
+
 ## 2026-12-03: A key holds no `*`
 
 - **Decided:** a row's `key`, a column's `key` and a text of `over` hold no `*`, as [the specification](../spec.md#the-rules) says.

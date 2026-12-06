@@ -954,6 +954,7 @@ The command prints both, the warnings and the table.
 
 `perfhistory explorer` writes one HTML file, to the settings' `explorer`, of every view along the entries ([The view](#the-view)), drawn with plotly, and prints `wrote {explorer}`.
 It is written whole, beside itself and then moved, as the page is, and always: the file is not committed, and no command checks it.
+Its directory is made with its parents when it is not there, as the history's is ([Writing](#writing)).
 
 | Condition | Error |
 |---|---|

@@ -4,7 +4,7 @@ Status: **record**.
 
 Finished tasks, newest first, under the version that has them.
 
-- **0.2.0**, 2026-12-04: charts and an explorer ([the specification](../spec.md#charts)).
+- **0.2.0**, 2026-12-05: charts and an explorer ([the specification](../spec.md#charts)).
   A `[[chart]]` of the settings draws a table's metrics as an image in the page, along the entries or along the table's `over` texts: a color for each line, a dash for each metric of up to three, a panel for each row, column, `over` text or metric with `panels`, on one y-axis or with `share_y = false` each on its own, and a band for the chart or for each label.
   `page --check` checks each image by a hash of what it was drawn from.
   `record` warns of a point outside its band, but for a band of two equal numbers, which is a reference line, and of a chart with no point.
