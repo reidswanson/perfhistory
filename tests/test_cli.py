@@ -126,7 +126,9 @@ FAILING_ERROR = 'error: the command python3 -c "raise SystemExit(3)" {id} failed
 NO_HELPER = (
     "warning: the machine may sleep during the run: no way to keep this system awake is known\n"
 )
-NOT_HELD = "warning: the machine may sleep during the run: fake did not hold it awake\n"
+NOT_HELD = (
+    f"warning: the machine may sleep during the run: {sys.executable} did not hold it awake\n"
+)
 
 # The clocks of a command paused for 2880 seconds, and of one after it that was not paused.
 PAUSED_CLOCKS = (

@@ -43,8 +43,12 @@ POWERSHELL_SCRIPT: Final = (
 class Helper:
     """The program that asks the system not to sleep until its standard input ends."""
 
-    program: str  # as a warning names it; the first of `arguments`
     arguments: tuple[str, ...]  # the whole command, the program first
+
+    @property
+    def program(self) -> str:
+        """The program as a warning names it: the first of `arguments`."""
+        return self.arguments[0]
 
 
 @dataclass(frozen=True)
@@ -67,7 +71,6 @@ def helper_for(system: str, release: str) -> Helper | None:
         if "microsoft" in release.lower():
             script = base64.b64encode(POWERSHELL_SCRIPT.encode("utf-16-le")).decode("ascii")
             return Helper(
-                "powershell.exe",
                 (
                     "powershell.exe",
                     "-NoLogo",
@@ -75,10 +78,9 @@ def helper_for(system: str, release: str) -> Helper | None:
                     "-NonInteractive",
                     "-EncodedCommand",
                     script,
-                ),
+                )
             )
         return Helper(
-            "systemd-inhibit",
             (
                 "systemd-inhibit",
                 "--what=idle",
@@ -89,10 +91,10 @@ def helper_for(system: str, release: str) -> Helper | None:
                 "sh",
                 "-c",
                 BOTH,
-            ),
+            )
         )
     if system == "Darwin":
-        return Helper("caffeinate", ("caffeinate", "-i", "sh", "-c", HOLD))
+        return Helper(("caffeinate", "-i", "sh", "-c", HOLD))
     return None
 
 

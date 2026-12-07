@@ -44,7 +44,6 @@ WSL_ARGUMENTS = (
     "-EncodedCommand",
 )
 SYSTEMD_INHIBIT = Helper(
-    "systemd-inhibit",
     (
         "systemd-inhibit",
         "--what=idle",
@@ -58,11 +57,9 @@ SYSTEMD_INHIBIT = Helper(
         'systemd-inhibit --what=sleep --who=perfhistory --why="benchmarks are running"'
         " --mode=block --no-ask-password sh -c 'echo held; exec cat >/dev/null'"
         " || { echo held; exec cat >/dev/null; }",
-    ),
+    )
 )
-CAFFEINATE = Helper(
-    "caffeinate", ("caffeinate", "-i", "sh", "-c", "echo held; exec cat >/dev/null")
-)
+CAFFEINATE = Helper(("caffeinate", "-i", "sh", "-c", "echo held; exec cat >/dev/null"))
 
 # `{script}` before it is encoded: the seven lines of the page, each ended by `\n`.
 SCRIPT = """\
@@ -78,7 +75,9 @@ if ($power::SetThreadExecutionState([uint32]2147483649) -eq 0) { exit 1 }
 # Stands for the row of WSL in the table of `helper_for`, whose last argument is checked apart.
 WSL = "WSL"
 
-DID_NOT_HOLD = "the machine may sleep during the run: fake did not hold it awake"
+# The warning of a helper that `support.helper` makes, whose program is this test's own Python,
+# `sys.executable`.
+DID_NOT_HOLD = f"the machine may sleep during the run: {sys.executable} did not hold it awake"
 
 
 # docs/spec.md, "Keeping a run awake": the table of helpers.
@@ -109,7 +108,7 @@ def test_helper_for(system: str, release: str, expected: Helper | str | None) ->
         return
     assert got is not None
     script = got.arguments[-1]
-    assert got == Helper("powershell.exe", (*WSL_ARGUMENTS, script))
+    assert got == Helper((*WSL_ARGUMENTS, script))
     # base64: ASCII, with `=` only as the padding at its end
     assert script.isascii()
     assert "=" not in script.rstrip("=")
@@ -229,7 +228,7 @@ def test_keep_awake_found_on_the_path(tmp_path: Path, monkeypatch: pytest.Monkey
     directory.mkdir()
     (directory / "perfhistory-test-python").symlink_to(sys.executable)
     monkeypatch.setenv("PATH", str(directory))
-    chosen = Helper("fake", ("perfhistory-test-python", "-c", HOLDS, str(tmp_path)))
+    chosen = Helper(("perfhistory-test-python", "-c", HOLDS, str(tmp_path)))
     warnings, block = hold(tmp_path, chosen)
     assert warnings == []
     assert block.runs == 1
@@ -248,9 +247,12 @@ def test_keep_awake_no_helper(tmp_path: Path) -> None:
     assert block.seen == warnings
 
 
-# The warning names the helper's `program`, which here differs from its first argument.
-MISSING = Helper("fake", ("perfhistory-no-such-program",))
-CANNOT_START = "the machine may sleep during the run: fake failed: No such file or directory"
+# The warning names the first of the helper's arguments, and not the last or all of them.
+MISSING = Helper(("perfhistory-no-such-program", "--an-argument"))
+CANNOT_START = (
+    "the machine may sleep during the run:"
+    " perfhistory-no-such-program failed: No such file or directory"
+)
 
 
 def test_keep_awake_cannot_start(tmp_path: Path) -> None:
@@ -265,8 +267,8 @@ def test_keep_awake_cannot_run(tmp_path: Path) -> None:
     path = tmp_path / "helper"
     path.write_bytes(b"")
     path.chmod(0o644)
-    warnings, block = hold(tmp_path, Helper("fake", (str(path),)))
-    assert warnings == ["the machine may sleep during the run: fake failed: Permission denied"]
+    warnings, block = hold(tmp_path, Helper((str(path),)))
+    assert warnings == [f"the machine may sleep during the run: {path} failed: Permission denied"]
     assert block.runs == 1
     assert block.seen == warnings
 
@@ -496,17 +498,6 @@ def test_keep_awake_interrupted_while_waiting(
     assert runs == 0
     # the helper was ended all the same
     assert (tmp_path / "ended").exists()
-
-
-# docs/spec.md, "Keeping a run awake": each fault here is a warning, and nothing is raised.
-@pytest.mark.parametrize(
-    "chosen",
-    [None, MISSING, helper(ENDS)],
-    ids=["no-helper", "cannot-start", "ends"],
-)
-def test_keep_awake_raises_nothing_of_its_own(chosen: Helper | None) -> None:
-    with awake.keep_awake(chosen, lambda _: None):
-        pass
 
 
 def test_the_two_limits() -> None:

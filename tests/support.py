@@ -176,8 +176,11 @@ H = History(
 
 
 def helper(code: str, *arguments: str) -> Helper:
-    """A helper that runs `code` with this test's own Python, named `fake`."""
-    return Helper("fake", (sys.executable, "-c", code, *arguments))
+    """A helper that runs `code` with this test's own Python.
+
+    Its program is `sys.executable`, which a warning names.
+    """
+    return Helper((sys.executable, "-c", code, *arguments))
 
 
 # The helpers' programs, each run by `helper`. `{dir}` is `sys.argv[1]`, the directory a test
