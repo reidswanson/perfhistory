@@ -6,6 +6,37 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-07: A table and a row may state a noise, and a key's noise is its row's, or its table's, or the top level's
+
+- **Decided:** a `[[table]]` and a row may each have a `noise`, of the form the top level's has, as [the specification](../spec.md#the-rules) says.
+  A key's noise for a metric is the number its row's `noise` gives the metric, or else its table's, or else the top level's: the three are merged metric by metric, so a row that states `time_ns` alone keeps its table's noise for every other metric.
+  `compare` marks a change by its key's noise, and collecting warns of an interval wider than its key's.
+  A key that no table stands for has the top level's alone, and nothing states "no noise" for a key under a table that has one.
+- **Why:** the decision of 2026-12-02, "A project states its noise, and `compare` reads a change against it", stands; this entry takes up the alternative that one kept as proposed, a noise for each table or key, and ends the cost that one names, one noise for a metric.
+  `zimo-scorer`'s table builds, of ten samples at a millisecond each, differ by about 6% between two runs of the same code, and its per-hand times by about 2%: one noise that covers the builds marks a real change of 4% in a per-hand time `(within noise)`.
+  A project's benchmarks of one kind are a table already, and the kinds are what differ in noise: a build of ten samples, a per-hand time, a count.
+  Every key has exactly one row and one table, so a key's noise is found with no matching and no order of rules.
+  A row is given a noise because one metric of it stands out: were a row's `noise` to replace its table's whole, the row would lose every other metric's noise unremarked.
+  Nothing asks for a way to state no noise, and a benchmark that is not steady is mended and not excused; a row steadier than its table states its own measured noise, which may be below its table's.
+- **Costs:** three places where a noise may be, and a rule of precedence to read a key's from them.
+  One number serves both `compare`'s mark and the warning of a wide interval, so neither is turned off for a key alone, and a row's noise below what its intervals reach is warned of at each run.
+  The noise is still a percent, which is large for a count of a few dozen events, and a key of an older entry that no table stands for any more is read against the top level's.
+- **Alternatives:** a pattern of keys, as `noise = [{ keys = "build/.*", time_ns = 6 }]`, which needs a rule for two patterns that fit one key and a second place where keys are named; a noise by table alone, which leaves one unsteady benchmark to set its table's; a row's `noise` that replaces its table's whole; a way to state no noise for a key, which nothing asks for yet.
+
+## 2026-12-07: A chart's `warn` says on which side of its band `record` warns
+
+- **Decided:** a chart with a `band` may have a `warn`, which is `outside`, `above`, `below` or `none`, and `outside` when it is not given, as [the specification](../spec.md#the-command) says.
+  `record` warns of a point below its band or above it with `outside`, above it alone with `above`, below it alone with `below`, and of none with `none`.
+  The warning says `above` or `below` where that side is asked for, and `outside` keeps its text.
+  `warn` changes nothing that is drawn and is no part of the chart's model, so no image becomes stale.
+- **Why:** the decision of 2026-12-02, "A band is a label's, and `record` warns of a point outside it", stands for a chart with no `warn`; this entry gives the warning a side, where that one has none.
+  Where a band is a budget, a time under it is good news: `zimo-scorer`'s `waits/random`, at 47 ns against an estimate of 100 to 500 ns, would be warned of at every entry, and a warning that is always there teaches its reader to pass over the one that matters.
+  A chart's bands are of one meaning, budgets or ranges expected, so the side is the chart's.
+  `above` and `below` say what the project asked to be told, and a project that gives no `warn` sees no change.
+  A setting that made every image stale would send each project through `perfhistory page` for nothing.
+- **Costs:** one key more of a chart, allowed only beside a `band`; two texts more of one warning, for whoever reads `record`'s output by program; and one side for all of a chart's bands, so a chart of a budget and of an expected range is two charts.
+- **Alternatives:** a `warn` for each label, which the TOML table of `band` has no room for without a new form; a band open on one side, as `[null, 500]`, which changes what is drawn where the fault is in what is warned; naming the side under `outside` too, which changes a text that projects' notes may quote, for no setting they made; `warn` as a part of the model.
+
 ## 2026-12-06: `run` asks the system not to sleep, by one helper for the whole run
 
 - **Decided:** unless `--allow-sleep` is given, `run` starts one program, the helper, before its first command and ends it after its last, as [the specification](../spec.md#keeping-a-run-awake) says: `powershell.exe` under WSL, `systemd-inhibit` on other Linux and `caffeinate` on macOS, by the system's table there.
