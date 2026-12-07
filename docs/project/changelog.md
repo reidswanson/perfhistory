@@ -4,6 +4,10 @@ Status: **record**.
 
 Finished tasks, newest first, under the version that has them.
 
+- **Unreleased:** the skill `add-benchmarks` takes up a history from before ([the specification](../spec.md#the-skill)).
+  Where a project already keeps a CSV file of its results over time, the skill asks whether `perfhistory` takes it up as its history, so that the trends and the charts start at its first entry.
+  It reads the file before any benchmark runs, checks its ids, its dates, the order of its entries, its metrics' names and its machine, gives the first run an id the file lacks, and reads that run against the file's latest entry with `compare --baseline` before it is recorded.
+  Nothing of the command changes.
 - **0.3.0**, 2026-12-07: `run` keeps the machine awake ([the specification](../spec.md#keeping-a-run-awake)).
   While its commands run, `run` asks the system not to sleep, by one helper for the whole run: `caffeinate` on macOS, `systemd-inhibit` on Linux, and Windows's own `powershell.exe` under WSL, where the host is what sleeps.
   Where it can't, it warns `the machine may sleep during the run: no way to keep this system awake is known`, `the machine may sleep during the run: {program} failed: {cause}` or `the machine may sleep during the run: {program} did not hold it awake`, and runs the commands anyway.
