@@ -17,7 +17,7 @@ Where a step says "ask", ask the user and wait for the answer.
 1. **Check that `perfhistory` is installed:** run `perfhistory --version`.
    If it is not found, show the user how to install it, as "Using it" of the README at <https://github.com/reidswanson/perfhistory#using-it> does, and stop.
    Ask the user whether they want charts in the page, and the explorer of the history; if they do, show them the install with the extra `perfhistory[charts]`, as the README's "Installing it" does, which drawing a chart and writing the explorer need, and wait until it is installed.
-2. **Read the project:** its language, its build tool, any benchmark it has already, and how its docs are laid out and written.
+2. **Read the project:** its language, its build tool, any benchmark it has already, any file of its results over time, and how its docs are laid out and written.
    Read its `CLAUDE.md`, its contributing page and its workflow, if it has them, since steps 5 and 9 follow them.
    Show the user, in a few lines, what you found.
 3. **Ask what matters:** which operations decide the project's speed or size, on which inputs, and against what target, if any.
@@ -67,6 +67,16 @@ Where a step says "ask", ask the user and wait for the answer.
    A `metric` that is a list draws up to three metrics of each line, each with a dash of its own.
    A `band` for each label draws the range each key is expected in, and `record` warns of a point outside it.
    Where the user wants the explorer, set `explorer` to a path that the project's `.gitignore` ignores, as `target/benchmarks/index.html`, and tell them that `perfhistory explorer` writes it ("The explorer").
+   Where the project has a history of its own from before, a CSV file of its results over time, ask the user whether `perfhistory` takes it up as its history, so that the trends and the charts start at its first entry and not at this one ("The history"):
+   - **A file with the columns `id`, `date`, `entry`, `section`, `key`, `metric`, `value`, `low` and `high`** is a history as it is: set `history` to its path, or move it to where `history` names.
+     A file of any other form is not: ask the user whether to write a program that writes its rows over under those columns, or to leave it as the record of what was measured before.
+   - **A file with no `machine` column** is read with the machine `unnamed` in every entry: ask the user for the name of the machine its entries were measured on, and whether to add the column with that name in every row.
+   - **The first run here takes an id that no entry of the file has,** since recording an id again replaces that entry's rows: where `baseline` is taken, ask the user for another id, and for a line that says what the entry is, and use them wherever this step and the next say `baseline` and "The baseline".
+   - **The run is read against the file before it is recorded:** once the benchmarks have run, below, run `perfhistory compare --baseline <id>`, which compares the run with the file's latest entry and records nothing ("Comparing"), and show the user what it prints.
+     A warning `{key} is only in {id}` of a benchmark that both have is a key that changed: give the run the old key with the source's `rename`, or the old rows the new key with `perfhistory rename OLD NEW`, as the user chooses.
+     A benchmark that is new, or gone, is warned of the same way, and needs nothing.
+     A change that no change of the code explains, as a thousandfold or by the number of a benchmark's elements, is a run that measures something other than the file's rows do, in another unit or not for each element: mend the source, as with its `per_element` ("Collecting"), and never the file's numbers.
+
    Where the project's docs say how to run the benchmarks, make them name `perfhistory run` and `perfhistory record` in place of the harness's own commands.
    Then run the benchmarks with `perfhistory run baseline`, and show the user the tables with `perfhistory report --baseline baseline`, which writes nothing.
    Whenever `run` warns that a command was paused, here and in each later step, the machine slept in it or its clock was set ("Keeping a run awake"): run `perfhistory run` again, under the same id, before anything is compared or recorded; and when it warns that the machine may sleep, tell the user, who keeps it awake by hand or agrees to `--allow-sleep`.
@@ -108,5 +118,6 @@ Do not:
 - **Run the benchmarks in CI** or record times there: a CI machine's times are noise.
   CI runs `perfhistory page --check`, and nothing else of `perfhistory`.
 - **Write a current result into the page by hand:** each is in a region that `perfhistory` fills, or the page goes stale unseen.
+- **Record under an id that a history taken up from before has,** which would replace that entry, or change a number of such a history.
 - **Name an entry `new`, `base`, `change` or `report`:** these are criterion's own names, and `perfhistory` refuses them ("The command").
-  The first entry is `baseline`.
+  The first entry is `baseline`, unless a history from before has one of that id.
