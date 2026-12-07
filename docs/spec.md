@@ -424,12 +424,17 @@ A project uses one as a source's command, with a file for each run:
 
 ```toml
 [[run]]
+command = "mkdir -p target"
+
+[[run]]
 command = "hyperfine --export-json target/bench-{id}.json 'my-tool input.txt'"
 
 [[source]]
 reader = "records"
 command = "python3 scripts/hyperfine_records.py target/bench-{id}.json"
 ```
+
+The first `run` makes the directory, since neither hyperfine nor pytest-benchmark makes that of the file it writes, and a directory that `.gitignore` ignores is not in a new clone.
 
 The interval of a time is a 95% confidence interval of the mean, as criterion's is: with `n` samples, `low` and `high` are the mean less and plus `1.96 * stddev / sqrt(n)`, each made nanoseconds after that.
 A result of fewer than two samples, or whose standard deviation is `null`, as hyperfine writes for one run, has no interval: its `time_ns` line has three fields.
@@ -1310,21 +1315,26 @@ Next:
 
 ### The skill
 
-The repository's `skills/add-benchmarks/` is a Claude Code skill, `add-benchmarks`, used by linking its directory into `~/.claude/skills/`, for when a user asks to add benchmarks to a project or to track its benchmark results.
+The repository's `skills/add-benchmarks/` is a Claude Code skill, `add-benchmarks`, used by linking its directory into `~/.claude/skills/`, for when a user asks to add benchmarks to a project, to track its benchmark results, or to bring its existing benchmarks and results into `perfhistory`.
 Its steps, in order:
 
-1. It checks that `perfhistory` is installed, with the extra `perfhistory[charts]` when the user wants charts.
+1. It asks the user whether they want charts or the explorer, and checks that `perfhistory` is installed, with the extra `perfhistory[charts]` when they do.
 2. It reads the project.
 3. It asks the user which operations decide the project's speed or size, and on which inputs, proposing a list from the code.
 4. It chooses the harness for the language: for Rust, criterion, with gungraun for counts where `valgrind` is there; for Python, pytest-benchmark, and for a whole command's time, hyperfine, each with a copy of its program of [Programs that print records](#programs-that-print-records); otherwise whatever the language has, printing records, with a file for each run named by `{id}`.
    A column computed from others, as a total or a share, is a [block](#blocks), or is dropped.
-   Each run's files go in a directory that the project's `.gitignore` ignores.
+   Each run's files go in a directory that the project's `.gitignore` ignores, which the first `[[run]]` makes, with `mkdir -p`, where the project's build does not.
    It gives each harness what makes its times good ones, a warm-up and ten samples at least, and gives a time that can only be taken once a source with `min_samples = 1`, which it asks the user for.
 5. It plans the work as the project's own workflow says.
 6. It writes the benchmarks, on fixed inputs, keeping those the project has, built as the project is released and with each result kept where the compiler can't drop it.
 7. It runs `perfhistory init`, and writes the settings and the page, or adds the regions to a page that was there in place of its hand-written tables.
    To such a page it adds the template's sections "Machine" and "History", with the region `entries`, and the region `entry`, where it lacks them.
    Where the user wants charts, it offers a chart along the entries of the table that decides the project's speed, with its region under the page's "Current results", naming `panels` where its lines are too many or too different for one panel, `panels = "metrics"` for a time above its counts, a `metric` that is a list for up to three metrics of each line, and a band for each label, the range each key is expected in, and where the user wants the explorer, it sets `explorer` to a path that the project's `.gitignore` ignores.
+   Where the project has a history of its own from before, a record of its results over time in any form, as a CSV file, a harness's saved runs or dated sections of numbers in its page, it asks the user whether `perfhistory` takes it up: a CSV file with [the history](#the-history)'s columns, with or without `machine`, becomes the `history`, and a record of another form is written over under those columns by a program, which asks the user for what the record does not hold, or left as a record, at a path other than the `history`'s.
+   Before any benchmark runs, it checks that the file is where `history` names, since a file that is not there is read as a history with no entry, reads it with `perfhistory compare`, and checks what [reading](#reading) does not: that each id and each date is of the history's form, that the entries are oldest first, since the latest is the id that appears last, and that the metrics have the names the sources give, since a metric of another name is another metric and nothing warns of it.
+   A program mends each, with the user's agreement, and changes no number but to convert a unit to its metric's.
+   It gives a file with no `machine` column one, with the name of the machine its entries were measured on, since the first write would give it `unnamed`, and step 8 gives this machine the same name where it is the same one; where it is another, it tells the user that the comparison holds the difference between the two.
+   The first run then takes an id that no entry of the file has, in the place of `baseline` here and in the next step, and is read against the file's latest entry with `perfhistory compare --baseline` before it is recorded: a key that changed is renamed, in the source or in the file, a key of both with no row is a metric of another name, and a run that measures something other than the file's rows do is mended in its source, or by converting the file's unit.
    Then it runs the benchmarks with `perfhistory run baseline`, and shows the tables with `perfhistory report --baseline baseline`, mending a warning of a measurement by the run, and not by a setting, unless the user agrees.
    A run in which `run` warns that a command was paused is run again, here and in the steps after, before it is compared or recorded, and the user is told of a warning that the machine may sleep, and keeps it awake by hand or agrees to `--allow-sleep`.
 8. It asks the user to name the machine in `PERFHISTORY_MACHINE`, and records the baseline with `perfhistory record baseline "The baseline"`.

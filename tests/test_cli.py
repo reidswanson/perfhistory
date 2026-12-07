@@ -280,6 +280,17 @@ def paused(command: str, duration: str = "48 min") -> str:
 # The arguments, and the options
 
 
+def test_each_tag_the_docs_name_is_the_version() -> None:
+    # the README's installs and the skill's links name the release's tag, so that a release
+    # which changes `pyproject.toml` alone leaves none of them behind
+    top = Path(__file__).parent.parent
+    tag = f"v{version('perfhistory')}"
+    for page, count in (("README.md", 3), ("skills/add-benchmarks/SKILL.md", 2)):
+        text = (top / page).read_text(encoding="utf-8")
+        tags = re.findall(r"perfhistory(?:@|/blob/|/)(v[0-9][0-9A-Za-z.]*)", text)
+        assert tags == [tag] * count, page
+
+
 def test_version(
     sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
