@@ -1,6 +1,6 @@
 ---
 name: add-benchmarks
-description: Sets a project up to benchmark itself and to record the results over time with perfhistory, in a history file and in a page of its docs that shows them. Use when the user asks to add benchmarks to a project, or to track a project's benchmark results.
+description: Sets a project up to benchmark itself and to record the results over time with perfhistory, in a history file and in a page of its docs that shows them. Use when the user asks to add benchmarks to a project, to track a project's benchmark results, or to bring a project's existing benchmarks and results into perfhistory.
 ---
 
 # Add benchmarks
@@ -14,10 +14,12 @@ Read the section a step names before you do the step, and take what `perfhistory
 Do these in order.
 Where a step says "ask", ask the user and wait for the answer.
 
-1. **Check that `perfhistory` is installed:** run `perfhistory --version`.
-   If it is not found, show the user how to install it, as "Using it" of the README at <https://github.com/reidswanson/perfhistory#using-it> does, and stop.
-   Ask the user whether they want charts in the page, and the explorer of the history; if they do, show them the install with the extra `perfhistory[charts]`, as the README's "Installing it" does, which drawing a chart and writing the explorer need, and wait until it is installed.
-2. **Read the project:** its language, its build tool, any benchmark it has already, any file of its results over time, and how its docs are laid out and written.
+1. **Check that `perfhistory` is installed:** ask the user whether they want charts in the page, and the explorer of the history, which need the extra `perfhistory[charts]`.
+   Then run `perfhistory --version`.
+   If it is not found, show the user the one install that fits their answer, with the extra or without, as "Installing it" of the README at <https://github.com/reidswanson/perfhistory#installing-it> does, and stop.
+   If it is found and the user wants either, check that the extra is there, with `"$(dirname "$(readlink -f "$(command -v perfhistory)")")/python" -c "import matplotlib, plotly"`, which runs the Python that `perfhistory` was installed with.
+   Where that fails, show them the install with the extra, and wait until the check passes.
+2. **Read the project:** its language, its build tool, any benchmark it has already, any record of its results over time, in whatever form, and how its docs are laid out and written.
    Read its `CLAUDE.md`, its contributing page and its workflow, if it has them, since steps 5 and 9 follow them.
    Show the user, in a few lines, what you found.
 3. **Ask what matters:** which operations decide the project's speed or size, on which inputs, and against what target, if any.
@@ -35,6 +37,7 @@ Where a step says "ask", ask the user and wait for the answer.
    The two programs are in the clone this skill is linked from, at `"$(readlink -f ~/.claude/skills/add-benchmarks)/../../examples"`.
    When that directory does not hold them, as when the skill was copied rather than linked, take them from the tag, at `https://raw.githubusercontent.com/reidswanson/perfhistory/v0.3.0/examples/<name>`.
    Each run's files, as a records source's file named by `{id}`, go in a directory that the project's `.gitignore` ignores, such as Rust's `target/`; add the directory to `.gitignore` when it is not.
+   Neither pytest-benchmark nor hyperfine makes the directory of the file it writes, and a new clone has no directory that is ignored: where the project's build does not make it, as `cargo` makes `target/`, the first `[[run]]` is `mkdir -p` of it, as `command = "mkdir -p target"`, and it is not made by hand.
    What is committed is `perfhistory.toml`, the history, the page, the images and the artifacts.
    The spec's sections "The settings", "The readers", "Records" and "Programs that print records" say what each source reads.
 
@@ -60,20 +63,25 @@ Where a step says "ask", ask the user and wait for the answer.
    Then replace the examples of `perfhistory.toml` with the project's runs, sources and tables, and write each section of the page, with a region for each shown table and block ("The page", "The tables", "Blocks").
    When `init` kept a page that was there, add the regions to it in place of its hand-written tables of current results, and keep its prose.
    Add each of the template's sections that it lacks, as `templates/page.md` words them ("`init`"): "Machine", and "History" with the region `entries`; and add the region `entry` where it shows its current results.
-   Ask the user whether results it records by hand from before, such as dated sections of numbers, stay under that History as the record of what was measured before `perfhistory`, or go.
+   Results it records by hand from before, such as dated sections of numbers, are a history from before: ask the user whether `perfhistory` takes them up, as below.
+   Where it does not, ask whether they stay under that History as the record of what was measured before `perfhistory`, or go; where it does, they go once its entries are in the history, unless the user keeps them.
    Where the user wants charts (step 1), offer them a chart along the entries of the table that decides the project's speed ("Charts"): a `[[chart]]` of that table and its time, with its region under the page's "Current results".
    Where its lines are too many or too different in size for one panel, `panels` gives each row, column or `over` text a panel of its own, with `share_y = false` when their sizes differ.
    `panels = "metrics"` draws a time above its counts, each metric in a panel with a y-axis of its own.
    A `metric` that is a list draws up to three metrics of each line, each with a dash of its own.
    A `band` for each label draws the range each key is expected in, and `record` warns of a point outside it.
    Where the user wants the explorer, set `explorer` to a path that the project's `.gitignore` ignores, as `target/benchmarks/index.html`, and tell them that `perfhistory explorer` writes it ("The explorer").
-   Where the project has a history of its own from before, a CSV file of its results over time, ask the user whether `perfhistory` takes it up as its history, so that the trends and the charts start at its first entry and not at this one ("The history").
+   Where the project has a history of its own from before, a record of its results over time in any form, ask the user whether `perfhistory` takes it up as its history, so that the trends and the charts start at its first entry and not at this one ("The history").
+   Such a record is a CSV file, a JSON file, a harness's saved runs, as pytest-benchmark's `.benchmarks/` or criterion's saved baselines, or dated tables or sections of numbers in a page.
    Whatever a program changes of such a file below, it changes with the user's agreement, and you show them the diff:
-   - **A file with the columns `id`, `date`, `entry`, `section`, `key`, `metric`, `value`, `low` and `high`** can be the history: set `history` to its path, or move it to where `history` names.
-     A file of any other form can't: ask the user whether to write a program that writes its rows over under those columns, or to leave it as the record of what was measured before.
+   - **A CSV file with the columns `id`, `date`, `entry`, `section`, `key`, `metric`, `value`, `low` and `high`** can be the history: set `history` to its path, or move it to where `history` names.
+     A record of any other form can't: ask the user whether to write a program that writes it over as a CSV file under those columns, or to leave it as the record of what was measured before.
      Such a program writes what the bullets below ask of a file: for each entry an id and a date of the history's form, oldest first, and for each row the key and the metric as the sources give them here, the value in that metric's unit, for each element where the source's `per_element` is true ("Collecting"), and under `section` the id of the table that lists the key.
+     What the record does not hold, as an entry's date or the line that says what changed, ask the user for, and invent none of it.
      It is run once, and is committed only where the user wants it kept.
-   - **The file is read before any benchmark runs:** run `perfhistory compare`, which reads the history and writes nothing.
+     A file left as a record is not where `history` names: where it is, as a `history.csv` beside the page, set `history` to another path, or `record` ends in an error of its header.
+   - **The file is read before any benchmark runs:** check first that a file is at the path `history` names, since one that is not there is read as a history with no entry, with no error.
+     Then run `perfhistory compare`, which reads the history and writes nothing.
      It prints a table, or the error `the history has fewer than two entries`, when the file reads; any other error names what "Reading" refuses, as an empty `value` or a row given twice, and is mended in the file.
      The error `the header has no column id` of a file that has one is a byte-order mark before it, as a spreadsheet writes: remove the mark.
    - **Reading checks no id and no date,** so read them yourself: each id is one that `record` takes, of letters, digits, `.`, `_` and `-` and none of `new`, `base`, `change` and `report`, and each date is `YYYY-MM-DD HH:MM` ("The history").
