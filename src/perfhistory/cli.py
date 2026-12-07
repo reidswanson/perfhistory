@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final
 
-from perfhistory import __version__, explorer
+from perfhistory import __version__, awake, explorer
 from perfhistory.charts import (
     band_warnings,
     check_charts,
@@ -100,6 +100,9 @@ def _parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParse
 
     run = subparsers.add_parser("run", help="run the benchmarks, saved under an id")
     run.add_argument("id", metavar="ID", help="the id to save the results under")
+    run.add_argument(
+        "--allow-sleep", action="store_true", help="do not ask the system to stay awake"
+    )
 
     report = subparsers.add_parser("report", help="print the tables of a run")
     report.add_argument(
@@ -243,7 +246,7 @@ def _dispatch(args: argparse.Namespace) -> None:
     if command == "init":
         _init(root, args.page)
     elif command == "run":
-        _run(root, args.id)
+        _run(root, args.id, args.allow_sleep)
     elif command == "report":
         _report(root, args.baseline)
     elif command == "record":
@@ -275,16 +278,46 @@ def _init(root: str | None, page: str | None) -> None:
         print(line)
 
 
-def _run(root: str | None, entry_id: str) -> None:
-    """`run ID`: runs each `run` command in order, in the root, `{id}` replaced by `entry_id`."""
+def _run(root: str | None, entry_id: str, allow_sleep: bool) -> None:
+    """`run ID`: runs each `run` command in order, in the root, `{id}` replaced by `entry_id`.
+
+    Unless `allow_sleep`, the system is asked not to sleep while the commands run.
+    """
     directory = _find_root(root)
     settings = load_settings(directory)
     if not settings.runs:
         raise PerfhistoryError(f"{SETTINGS} has no run command")
-    for run in settings.runs:
-        arguments = [argument.replace("{id}", entry_id) for argument in run.arguments]
-        # the terminal's own input and output, which none of the three is taken from
-        run_command(arguments, directory, f"the command {run.text}", capture=False)
+    # docs/spec.md, "Keeping a run awake": one helper for the whole run, looked for only now
+    if allow_sleep:
+        _run_commands(directory, settings, entry_id)
+    else:
+        with awake.keep_awake(awake.machine_helper(), _warn):
+            _run_commands(directory, settings, entry_id)
+
+
+def _run_commands(directory: Path, settings: Settings, entry_id: str) -> None:
+    """Runs each `run` command in order, and then warns of each one that was paused.
+
+    The clocks are read just before each command starts and just after it ends, whatever
+    ended it; the pauses' warnings are given whatever ended the loop (`docs/spec.md`,
+    "Keeping a run awake").
+    """
+    warnings: list[str] = []
+    try:
+        for run in settings.runs:
+            arguments = [argument.replace("{id}", entry_id) for argument in run.arguments]
+            before = awake.read_clocks()
+            try:
+                # the terminal's own input and output, which none of the three is taken from
+                run_command(arguments, directory, f"the command {run.text}", capture=False)
+            finally:
+                after = awake.read_clocks()
+                warning = awake.pause_warning(run.text, before, after)
+                if warning is not None:
+                    warnings.append(warning)
+    finally:
+        for warning in warnings:
+            _warn(warning)
 
 
 def _report(root: str | None, baseline: str) -> None:

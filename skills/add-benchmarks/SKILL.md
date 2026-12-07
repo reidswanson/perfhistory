@@ -8,7 +8,7 @@ description: Sets a project up to benchmark itself and to record the results ove
 You are setting a project up so that its benchmarks are recorded over time with `perfhistory`, and shown in a page of its docs.
 `perfhistory` does what happens once a measurement exists; the project keeps its own benchmarks, and you write them with the user.
 
-The specification is `docs/spec.md` of <https://github.com/reidswanson/perfhistory>, at the tag the user installed, as <https://github.com/reidswanson/perfhistory/blob/v0.2.0/docs/spec.md>.
+The specification is `docs/spec.md` of <https://github.com/reidswanson/perfhistory>, at the tag the user installed, as <https://github.com/reidswanson/perfhistory/blob/v0.3.0/docs/spec.md>.
 Read the section a step names before you do the step, and take what `perfhistory` does from there, not from this page.
 
 Do these in order.
@@ -33,7 +33,7 @@ Where a step says "ask", ask the user and wait for the answer.
 
    A project that has benchmarks keeps its harness, unless the user agrees to change it.
    The two programs are in the clone this skill is linked from, at `"$(readlink -f ~/.claude/skills/add-benchmarks)/../../examples"`.
-   When that directory does not hold them, as when the skill was copied rather than linked, take them from the tag, at `https://raw.githubusercontent.com/reidswanson/perfhistory/v0.2.0/examples/<name>`.
+   When that directory does not hold them, as when the skill was copied rather than linked, take them from the tag, at `https://raw.githubusercontent.com/reidswanson/perfhistory/v0.3.0/examples/<name>`.
    Each run's files, as a records source's file named by `{id}`, go in a directory that the project's `.gitignore` ignores, such as Rust's `target/`; add the directory to `.gitignore` when it is not.
    What is committed is `perfhistory.toml`, the history, the page, the images and the artifacts.
    The spec's sections "The settings", "The readers", "Records" and "Programs that print records" say what each source reads.
@@ -69,7 +69,8 @@ Where a step says "ask", ask the user and wait for the answer.
    Where the user wants the explorer, set `explorer` to a path that the project's `.gitignore` ignores, as `target/benchmarks/index.html`, and tell them that `perfhistory explorer` writes it ("The explorer").
    Where the project's docs say how to run the benchmarks, make them name `perfhistory run` and `perfhistory record` in place of the harness's own commands.
    Then run the benchmarks with `perfhistory run baseline`, and show the user the tables with `perfhistory report --baseline baseline`, which writes nothing.
-   A warning of a measurement that it prints ("What a time comes with") is mended by the run, with more samples, an interval or a quieter machine, and not by a setting, unless the user agrees.
+   Whenever `run` warns that a command was paused, here and in each later step, the machine slept in it or its clock was set ("Keeping a run awake"): run `perfhistory run` again, under the same id, before anything is compared or recorded; and when it warns that the machine may sleep, tell the user, who keeps it awake by hand or agrees to `--allow-sleep`.
+   A warning of a measurement that `report` prints ("What a time comes with") is mended by the run, with more samples, an interval or a quieter machine, and not by a setting, unless the user agrees.
    The tables, the blocks and the page may change after this without another run; a change to the benchmarks, the `[[run]]` commands or the sources needs `perfhistory run baseline` again.
 8. **Record the baseline:** ask the user for a short name for this machine, as `desktop` or `ryzen-3900x`, and tell them to set `PERFHISTORY_MACHINE` to it in their shell's profile, so that every entry recorded here names it ("The command").
    Then `perfhistory record baseline "The baseline"`, with `--machine` and the name if the variable is not set in your shell yet.
@@ -93,6 +94,7 @@ Where a step says "ask", ask the user and wait for the answer.
    - `perfhistory page --check` is run before a commit and in CI, by the line of <https://github.com/reidswanson/perfhistory#in-a-projects-ci>, in a job given no secret, since the check runs the project's blocks.
      It compares no time, so it passes on any machine, and draws no chart, so it needs no extra.
    - The benchmarks are run with nothing else running.
+   - A run in which `perfhistory run` warns that a command was paused is run again, and is not compared or recorded.
    - When the machine changes, an entry of the code as it is is recorded on it first, with `perfhistory run <id>` and `perfhistory record <id> "<the new machine>"`, and the noise is then measured again against that entry, as <https://github.com/reidswanson/perfhistory#good-measurements> says: measured against an entry of another machine, it would hold the difference between the two machines.
 
    Show the user the lines you added.

@@ -3,6 +3,7 @@
 import os
 import re
 import shutil
+import signal
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -14,16 +15,21 @@ import pytest
 from support import (
     CHART,
     CRITERION_FIRST,
+    ENDS,
     EXPECTED,
+    HOLDS,
+    HOLDS_PLAIN,
     NEEDS_MATPLOTLIB,
     SAMPLE_ROOT,
     edit_json,
     files,
+    helper,
     without_matplotlib,
 )
 
-from perfhistory import draw
+from perfhistory import awake, draw
 from perfhistory import explorer as explorer_module
+from perfhistory.awake import Clocks, Helper
 from perfhistory.charts import chart_hash, chart_model
 from perfhistory.cli import main
 from perfhistory.explorer import explorer_data, explorer_page
@@ -74,10 +80,11 @@ SECOND_RUN = (
     r'''pathlib.Path('ran-{id}').rename('then-{id}')\""'''
 )
 
-# A run command that writes to both of the terminal's streams.
+# A run command that writes to both of the terminal's streams, and its text as TOML reads it.
 TERMINAL_RUN = (
     r'''command = "python3 -c \"import sys; print('out'); print('err', file=sys.stderr)\""'''
 )
+TERMINAL_TEXT = "python3 -c \"import sys; print('out'); print('err', file=sys.stderr)\""
 
 WORDS_REGION = "<!-- perfhistory:begin words -->\n\nStale text.\n\n<!-- perfhistory:end words -->\n"
 
@@ -88,6 +95,48 @@ WORDS_REGION_FILLED = (
 )
 
 NOT_UP_TO_DATE = "is not what the history gives; perfhistory page writes it"
+
+# A run command that exits with status 0 while the helper `HOLDS` holds, `started` in the root
+# and `ended` not, and with 1 otherwise.
+HELD_RUN = (
+    r"""command = "python3 -c \"import pathlib; """
+    r"""raise SystemExit(int(not pathlib.Path('started').exists() """
+    r'''or pathlib.Path('ended').exists()))\""'''
+)
+
+# A run command that interrupts its parent, `perfhistory` itself, as Ctrl-C does, and its text.
+INTERRUPTING_RUN = (
+    r"""command = "python3 -c \"import os, signal; """
+    r'''os.kill(os.getppid(), signal.SIGINT)\""'''
+)
+INTERRUPTING_TEXT = 'python3 -c "import os, signal; os.kill(os.getppid(), signal.SIGINT)"'
+
+# The texts of `FIRST_RUN` and `SECOND_RUN` as written, `{id}` not replaced, as a warning names
+# a command.
+FIRST_TEXT = (
+    "python3 -c \"import pathlib; pathlib.Path('ran-{id}').write_text('', encoding='utf-8')\""
+)
+SECOND_TEXT = "python3 -c \"import pathlib; pathlib.Path('ran-{id}').rename('then-{id}')\""
+
+# A run command that fails with status 3, and its error.
+FAILING_RUN = r'command = "python3 -c \"raise SystemExit(3)\" {id}"'
+FAILING_ERROR = 'error: the command python3 -c "raise SystemExit(3)" {id} failed: status 3\n'
+
+# The warnings of a helper that does not hold (docs/spec.md, "Keeping a run awake").
+NO_HELPER = (
+    "warning: the machine may sleep during the run: no way to keep this system awake is known\n"
+)
+NOT_HELD = (
+    f"warning: the machine may sleep during the run: {sys.executable} did not hold it awake\n"
+)
+
+# The clocks of a command paused for 2880 seconds, and of one after it that was not paused.
+PAUSED_CLOCKS = (
+    Clocks(1000.0, 50.0),
+    Clocks(3980.0, 150.0),
+    Clocks(4000.0, 170.0),
+    Clocks(4010.0, 180.0),
+)
 
 
 @dataclass(frozen=True)
@@ -175,6 +224,57 @@ def report(table: str) -> str:
 def page_with(table: str) -> str:
     """The expected page with another table in the region `search`."""
     return AFTER.replace(SEARCH_TABLE, table)
+
+
+@pytest.fixture(autouse=True)
+def held_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Puts a helper that holds in the place of the machine's, so no test asks the machine.
+
+    A test that needs another helper puts it in place in its turn.
+    """
+    monkeypatch.setattr(awake, "machine_helper", lambda: helper(HOLDS_PLAIN))
+
+
+def asks_nothing() -> Helper | None:
+    """Stands for `machine_helper` where it must not be called: fails the test."""
+    pytest.fail("machine_helper was called")
+
+
+def use_helper(monkeypatch: pytest.MonkeyPatch, found: Helper | None) -> None:
+    """Makes `machine_helper` give `found`."""
+    monkeypatch.setattr(awake, "machine_helper", lambda: found)
+
+
+def script_clocks(
+    monkeypatch: pytest.MonkeyPatch,
+    *clocks: Clocks,
+    at_read: Callable[[], None] | None = None,
+) -> list[Clocks]:
+    """Makes `read_clocks` give each of `clocks` in turn, and fail the test once they are spent.
+
+    Calls `at_read`, where one is given, at each read, before the clocks are given.
+    Gives the list of those not read yet.
+    """
+    left = list(clocks)
+
+    def read_clocks() -> Clocks:
+        """The next of the clocks."""
+        if at_read is not None:
+            at_read()
+        if not left:
+            pytest.fail("the clocks were read once too often")
+        return left.pop(0)
+
+    monkeypatch.setattr(awake, "read_clocks", read_clocks)
+    return left
+
+
+def paused(command: str, duration: str = "48 min") -> str:
+    """The warning of `command` paused for `duration` (docs/spec.md, "Keeping a run awake")."""
+    return (
+        f"warning: the command {command} was paused for about {duration}: "
+        "the machine slept, or its clock was set\n"
+    )
 
 
 # The arguments, and the options
@@ -1203,6 +1303,349 @@ def test_run_with_no_command(
     assert perfhistory(capsys, "run", "first") == Output(
         1, "", "error: perfhistory.toml has no run command\n"
     )
+
+
+# run, kept awake (docs/spec.md, "Keeping a run awake"). `capfd` sees the commands' streams, and
+# anything of the helper's that was not discarded.
+
+
+def test_run_holds_the_helper_while_the_commands_run(
+    sample: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    use_helper(monkeypatch, helper(HOLDS, str(sample)))
+    change_settings(sample, FIRST_RUN, HELD_RUN + "\n\n[[run]]\n" + HELD_RUN)
+    # each command exits with 0 only if the helper had started and not ended when it ran: one
+    # helper holds for the whole run, since one ended after the first command leaves `ended`
+    assert perfhistory(capfd, "run", "first") == Output(0, "", "")
+    assert (sample / "ended").exists()
+
+
+def test_run_with_no_helper(
+    sample: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    use_helper(monkeypatch, None)
+    change_settings(sample, FIRST_RUN, TERMINAL_RUN + "\n\n[[run]]\n" + TERMINAL_RUN)
+    left = script_clocks(monkeypatch, *PAUSED_CLOCKS[:2], *PAUSED_CLOCKS[:2])
+    # the helper's warning stands before what the commands wrote, and is given once for the whole
+    # run; the pauses' stand after it, one for each of the two commands, though their texts are one
+    assert perfhistory(capfd, "run", "first") == Output(
+        0, "out\nout\n", NO_HELPER + "err\nerr\n" + 2 * paused(TERMINAL_TEXT)
+    )
+    assert left == []
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["run", "--allow-sleep", "first"], ["run", "first", "--allow-sleep"]],
+    ids=["before", "after"],
+)
+def test_run_allow_sleep_asks_nothing(
+    args: list[str],
+    sample: Path,
+    capfd: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # passes at the stubs, which have the option and look for no helper: kept for an
+    # implementation that looks for one all the same
+    monkeypatch.chdir(sample)
+    monkeypatch.setattr(awake, "machine_helper", asks_nothing)
+    assert perfhistory(capfd, *args) == Output(0, "", "")
+    assert (sample / "ran-first").exists()
+
+
+def test_run_allow_sleep_runs_in_the_root(
+    sample: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # docs/spec.md, "The command": `--allow-sleep` changes only what is asked of the system, and
+    # the commands still run in the root, from a directory below it
+    monkeypatch.chdir(sample / "docs")
+    monkeypatch.setattr(awake, "machine_helper", asks_nothing)
+    assert perfhistory(capfd, "run", "first", "--allow-sleep") == Output(0, "", "")
+    assert (sample / "ran-first").exists()
+    assert not (sample / "docs/ran-first").exists()
+
+
+def no_run_command(root: Path) -> None:
+    """Takes the sample's one `run` command out of its settings."""
+    change_settings(root, "[[run]]\n" + FIRST_RUN + "\n\n", "")
+
+
+def unknown_key(root: Path) -> None:
+    """Puts the unknown key `color` at the top of the sample's settings."""
+    settings = root / "perfhistory.toml"
+    settings.write_text('color = "red"\n' + settings.read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def is_error(message: str) -> Callable[[Output], None]:
+    """A check that an output is the error `message`, and nothing else."""
+
+    def check(output: Output) -> None:
+        """Checks `output` whole."""
+        assert output == Output(1, "", f"error: {message}\n")
+
+    return check
+
+
+@pytest.mark.parametrize(
+    ("prepare", "entry_id", "check"),
+    [
+        (no_run_command, "first", is_error("perfhistory.toml has no run command")),
+        (unknown_key, "first", is_error("perfhistory.toml: unknown key color")),
+        (
+            lambda root: None,
+            "new",
+            lambda output: usage_error(output, 'the entry id can\'t be "new"'),
+        ),
+    ],
+    ids=["no-run-command", "unknown-key", "usage"],
+)
+def test_run_asks_nothing_before_the_errors(
+    prepare: Callable[[Path], None],
+    entry_id: str,
+    check: Callable[[Output], None],
+    sample: Path,
+    capfd: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # passes at the stubs, which look for no helper: kept for an implementation that looks for
+    # one before the settings are read or a run command is found
+    monkeypatch.chdir(sample)
+    monkeypatch.setattr(awake, "machine_helper", asks_nothing)
+    prepare(sample)
+    check(perfhistory(capfd, "run", entry_id))
+
+
+def test_run_warns_of_a_paused_command(
+    sample: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    change_settings(sample, FIRST_RUN, FIRST_RUN + "\n\n[[run]]\n" + TERMINAL_RUN)
+    left = script_clocks(monkeypatch, *PAUSED_CLOCKS)
+    # the first command was paused and the second wrote `err`: the warning comes after the last
+    # command, not after its own; the second, not paused, has none
+    assert perfhistory(capfd, "run", "first") == Output(0, "out\n", "err\n" + paused(FIRST_TEXT))
+    assert (sample / "ran-first").exists()
+    assert left == []
+
+
+def test_run_warns_of_two_paused_commands(
+    sample: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    change_settings(sample, FIRST_RUN, FIRST_RUN + "\n\n[[run]]\n" + SECOND_RUN)
+    # what the root holds at each read: the first command writes `ran-first`, the second renames
+    # it `then-first`
+    seen: list[tuple[bool, bool]] = []
+
+    def note() -> None:
+        """Notes whether each command's file is in the root."""
+        seen.append(((sample / "ran-first").exists(), (sample / "then-first").exists()))
+
+    left = script_clocks(
+        monkeypatch,
+        Clocks(0.0, 0.0),
+        Clocks(2890.0, 10.0),
+        Clocks(2890.0, 10.0),
+        Clocks(2900.0, 15.0),
+        at_read=note,
+    )
+    # in the order of the commands, which is not that of their pauses
+    assert perfhistory(capfd, "run", "first") == Output(
+        0, "", paused(FIRST_TEXT, "48 min") + paused(SECOND_TEXT, "5 s")
+    )
+    assert left == []
+    # the clocks are read just before each command starts and just after it ends
+    assert seen == [(False, False), (True, False), (True, False), (False, True)]
+
+
+def test_run_warns_of_a_paused_command_that_fails(
+    sample: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    change_settings(sample, FIRST_RUN, FAILING_RUN + "\n\n[[run]]\n" + FIRST_RUN)
+    # the clocks of the failing command alone: a read for the command not run fails the test
+    left = script_clocks(monkeypatch, *PAUSED_CLOCKS[:2])
+    # the warning stands before the error
+    assert perfhistory(capfd, "run", "first") == Output(
+        1, "", paused('python3 -c "raise SystemExit(3)" {id}') + FAILING_ERROR
+    )
+    assert not (sample / "ran-first").exists()
+    assert left == []
+
+
+def test_run_warns_of_a_paused_command_that_cannot_start(
+    sample: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    change_settings(sample, FIRST_RUN, 'command = "perfhistory-no-such-program {id}"')
+    left = script_clocks(monkeypatch, *PAUSED_CLOCKS[:2])
+    # the clocks are read for a command that could not start, too
+    assert perfhistory(capfd, "run", "first") == Output(
+        1,
+        "",
+        paused("perfhistory-no-such-program {id}")
+        + "error: the command perfhistory-no-such-program {id} failed: No such file or directory\n",
+    )
+    assert left == []
+
+
+def test_run_allow_sleep_still_warns_of_a_pause(
+    sample: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    monkeypatch.setattr(awake, "machine_helper", asks_nothing)
+    change_settings(sample, FIRST_RUN, FIRST_RUN + "\n\n[[run]]\n" + TERMINAL_RUN)
+    left = script_clocks(monkeypatch, *PAUSED_CLOCKS)
+    assert perfhistory(capfd, "run", "first", "--allow-sleep") == Output(
+        0, "out\n", "err\n" + paused(FIRST_TEXT)
+    )
+    assert (sample / "ran-first").exists()
+    assert left == []
+
+
+def test_run_ends_the_helper_when_a_command_fails(
+    sample: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    use_helper(monkeypatch, helper(HOLDS, str(sample)))
+    change_settings(sample, FIRST_RUN, FAILING_RUN)
+    assert perfhistory(capfd, "run", "first") == Output(1, "", FAILING_ERROR)
+    assert (sample / "ended").exists()
+
+
+def test_run_with_a_helper_that_does_not_hold(
+    sample: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    use_helper(monkeypatch, helper(ENDS))
+    change_settings(sample, FIRST_RUN, TERMINAL_RUN)
+    # the helper's own `refused` on its standard error is discarded
+    assert perfhistory(capfd, "run", "first") == Output(0, "out\n", NOT_HELD + "err\n")
+
+
+def test_run_warns_of_a_pause_when_interrupted(
+    sample: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(sample)
+    use_helper(monkeypatch, helper(HOLDS, str(sample)))
+    change_settings(sample, FIRST_RUN, FIRST_RUN + "\n\n[[run]]\n" + TERMINAL_RUN)
+    interrupt = KeyboardInterrupt()
+    left = list(PAUSED_CLOCKS[:2])
+    calls: list[None] = []
+
+    def read_clocks() -> Clocks:
+        """The clocks of the paused first command, then the interrupt, at the second's start."""
+        calls.append(None)
+        if not left:
+            raise interrupt
+        return left.pop(0)
+
+    monkeypatch.setattr(awake, "read_clocks", read_clocks)
+    capfd.readouterr()
+    with pytest.raises(KeyboardInterrupt) as raised:
+        main(["run", "first"])
+    captured = capfd.readouterr()
+    # the warning is given whatever ended the run, and the helper is ended too
+    assert raised.value is interrupt
+    assert (captured.out, captured.err) == ("", paused(FIRST_TEXT))
+    assert (sample / "ran-first").exists()
+    assert (sample / "ended").exists()
+    # the clocks are never read for the second command, which was not started
+    assert len(calls) == 3
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a SIGINT by os.kill ends the process")
+def test_run_warns_of_a_pause_when_a_command_is_interrupted(
+    sample: Path,
+    capfd: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    # Python's own handler of SIGINT, which a process started with SIGINT ignored, as a
+    # background job or a mutation tool's worker is, lacks; the one found is put back afterwards
+    found = signal.signal(signal.SIGINT, signal.default_int_handler)
+    request.addfinalizer(lambda: signal.signal(signal.SIGINT, found))
+    monkeypatch.chdir(sample)
+    use_helper(monkeypatch, helper(HOLDS, str(sample)))
+    change_settings(sample, FIRST_RUN, INTERRUPTING_RUN + "\n\n[[run]]\n" + FIRST_RUN)
+    left = script_clocks(monkeypatch, *PAUSED_CLOCKS[:2])
+    capfd.readouterr()
+    # the command interrupts `run` in its wait for the command, as Ctrl-C does
+    with pytest.raises(KeyboardInterrupt):
+        main(["run", "first"])
+    captured = capfd.readouterr()
+    # the clocks are read after a command that an interrupt ended, and its pause is warned of
+    assert (captured.out, captured.err) == ("", paused(INTERRUPTING_TEXT))
+    assert not (sample / "ran-first").exists()
+    assert (sample / "ended").exists()
+    assert left == []
+
+
+# A records source's command that writes what the sample's records file holds, in the place of
+# its `path`, and the warning of what only the entry `first` has against the run `other`.
+RECORDS_COMMAND = (
+    r"""command = "python3 -c \"import pathlib, sys; sys.stdout.write("""
+    r'''pathlib.Path('target/memory.tsv').read_text(encoding='utf-8'))\""'''
+)
+ONLY_IN_FIRST = ["warning: query/top10/small is only in first"]
+
+
+def report_first(capsys: pytest.CaptureFixture[str]) -> None:
+    """Checks `report --baseline first` whole."""
+    assert perfhistory(capsys, "report", "--baseline", "first") == Output(
+        0, report(SEARCH_TABLE_NO_TRENDS), FIRST_WARNINGS
+    )
+
+
+def record_first_whole(capsys: pytest.CaptureFixture[str]) -> None:
+    """Checks `record first` whole, and the history it writes."""
+    assert record_first(capsys).err == FIRST_WARNINGS
+    assert Path(HISTORY).read_bytes() == (EXPECTED / "history.csv").read_bytes()
+
+
+def compare_other(capsys: pytest.CaptureFixture[str]) -> None:
+    """Records `first`, and checks `compare --baseline other`."""
+    record_first(capsys)
+    output = perfhistory(capsys, "compare", "--baseline", "other")
+    assert (output.status, output.out) == (
+        0,
+        "| Key | Metric | first | other | Change |\n"
+        "|---|---|---:|---:|---:|\n"
+        "| `query/t4/small` | time_ns | 336 ns | 300 ns | -10.7% |\n",
+    )
+    assert own_warnings(output.err) == ONLY_IN_FIRST
+
+
+@pytest.mark.parametrize(
+    "check",
+    [report_first, record_first_whole, compare_other],
+    ids=["report", "record", "compare"],
+)
+def test_no_other_command_keeps_awake(
+    check: Callable[[pytest.CaptureFixture[str]], None],
+    sample: Path,
+    capfd: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # passes at the stubs, which ask nothing and read no clock: kept for an implementation that
+    # does either around every command it runs, a records source's command included
+    monkeypatch.chdir(sample)
+    change_settings(sample, 'path = "target/memory.tsv"', RECORDS_COMMAND)
+    monkeypatch.setattr(awake, "machine_helper", asks_nothing)
+    script_clocks(monkeypatch)
+    check(capfd)
+
+
+def test_run_help_names_allow_sleep(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # passes at the stubs, which have the option: kept for an implementation that loses it
+    monkeypatch.chdir(tmp_path)
+    output = perfhistory(capsys, "run", "--help")
+    assert output.status == 0
+    assert "--allow-sleep" in output.out
 
 
 # errors

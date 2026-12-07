@@ -4,6 +4,13 @@ Status: **record**.
 
 Finished tasks, newest first, under the version that has them.
 
+- **0.3.0**, 2026-12-07: `run` keeps the machine awake ([the specification](../spec.md#keeping-a-run-awake)).
+  While its commands run, `run` asks the system not to sleep, by one helper for the whole run: `caffeinate` on macOS, `systemd-inhibit` on Linux, and Windows's own `powershell.exe` under WSL, where the host is what sleeps.
+  Where it can't, it warns `the machine may sleep during the run: no way to keep this system awake is known`, `the machine may sleep during the run: {program} failed: {cause}` or `the machine may sleep during the run: {program} did not hold it awake`, and runs the commands anyway.
+  `run ID --allow-sleep` asks nothing of the system and gives none of the three, as on a machine in CI.
+  Once the commands have run, or one has failed, `run` warns `the command {command} was paused for about {duration}: the machine slept, or its clock was set` of each command over which the wall clock moved 5 seconds or more further than the monotonic one, and of a clock that was set, which it can't tell from a sleep; such a command is one to run again.
+  Nothing of it is an error, and nothing changes what a command is given or the status `run` exits with.
+  Native Windows has neither: no helper, so the first warning on each run without `--allow-sleep`, and no pause found, since Python's monotonic clock goes on through a sleep there.
 - **0.2.0**, 2026-12-05: charts and an explorer ([the specification](../spec.md#charts)).
   A `[[chart]]` of the settings draws a table's metrics as an image in the page, along the entries or along the table's `over` texts: a color for each line, a dash for each metric of up to three, a panel for each row, column, `over` text or metric with `panels`, on one y-axis or with `share_y = false` each on its own, and a band for the chart or for each label.
   `page --check` checks each image by a hash of what it was drawn from.
