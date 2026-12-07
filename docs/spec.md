@@ -7,7 +7,7 @@ A project keeps its own benchmarks, in whatever harness suits its language.
 `perfhistory` reads what they produce, as the project's settings file, `perfhistory.toml`, tells it to; records it in the history under an id; and fills the page's tables from the history.
 What the settings can't say, a program of the project's own says, in any language: a program that prints records feeds the history, and a program that reads records and prints Markdown fills a block of the page.
 
-This page says what version 0.2.0 does, exactly.
+This page says what version 0.3.0 does, exactly.
 The terms it uses:
 
 - **A project:** a repository that uses `perfhistory`.
@@ -1326,12 +1326,13 @@ Its steps, in order:
    To such a page it adds the template's sections "Machine" and "History", with the region `entries`, and the region `entry`, where it lacks them.
    Where the user wants charts, it offers a chart along the entries of the table that decides the project's speed, with its region under the page's "Current results", naming `panels` where its lines are too many or too different for one panel, `panels = "metrics"` for a time above its counts, a `metric` that is a list for up to three metrics of each line, and a band for each label, the range each key is expected in, and where the user wants the explorer, it sets `explorer` to a path that the project's `.gitignore` ignores.
    Then it runs the benchmarks with `perfhistory run baseline`, and shows the tables with `perfhistory report --baseline baseline`, mending a warning of a measurement by the run, and not by a setting, unless the user agrees.
+   A run in which `run` warns that a command was paused is run again, here and in the steps after, before it is compared or recorded, and the user is told of a warning that the machine may sleep, and keeps it awake by hand or agrees to `--allow-sleep`.
 8. It asks the user to name the machine in `PERFHISTORY_MACHINE`, and records the baseline with `perfhistory record baseline "The baseline"`.
    It changes the status line of a page that `init` wrote, which says the first entry is not yet recorded.
    Then it measures the noise, with two more runs, each compared with the baseline, on a machine left alone, and writes it as `noise` and under the page's "Machine", checking it against the intervals with `perfhistory report --baseline again` and telling the user of a noise above 5%.
 9. It adds to the project's conventions that `perfhistory run <id>` and then `perfhistory compare --baseline <id>`, under the id the change would be recorded as, say whether a change moved the numbers, and that a change which moved them records that run as an entry in the same commit.
    In a project that takes pull requests, the maintainer records the entry after the merge, on the machine the history names.
-   A change whose rows are each marked `(within noise)` moved nothing, a change with a row of neither mark moved the numbers, a change with a row marked `(intervals overlap)` and no row of neither mark is run again, under the same id, and moved the numbers only if the second run's `compare --baseline` has a row with neither mark, which is then the run recorded, and a change that adds or removes a benchmark, or a metric of one, records an entry whatever the marks, since `compare` has no row of what only one side has; the benchmarks are run with nothing else running; and the noise is measured again, against an entry recorded on the new machine, when the machine changes.
+   A change whose rows are each marked `(within noise)` moved nothing, a change with a row of neither mark moved the numbers, a change with a row marked `(intervals overlap)` and no row of neither mark is run again, under the same id, and moved the numbers only if the second run's `compare --baseline` has a row with neither mark, which is then the run recorded, and a change that adds or removes a benchmark, or a metric of one, records an entry whatever the marks, since `compare` has no row of what only one side has; the benchmarks are run with nothing else running; a run in which `run` warns that a command was paused is run again; and the noise is measured again, against an entry recorded on the new machine, when the machine changes.
    It adds too that `perfhistory page --check`, which compares no time and needs no extra, is run before a commit and in CI, in a job given no secret, since the check runs the project's blocks, and, with the user's agreement, adds the job to the project's CI where it has one.
 
 ## A worked example

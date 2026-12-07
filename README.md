@@ -15,13 +15,13 @@ A project keeps its own benchmarks, in whatever harness suits its language.
 Once per machine:
 
 ```sh
-uv tool install git+https://github.com/reidswanson/perfhistory@v0.2.0
+uv tool install git+https://github.com/reidswanson/perfhistory@v0.3.0
 ```
 
 For a project with charts or the explorer, install it with the extra `perfhistory[charts]`, which adds matplotlib and plotly:
 
 ```sh
-uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.2.0"
+uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.3.0"
 ```
 
 To work on `perfhistory` itself, install it from a clone's top instead:
@@ -67,6 +67,7 @@ For another harness, a program prints records: `examples/` has two, for hyperfin
 ### Day to day
 
 - `perfhistory run <id>`: runs the benchmarks, and saves them under the id, which is no entry's yet: the id the change would be recorded as, or `try` when none is in mind.
+  It asks the system not to sleep while they run, and warns of a command that was paused, whose run is one to run again, under the same id ([Keeping a run awake](docs/spec.md#keeping-a-run-awake)); `--allow-sleep` asks nothing, as on a machine in CI.
 - `perfhistory compare --baseline <id>`: has the change moved the numbers?
   It compares the run with the latest entry, recording nothing.
 - `perfhistory record <id> "<what changed>"`: if it has, records the run that `compare` read in the history, running nothing itself, and fills the page and its images.
@@ -114,12 +115,13 @@ A project's `noise` states how far two runs of the same code differ on its machi
 Measure it on a machine left alone: run the benchmarks twice more after an entry is recorded on the same machine, compare each run with it, and take, for each metric with a row in either of the two tables, a time or not, its largest change in the two, whatever its sign, rounded up to a whole percent, and up to the next one where `compare` printed it as a whole percent, as `+3.0%` is to 4, since its printing to one decimal may hide up to 0.05 of a percent.
 Then `perfhistory report --baseline <id>` of the last run, as `record` and `compare --baseline` do, warns of an interval wider than it: mend the run, with more samples, and then record the entry again, under its own id, and measure the noise again, or raise the noise.
 `compare` marks a change no larger than the noise `(within noise)`: it moved nothing.
+A machine that sleeps in the middle of a run pauses a benchmark, so `run` asks it not to, and warns of a command over which the wall clock moved 5 seconds or more further than the monotonic one.
 What no data shows, a warm-up and a steady machine, is the project's to give: the skill `add-benchmarks` gives each harness its flags, and the page's "Machine" says how a run is kept steady.
 
 ### In a project's CI
 
 ```sh
-uvx --from git+https://github.com/reidswanson/perfhistory@v0.2.0 perfhistory page --check
+uvx --from git+https://github.com/reidswanson/perfhistory@v0.3.0 perfhistory page --check
 ```
 
 It names a tag, since a page is what one version of `perfhistory` draws.
