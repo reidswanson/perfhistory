@@ -7,7 +7,7 @@ A project keeps its own benchmarks, in whatever harness suits its language.
 `perfhistory` reads what they produce, as the project's settings file, `perfhistory.toml`, tells it to; records it in the history under an id; and fills the page's tables from the history.
 What the settings can't say, a program of the project's own says, in any language: a program that prints records feeds the history, and a program that reads records and prints Markdown fills a block of the page.
 
-This page says what version 0.3.0 does, exactly.
+This page says what version 0.3.1 does, exactly.
 The terms it uses:
 
 - **A project:** a repository that uses `perfhistory`.

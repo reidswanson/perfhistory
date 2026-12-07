@@ -15,13 +15,13 @@ A project keeps its own benchmarks, in whatever harness suits its language.
 Once per machine:
 
 ```sh
-uv tool install git+https://github.com/reidswanson/perfhistory@v0.3.0
+uv tool install git+https://github.com/reidswanson/perfhistory@v0.3.1
 ```
 
 For a project with charts or the explorer, install it with the extra `perfhistory[charts]`, which adds matplotlib and plotly:
 
 ```sh
-uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.3.0"
+uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.3.1"
 ```
 
 To work on `perfhistory` itself, install it from a clone's top instead:
@@ -121,7 +121,7 @@ What no data shows, a warm-up and a steady machine, is the project's to give: th
 ### In a project's CI
 
 ```sh
-uvx --from git+https://github.com/reidswanson/perfhistory@v0.3.0 perfhistory page --check
+uvx --from git+https://github.com/reidswanson/perfhistory@v0.3.1 perfhistory page --check
 ```
 
 It names a tag, since a page is what one version of `perfhistory` draws.

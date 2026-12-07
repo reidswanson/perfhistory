@@ -8,7 +8,7 @@ description: Sets a project up to benchmark itself and to record the results ove
 You are setting a project up so that its benchmarks are recorded over time with `perfhistory`, and shown in a page of its docs.
 `perfhistory` does what happens once a measurement exists; the project keeps its own benchmarks, and you write them with the user.
 
-The specification is `docs/spec.md` of <https://github.com/reidswanson/perfhistory>, at the tag the user installed, as <https://github.com/reidswanson/perfhistory/blob/v0.3.0/docs/spec.md>.
+The specification is `docs/spec.md` of <https://github.com/reidswanson/perfhistory>, at the tag the user installed, as <https://github.com/reidswanson/perfhistory/blob/v0.3.1/docs/spec.md>.
 Read the section a step names before you do the step, and take what `perfhistory` does from there, not from this page.
 
 Do these in order.
@@ -35,7 +35,7 @@ Where a step says "ask", ask the user and wait for the answer.
 
    A project that has benchmarks keeps its harness, unless the user agrees to change it.
    The two programs are in the clone this skill is linked from, at `"$(readlink -f ~/.claude/skills/add-benchmarks)/../../examples"`.
-   When that directory does not hold them, as when the skill was copied rather than linked, take them from the tag, at `https://raw.githubusercontent.com/reidswanson/perfhistory/v0.3.0/examples/<name>`.
+   When that directory does not hold them, as when the skill was copied rather than linked, take them from the tag, at `https://raw.githubusercontent.com/reidswanson/perfhistory/v0.3.1/examples/<name>`.
    Each run's files, as a records source's file named by `{id}`, go in a directory that the project's `.gitignore` ignores, such as Rust's `target/`; add the directory to `.gitignore` when it is not.
    Neither pytest-benchmark nor hyperfine makes the directory of the file it writes, and a new clone has no directory that is ignored: where the project's build does not make it, as `cargo` makes `target/`, the first `[[run]]` is `mkdir -p` of it, as `command = "mkdir -p target"`, and it is not made by hand.
    What is committed is `perfhistory.toml`, the history, the page, the images and the artifacts.
