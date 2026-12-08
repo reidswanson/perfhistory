@@ -2711,6 +2711,252 @@ def test_band_warnings(settings: Settings, history: History, expected: list[str]
     assert band_warnings(settings, history) == expected
 
 
+# The side a band warns on (docs/spec.md, "The rules", a chart's `warn`, and "The command", "A
+# point outside its band").
+
+# A project of one table, `ops`, of the rows `rows`, with no `over` unless `over` gives one.
+OPS = """\
+page = "docs/benchmarks.md"
+
+[[source]]
+reader = "records"
+path = "target/records.tsv"
+min_samples = 1
+
+[[table]]
+id = "ops"
+labels = ["Op"]
+columns = [{ head = "Time", metric = "time_ns" }]
+"""
+
+ONE_ROW = '{ key = "k", label = ["k"] }'
+
+# The chart `budget` of `ops`, with each line after it.
+BUDGET = ("", "[[chart]]", 'id = "budget"', 'table = "ops"', 'metric = "time_ns"')
+
+# The values of a chart's `warn`, with `None` for none given; `warn_line` gives the lines of each.
+WARNS: list[str | None] = [None, "outside", "above", "below", "none"]
+
+
+def warn_line(warn: str | None) -> tuple[str, ...]:
+    """The lines that give a chart the `warn`, or none for `None`."""
+    return () if warn is None else (f'warn = "{warn}"',)
+
+
+def ops(*lines: str, rows: str = ONE_ROW, over: str | None = None) -> Settings:
+    """`OPS` with its rows and its `over`, then each line after it."""
+    text = OPS + f"rows = [{rows}]\n"
+    if over is not None:
+        text += f'over = {over}\nover_head = "Size"\n'
+
+    return read_settings(text + "".join(f"{line}\n" for line in lines))
+
+
+def budget(*lines: str) -> Settings:
+    """`OPS` of the one key `k`, with the chart `budget` and each line after it."""
+    return ops(*BUDGET, *lines)
+
+
+def side(side: str, value: str, x: str = "e", label: str = "k", chart: str = "budget") -> str:
+    """The warning of a point of `time_ns` on the side `side` of its band."""
+    return f"time_ns of {label} is {value} at {x}, {side} the band of the chart {chart}"
+
+
+def latest(value: float) -> History:
+    """A history of `k` along the entries: 10 at `o1`, 1000 at `o2` and `value` at `e`.
+
+    The older two are outside the band `[100, 500]` on either side, and are never warned of.
+    """
+    return History(
+        (
+            entry("o1", make_result("k", time_ns=Metric(10))),
+            entry("o2", make_result("k", time_ns=Metric(1000))),
+            entry("e", make_result("k", time_ns=Metric(value))),
+        )
+    )
+
+
+# The band `B`: each `warn` and each value of `k` at the latest entry, and the side warned of, or
+# None for no warning.
+B_SIDES = {
+    None: ("outside", None, None, None, "outside"),
+    "outside": ("outside", None, None, None, "outside"),
+    "above": (None, None, None, None, "above"),
+    "below": ("below", None, None, None, None),
+    "none": (None, None, None, None, None),
+}
+B_VALUES = (50, 100, 300, 500, 900)
+
+
+@pytest.mark.parametrize(
+    ("warn", "value", "expected"),
+    [
+        pytest.param(warn, value, expected, id=f"{warn or 'not-given'}-{value}")
+        for warn, sides in B_SIDES.items()
+        for value, expected in zip(B_VALUES, sides, strict=True)
+    ],
+)
+def test_band_warnings_by_side(warn: str | None, value: int, expected: str | None) -> None:
+    # a band's own numbers are inside it, under every `warn`
+    settings = budget("band = [100, 500]", *warn_line(warn))
+    assert band_warnings(settings, latest(value)) == (
+        [] if expected is None else [side(expected, str(value))]
+    )
+
+
+# `k` along `over`, of the texts `1` to `7`: under the band at `1`, `4` and `6` (60, 20, 80),
+# over it at `2`, `5` and `7` (700, 900, 600), and inside it at `3`. On each side the three are in
+# neither ascending nor descending order, and the first, the last and the most extreme are three
+# points, so a side's warnings are of each of its points in order, and not of the first, the last
+# or the most extreme alone, nor in the order of their values.
+OVER_SEVEN = History(
+    (
+        entry(
+            "e",
+            make_result("k/1", time_ns=Metric(60)),
+            make_result("k/2", time_ns=Metric(700)),
+            make_result("k/3", time_ns=Metric(300)),
+            make_result("k/4", time_ns=Metric(20)),
+            make_result("k/5", time_ns=Metric(900)),
+            make_result("k/6", time_ns=Metric(80)),
+            make_result("k/7", time_ns=Metric(600)),
+        ),
+    )
+)
+
+
+@pytest.mark.parametrize(
+    ("warn", "expected"),
+    [
+        pytest.param(
+            "outside",
+            [
+                side("outside", "60", "1", "k/*"),
+                side("outside", "700", "2", "k/*"),
+                side("outside", "20", "4", "k/*"),
+                side("outside", "900", "5", "k/*"),
+                side("outside", "80", "6", "k/*"),
+                side("outside", "600", "7", "k/*"),
+            ],
+            id="outside",
+        ),
+        pytest.param(
+            "above",
+            [
+                side("above", "700", "2", "k/*"),
+                side("above", "900", "5", "k/*"),
+                side("above", "600", "7", "k/*"),
+            ],
+            id="above",
+        ),
+        pytest.param(
+            "below",
+            [
+                side("below", "60", "1", "k/*"),
+                side("below", "20", "4", "k/*"),
+                side("below", "80", "6", "k/*"),
+            ],
+            id="below",
+        ),
+        pytest.param("none", [], id="none"),
+    ],
+)
+def test_band_warnings_by_side_along_over(warn: str, expected: list[str]) -> None:
+    settings = ops(
+        *BUDGET,
+        'x = "over"',
+        "band = [100, 500]",
+        *warn_line(warn),
+        rows='{ key = "k/{}", label = ["k"] }',
+        over='["1", "2", "3", "4", "5", "6", "7"]',
+    )
+    assert band_warnings(settings, OVER_SEVEN) == expected
+
+
+def test_band_warnings_by_side_of_each_label() -> None:
+    # `m` at 1000 is under its own band and over `k`'s: only `k` is warned of
+    settings = ops(
+        *BUDGET,
+        'band = { "k" = [100, 500], "m" = [2000, 3000] }',
+        'warn = "above"',
+        rows='{ key = "k", label = ["k"] }, { key = "m", label = ["m"] }',
+    )
+    history = History(
+        (
+            entry(
+                "e",
+                make_result("k", time_ns=Metric(900)),
+                make_result("m", time_ns=Metric(1000)),
+            ),
+        )
+    )
+    assert band_warnings(settings, history) == [side("above", "900")]
+
+
+@pytest.mark.parametrize("warn", WARNS[1:])
+@pytest.mark.parametrize("value", [50, 900])
+def test_band_warnings_by_side_of_a_reference_line(warn: str, value: int) -> None:
+    settings = budget("band = [300, 300]", *warn_line(warn))
+    assert band_warnings(settings, latest(value)) == []
+
+
+def test_band_warnings_by_side_of_two_charts() -> None:
+    # the first chart warns of nothing, and the second is still looked at
+    settings = budget(
+        "band = [100, 500]",
+        'warn = "none"',
+        *(line.replace('"budget"', '"second"') for line in BUDGET),
+        "band = [100, 500]",
+        'warn = "above"',
+    )
+    assert band_warnings(settings, latest(900)) == [side("above", "900", chart="second")]
+
+
+def test_band_warnings_by_side_of_an_older_last_x_text() -> None:
+    # `k`'s last point is at `o`, and the latest entry `e` has none of the chart's points
+    settings = budget("band = [100, 500]", 'warn = "above"')
+    history = History(
+        (
+            entry("o", make_result("k", time_ns=Metric(900))),
+            entry("e", make_result("other", time_ns=Metric(900))),
+        )
+    )
+    assert band_warnings(settings, history) == []
+
+
+def test_band_warnings_by_side_of_a_unit() -> None:
+    # the band is of the value as the history holds it, in ns, and so is the text
+    settings = budget('unit = "us"', "band = [100, 500]", 'warn = "above"')
+    assert band_warnings(settings, latest(900)) == [side("above", "900")]
+
+
+@pytest.mark.parametrize("warn", WARNS[1:])
+def test_warn_is_no_part_of_the_model(warn: str) -> None:
+    history = latest(900)
+    plain = budget("band = [100, 500]")
+    warned = budget("band = [100, 500]", *warn_line(warn))
+    expected = chart_model(plain, history, plain.charts[0])
+    actual = chart_model(warned, history, warned.charts[0])
+    assert expected is not None
+    assert actual is not None
+    same(actual, expected)
+    assert chart_hash(actual) == chart_hash(expected)
+
+
+def test_warn_makes_no_image_stale(tmp_path: Path) -> None:
+    history = latest(900)
+    plain = budget("band = [100, 500]")
+    [path] = write_charts(tmp_path, plain, history)
+    image = tmp_path / path
+    os.utime(image, ns=(1_000_000_000, 1_000_000_000))
+    before = every_file(tmp_path)
+    warned = budget("band = [100, 500]", 'warn = "above"')
+    assert stale_charts(tmp_path, warned, history) == []
+    assert write_charts(tmp_path, warned, history) == []
+    assert every_file(tmp_path) == before
+    assert image.stat().st_mtime_ns == 1_000_000_000
+
+
 @pytest.mark.parametrize(
     ("settings", "history", "expected"),
     [

@@ -502,15 +502,34 @@ def band_warnings(settings: Settings, history: History) -> list[str]:
                 if chart.x == "entries":
                     points = tuple(p for p in points if p.x == len(shown.xs) - 1)
                 for point in points:
-                    if band[0] <= point.value <= band[1]:
+                    side = _side(chart.warn, point.value, band)
+                    if side is None:
                         continue
                     value = _held(history, table, chart, shown, series, point)
                     warnings.append(
                         f"{shown.metrics[series.metric]} of {series.label} is "
                         f"{history_value(value)} at {shown.xs[point.x]}, "
-                        f"outside the band of the chart {chart.id}"
+                        f"{side} the band of the chart {chart.id}"
                     )
     return warnings
+
+
+def _side(warn: str, value: float, band: tuple[float, float]) -> str | None:
+    """The side of the band a point is warned of on by the chart's `warn`, or `None` for none.
+
+    `docs/spec.md`, "The command", "A point outside its band": `outside` warns of a point on
+    either side of its band, `above` of one over it alone, `below` of one under it alone, and
+    `none` of none, so its last line is a point within the band, one on the side its `warn` does
+    not ask for, or any point under `none`.
+    """
+    first, second = band
+    if warn == "outside" and (value < first or value > second):
+        return "outside"
+    if warn == "above" and value > second:
+        return "above"
+    if warn == "below" and value < first:
+        return "below"
+    return None
 
 
 def _table_of(settings: Settings, chart: Chart) -> Table:

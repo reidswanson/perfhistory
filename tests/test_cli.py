@@ -2014,6 +2014,80 @@ def test_record_warns_of_the_values_as_recorded(
     assert result.metrics["time_ns"].value == 336
 
 
+def project_budget(root: Path, value: int) -> None:
+    """Writes a project of one key, `k`, whose run gives it the time `value`.
+
+    Its chart `budget` has `band = [100, 500]` and `warn = "above"`, and its chart `idle`, after
+    it, is of a metric that no run gives, so it has no point.
+    """
+    (root / "perfhistory.toml").write_text(
+        'page = "docs/benchmarks.md"\n'
+        "\n"
+        "[[source]]\n"
+        'reader = "records"\n'
+        'path = "target/records.tsv"\n'
+        "min_samples = 1\n"
+        "\n"
+        "[[table]]\n"
+        'id = "ops"\n'
+        'labels = ["Op"]\n'
+        'columns = [{ head = "Time", metric = "time_ns" }]\n'
+        'rows = [{ key = "k", label = ["k"] }]\n'
+        "\n"
+        "[[chart]]\n"
+        'id = "budget"\n'
+        'table = "ops"\n'
+        'metric = "time_ns"\n'
+        "band = [100, 500]\n"
+        'warn = "above"\n'
+        "\n"
+        "[[chart]]\n"
+        'id = "idle"\n'
+        'table = "ops"\n'
+        'metric = "cpu_ns"\n',
+        encoding="utf-8",
+    )
+    (root / "docs").mkdir()
+    (root / PAGE).write_text(
+        "".join(
+            f"<!-- perfhistory:begin {id} -->\n\n<!-- perfhistory:end {id} -->\n"
+            for id in ("ops", "budget", "idle")
+        ),
+        encoding="utf-8",
+    )
+    (root / "target").mkdir()
+    (root / "target/records.tsv").write_text(f"k\ttime_ns\t{value}\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("value", "err"),
+    [
+        # under the band, which a chart that warns above it does not warn of
+        pytest.param(50, NO_POINT.replace("times", "idle"), id="under"),
+        # over it, warned of before the chart with no point
+        pytest.param(
+            900,
+            "warning: time_ns of k is 900 at first, above the band of the chart budget\n"
+            + NO_POINT.replace("times", "idle"),
+            id="over",
+        ),
+    ],
+)
+def test_record_warns_by_the_side_of_a_band(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    value: int,
+    err: str,
+) -> None:
+    # docs/spec.md, "The command", "A point outside its band", with a chart's `warn`
+    monkeypatch.chdir(tmp_path)
+    project_budget(tmp_path, value)
+    output = record(capsys, "first", "The first entry", "2026-11-27 10:00")
+    assert output == Output(0, f"recorded first in {HISTORY}\n", err)
+    assert [e.id for e in history(tmp_path).entries] == ["first"]
+
+
 def test_page_writes_the_charts(
     sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
