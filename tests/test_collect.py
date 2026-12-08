@@ -9,7 +9,14 @@ from typing import Any, cast
 import pytest
 from hypothesis import event, given, settings
 from hypothesis import strategies as st
-from support import FIRST_TABLE, PIVOT_TABLE, SAMPLE, edit_json
+from support import (
+    FIRST_TABLE,
+    PIVOT_TABLE,
+    S_SETTINGS,
+    SAMPLE,
+    edit_json,
+    write_criterion_result,
+)
 
 from perfhistory.collect import Result, _wider_than_noise, collect, sections
 from perfhistory.errors import PerfhistoryError
@@ -1156,21 +1163,16 @@ def measured_projects(draw: st.DrawFn) -> MeasuredProject:
     return MeasuredProject(min_samples, rows, files, noise)
 
 
-def write_measured_project(root: Path, project: MeasuredProject) -> None:
-    """Writes a drawn project's `perfhistory.toml` and its sources' files to `root`."""
-    settings = 'page = "docs/benchmarks.md"\n'
-    if project.noise is not None:
-        noise = ", ".join(f"{metric} = {number!r}" for metric, number in project.noise.items())
-        # an empty set of names is written `noise = {}`
-        settings += f"noise = {{ {noise} }}\n" if noise else "noise = {}\n"
-    for i, min_samples in enumerate(project.min_samples):
-        settings += f'\n[[source]]\nreader = "records"\npath = "s{i}.tsv"\n'
-        if min_samples is not None:
-            settings += f"min_samples = {min_samples}\n"
-    rows = ", ".join(f'{{ key = "{key}" }}' for key in project.rows)
-    settings += f'\n[[table]]\nid = "t"\nshow = false\nrows = [{rows}]\n'
-    (root / "perfhistory.toml").write_text(settings, encoding="utf-8")
-    for i, lines in enumerate(project.files):
+def noise_toml(noise: dict[str, int | float]) -> str:
+    """A noise table as TOML's inline table, `{}` for one with no name."""
+    if not noise:
+        return "{}"
+    return "{ " + ", ".join(f"{metric} = {number!r}" for metric, number in noise.items()) + " }"
+
+
+def write_measured_files(root: Path, files: list[list[MeasuredRecord]]) -> None:
+    """Writes each source's file, `s{i}.tsv`, of its records in order."""
+    for i, lines in enumerate(files):
         text = ""
         for record in lines:
             # `repr` writes an `int` as `str` does, and a `float` so that it is read back the same
@@ -1182,24 +1184,56 @@ def write_measured_project(root: Path, project: MeasuredProject) -> None:
         (root / f"s{i}.tsv").write_text(text, encoding="utf-8")
 
 
-def measured_problems(project: MeasuredProject) -> list[tuple[int, str, str, MeasuredRecord]]:
+def write_measured_project(root: Path, project: MeasuredProject) -> None:
+    """Writes a drawn project's `perfhistory.toml` and its sources' files to `root`."""
+    settings = 'page = "docs/benchmarks.md"\n'
+    if project.noise is not None:
+        settings += f"noise = {noise_toml(project.noise)}\n"
+    for i, min_samples in enumerate(project.min_samples):
+        settings += f'\n[[source]]\nreader = "records"\npath = "s{i}.tsv"\n'
+        if min_samples is not None:
+            settings += f"min_samples = {min_samples}\n"
+    rows = ", ".join(f'{{ key = "{key}" }}' for key in project.rows)
+    settings += f'\n[[table]]\nid = "t"\nshow = false\nrows = [{rows}]\n'
+    (root / "perfhistory.toml").write_text(settings, encoding="utf-8")
+    write_measured_files(root, project.files)
+
+
+def is_wider(record: MeasuredRecord, limit: int | float | None) -> bool:
+    """Whether a record's interval reaches further to either side than `limit`."""
+    return (
+        not isinstance(record.value, str)
+        and record.value != 0
+        and record.low is not None
+        and record.high is not None
+        and limit is not None
+        and (record.high - record.low) * 50 > limit * abs(record.value)
+    )
+
+
+def problems_of(
+    keys: list[str],
+    min_samples: list[int | None],
+    files: list[list[MeasuredRecord]],
+    limit_of: Callable[[str, str], int | float | None],
+) -> list[tuple[int, str, str, MeasuredRecord]]:
     """Each problem of a drawn project's records: its row of the table, metric, text and record.
 
-    The records are taken in the order of the results: the keys in the order of the table's rows,
-    and each key's records in the order of the sources and, in each, of its file's lines.
+    The records are taken in the order of the results: the keys in the order of `keys`, and each
+    key's records in the order of the sources and, in each, of its file's lines. `limit_of` gives
+    a key's noise for a metric, or `None` where it has none.
     """
-    # every `samples` the generator draws is an `int`
+    # every `samples` the generators draw is an `int`
     samples: dict[str, int] = {
         record.key: cast("int", record.value)
-        for lines in project.files
+        for lines in files
         for record in lines
         if record.metric == "samples"
     }
-    noise = project.noise or {}
     problems: list[tuple[int, str, str, MeasuredRecord]] = []
-    for key in project.rows:
-        for source, lines in enumerate(project.files):
-            asked = project.min_samples[source]
+    for key in keys:
+        for source, lines in enumerate(files):
+            asked = min_samples[source]
             asked = 10 if asked is None else asked
             for record in lines:
                 if record.key != key or isinstance(record.value, str):
@@ -1213,26 +1247,28 @@ def measured_problems(project: MeasuredProject) -> list[tuple[int, str, str, Mea
                     elif count < asked:
                         text = f"fewer than {asked} samples"
                         problems.append((2, record.metric, text, record))
-                limit = noise.get(record.metric)
-                if (
-                    record.value != 0
-                    and record.low is not None
-                    and record.high is not None
-                    and limit is not None
-                    and (record.high - record.low) * 50 > limit * abs(record.value)
-                ):
+                limit = limit_of(key, record.metric)
+                if is_wider(record, limit):
                     text = f"an interval wider than the noise of {history_value(limit)}%"
                     problems.append((3, record.metric, text, record))
     return problems
 
 
-def expected_warnings(project: MeasuredProject) -> list[str]:
-    """The warnings of the measurements of a drawn project, from docs/spec.md, "What a time
-    comes with": the records of one metric and one `{problem}` text are one warning, in the order
-    of the table's rows, and those of one row in the order the first record of each is met.
+def measured_problems(project: MeasuredProject) -> list[tuple[int, str, str, MeasuredRecord]]:
+    """Each problem of a drawn project's records, every key having the top level's noise."""
+    noise = project.noise or {}
+    return problems_of(
+        project.rows, project.min_samples, project.files, lambda _, metric: noise.get(metric)
+    )
+
+
+def grouped_warnings(problems: list[tuple[int, str, str, MeasuredRecord]]) -> list[str]:
+    """The warnings of a drawn project's problems, from docs/spec.md, "What a time comes with":
+    the records of one metric and one `{problem}` text are one warning, in the order of the rows
+    of the table of problems, and those of one row in the order the first record of each is met.
     """
     grouped: dict[tuple[int, str, str], list[MeasuredRecord]] = {}
-    for row, metric, text, record in measured_problems(project):
+    for row, metric, text, record in problems:
         grouped.setdefault((row, metric, text), []).append(record)
     warnings = []
     for (_, metric, text), records in sorted(grouped.items(), key=lambda item: item[0][0]):
@@ -1241,6 +1277,11 @@ def expected_warnings(project: MeasuredProject) -> list[str]:
             warning += f" and {len(records) - 1} more"
         warnings.append(warning)
     return warnings
+
+
+def expected_warnings(project: MeasuredProject) -> list[str]:
+    """The warnings of the measurements of a drawn project with the top level's noise alone."""
+    return grouped_warnings(measured_problems(project))
 
 
 @settings(max_examples=300, deadline=None)
@@ -1285,4 +1326,280 @@ def test_the_warnings_of_any_measurements(project: MeasuredProject) -> None:
     ):
         event("a time with an interval and samples, warned of nothing")
 
+    assert warnings == expected
+
+
+S_RECORDS = """
+[[source]]
+reader = "records"
+path = "target/records.tsv"
+"""
+
+
+def project_s(
+    root: Path,
+    times: dict[str, tuple[float, float, float]],
+    records: str | None = None,
+    baseline: str = "first",
+) -> Path:
+    """Writes `S` to `root`, and gives the root.
+
+    `times` gives each key that has a criterion result its `time_ns`, `low` and `high`, each
+    result of 100 samples; `records`, with `→` a tab, is the file of a records source after the
+    criterion source, which there is only when it is given.
+    """
+    settings = S_SETTINGS
+    if records is not None:
+        settings += S_RECORDS
+        (root / "target").mkdir(exist_ok=True)
+        (root / "target/records.tsv").write_text(records.replace("→", "\t"), encoding="utf-8")
+    (root / "perfhistory.toml").write_text(settings, encoding="utf-8")
+    for key, (value, low, high) in times.items():
+        write_criterion_result(root, key, baseline, value, low, high)
+    return root
+
+
+def s_times(**intervals: tuple[float, float]) -> dict[str, tuple[float, float, float]]:
+    """Each of `a`, `b`, `c` and `d` at 100, with the interval given, or else 99 to 101."""
+    return {key: (100.0, *intervals.get(key, (99.0, 101.0))) for key in "abcd"}
+
+
+def wider(noise: str, keys: str) -> str:
+    """The warning of an interval wider than the noise of `time_ns`."""
+    return f"time_ns: an interval wider than the noise of {noise}% for {keys}"
+
+
+def test_the_warning_of_the_noise_is_by_each_keys(tmp_path: Path) -> None:
+    # docs/spec.md, "What a time comes with": 5% to either side is wider than `a`'s 3 alone
+    five = (95.0, 105.0)
+    root = project_s(tmp_path, s_times(a=five, b=five, c=five, d=five))
+    _, warnings = run(root)
+    assert warnings == [wider("3", "a")]
+
+
+def test_the_keys_of_two_noises_are_warned_of_apart(tmp_path: Path) -> None:
+    # docs/spec.md, "What a time comes with": 10% to either side is wider than each noise; the
+    # three noises' warnings are each in the place of its first record, `a`'s 3 met first and
+    # `b`'s 9 before `c`'s 6, and `c` and `d`, of one noise, are warned of together
+    ten = (90.0, 110.0)
+    root = project_s(tmp_path, s_times(a=ten, b=ten, c=ten, d=ten))
+    _, warnings = run(root)
+    assert warnings == [wider("3", "a"), wider("9", "b"), wider("6", "c and 1 more")]
+
+
+def test_the_limit_of_a_keys_noise(tmp_path: Path) -> None:
+    # docs/spec.md, "What a time comes with": `(high - low) * 50 > noise * abs(value)`, on each
+    # side of `b`'s 9
+    exactly = tmp_path / "exactly"
+    exactly.mkdir()
+    _, warnings = run(project_s(exactly, s_times(b=(91.0, 109.0))))
+    assert warnings == []
+    over = tmp_path / "over"
+    over.mkdir()
+    _, warnings = run(project_s(over, s_times(b=(90.9, 109.1))))
+    assert warnings == [wider("9", "b")]
+
+
+def test_a_metric_that_only_a_row_names(tmp_path: Path) -> None:
+    # docs/spec.md, "The rules": `d`'s row gives `l1_misses` a noise of 5, and `c`, of the same
+    # table, has none for it, so `c`'s interval of 6% is warned of by nothing
+    records = "c→l1_misses→100→94→106\nd→l1_misses→100→94→106\n"
+    _, warnings = run(project_s(tmp_path, s_times(), records))
+    assert warnings == ["l1_misses: an interval wider than the noise of 5% for d"]
+
+
+def test_the_noise_comes_after_the_other_problems(tmp_path: Path) -> None:
+    # docs/spec.md, "What a time comes with": the warnings in the order of the rows of the table
+    # of problems, so `d`'s missing samples, the second row's, come before `b`'s noise, the
+    # fourth row's, though `b`'s record is met first; `d`'s time is from the records source, which
+    # asks for ten samples, and no source gives `d` any
+    times = s_times(b=(90.0, 110.0))
+    del times["d"]
+    root = project_s(tmp_path, times, "d→time_ns→100→99→101\n")
+    _, warnings = run(root)
+    assert warnings == ["time_ns: no samples for d", wider("9", "b")]
+
+
+# Projects drawn at random for a key's noise (docs/spec.md, "The rules"), beside those of
+# `test_the_warnings_of_any_measurements`: two hidden tables, and a noise table, or none, at the
+# top level, in each table and in each row.
+
+
+@dataclass(frozen=True)
+class NoisyProject:
+    """A drawn project: its sources' `min_samples`, its tables' rows, its files and its noises.
+
+    `tables` has each table's rows, a row being its key and its noise; `table_noise` has each
+    table's noise. A noise is `None` where it is not given, and may be empty.
+    """
+
+    min_samples: list[int | None]
+    tables: list[list[tuple[str, dict[str, int | float] | None]]]
+    table_noise: list[dict[str, int | float] | None]
+    noise: dict[str, int | float] | None
+    files: list[list[MeasuredRecord]]
+
+
+@st.composite
+def noise_tables(draw: st.DrawFn) -> dict[str, int | float] | None:
+    """A noise table, or none, with a number of `NOISES` for each of a drawn set of names.
+
+    It is given two times in three, so that two keys' noises for one metric often differ.
+    """
+    if draw(st.integers(0, 2)) == 0:
+        return None
+    named = sorted(draw(st.sets(st.sampled_from(NOISE_METRICS))))
+    return {metric: draw(st.sampled_from(NOISES)) for metric in named}
+
+
+def noise_of(project: NoisyProject, key: str, metric: str) -> int | float | None:
+    """A key's noise for a metric, by docs/spec.md, "The rules": its row's, or else its table's,
+    or else the top level's, or else none.
+    """
+    for rows, table_noise in zip(project.tables, project.table_noise, strict=True):
+        for row_key, row_noise in rows:
+            if row_key == key:
+                for given in (row_noise, table_noise, project.noise):
+                    if given is not None and metric in given:
+                        return given[metric]
+                return None
+    raise AssertionError(key)
+
+
+def noisy_keys(project: NoisyProject) -> list[str]:
+    """The keys in the order of the results: the tables' order, and each table's rows'."""
+    return [key for rows in project.tables for key, _ in rows]
+
+
+@st.composite
+def noisy_projects(draw: st.DrawFn) -> NoisyProject:
+    """A project that collecting raises no error of, and warns of nothing before step 6."""
+    sources = draw(st.integers(1, 3))
+    min_samples = [draw(st.sampled_from([None, 1, 2, 3, 10])) for _ in range(sources)]
+    keys = list(draw(st.permutations([f"k{i}" for i in range(draw(st.integers(2, 5)))])))
+    # each table's rows are a part of the keys drawn in order, so that each has one at least
+    split = draw(st.integers(1, len(keys) - 1))
+    tables = [
+        [(key, draw(noise_tables())) for key in keys[:split]],
+        [(key, draw(noise_tables())) for key in keys[split:]],
+    ]
+    # the noises are drawn first, so that an interval's width can be drawn from its key's
+    shell = NoisyProject(
+        min_samples, tables, [draw(noise_tables()), draw(noise_tables())], None, []
+    )
+    project = replace(shell, noise=draw(noise_tables()))
+    records: list[list[MeasuredRecord]] = [[] for _ in range(sources)]
+    for key in sorted(keys):
+        for metric in sorted(draw(st.sets(st.sampled_from(MEASURED_METRICS), min_size=1))):
+            source = draw(st.integers(0, sources - 1))
+            value = draw(st.sampled_from(MEASURED_VALUES))
+            # a number has an interval three times in four, so that two keys' intervals of one
+            # metric are often warned of
+            if isinstance(value, str) or draw(st.integers(0, 3)) == 0:
+                records[source].append(MeasuredRecord(key, metric, value))
+                continue
+            limit = noise_of(project, key, metric)
+            if value != 0 and limit is not None and draw(st.booleans()):
+                # exactly the key's noise, and that less and plus 1
+                exact = limit * abs(value) / 50
+                width = draw(st.sampled_from([exact, exact - 1, exact + 1]))
+                below = draw(st.sampled_from([0, width / 2, width]))
+                above = width - below
+            else:
+                below = draw(st.sampled_from(INTERVAL_SIDES))
+                above = draw(st.sampled_from(INTERVAL_SIDES))
+            low, high = value - below, value + above
+            records[source].append(MeasuredRecord(key, metric, value, low, high))
+        samples = draw(st.none() | st.integers(1, 12))
+        if samples is not None:
+            source = draw(st.integers(0, sources - 1))
+            records[source].append(MeasuredRecord(key, "samples", samples))
+    files = [list(draw(st.permutations(lines))) for lines in records]
+    return replace(project, files=files)
+
+
+def write_noisy_project(root: Path, project: NoisyProject) -> None:
+    """Writes a drawn project's `perfhistory.toml` and its sources' files to `root`."""
+    settings = 'page = "docs/benchmarks.md"\n'
+    if project.noise is not None:
+        settings += f"noise = {noise_toml(project.noise)}\n"
+    for i, min_samples in enumerate(project.min_samples):
+        settings += f'\n[[source]]\nreader = "records"\npath = "s{i}.tsv"\n'
+        if min_samples is not None:
+            settings += f"min_samples = {min_samples}\n"
+    for i, (rows, table_noise) in enumerate(zip(project.tables, project.table_noise, strict=True)):
+        written = []
+        for key, row_noise in rows:
+            given = "" if row_noise is None else f", noise = {noise_toml(row_noise)}"
+            written.append(f'{{ key = "{key}"{given} }}')
+        settings += f'\n[[table]]\nid = "t{i}"\nshow = false\nrows = [{", ".join(written)}]\n'
+        if table_noise is not None:
+            settings += f"noise = {noise_toml(table_noise)}\n"
+    (root / "perfhistory.toml").write_text(settings, encoding="utf-8")
+    write_measured_files(root, project.files)
+
+
+def noisy_problems(project: NoisyProject) -> list[tuple[int, str, str, MeasuredRecord]]:
+    """Each problem of a drawn project's records, each key having its own noise, the keys in the
+    order of the tables and their rows.
+    """
+    return problems_of(
+        noisy_keys(project),
+        project.min_samples,
+        project.files,
+        lambda key, metric: noise_of(project, key, metric),
+    )
+
+
+def noisy_warnings(project: NoisyProject) -> list[str]:
+    """The warnings of the measurements of a drawn project, each key by its own noise."""
+    return grouped_warnings(noisy_problems(project))
+
+
+def noisy_events(project: NoisyProject, expected: list[str]) -> None:
+    """Notes the cases of a key's noise that a drawn project reaches."""
+    tables = {key: i for i, rows in enumerate(project.tables) for key, _ in rows}
+    rows = {key: row for table in project.tables for key, row in table}
+    records = [record for lines in project.files for record in lines]
+    warned = [record for row, _, _, record in noisy_problems(project) if row == 3]
+    limits = {(record.metric, noise_of(project, record.key, record.metric)) for record in warned}
+    if len({metric for metric, _ in limits}) < len(limits):
+        event("two noises of one metric")
+    for record in records:
+        if isinstance(record.value, str):
+            continue
+        row = rows[record.key] or {}
+        table = project.table_noise[tables[record.key]] or {}
+        top = project.noise or {}
+        if record.metric in row and record.metric in table:
+            if row[record.metric] < table[record.metric]:
+                event("a row's noise below its table's")
+        if record.metric in row and record.metric not in table and record.metric not in top:
+            event("a row's noise alone")
+        limit = noise_of(project, record.key, record.metric)
+        if (
+            limit is not None
+            and record.value != 0
+            and record.low is not None
+            and record.high is not None
+            and (record.high - record.low) * 50 == limit * abs(record.value)
+        ):
+            event("an interval of exactly its key's noise")
+    if any(": an interval wider" in w and w.endswith(" more") for w in expected):
+        event("and {n} more")
+
+
+@settings(max_examples=300, deadline=None)
+@given(noisy_projects())
+def test_the_warnings_of_any_noises(project: NoisyProject) -> None:
+    """A drawn project collects with no error, and warns of its measurements as the reference,
+    each key by its own noise."""
+    # hypothesis runs a function's fixture once for all its examples, so each has a directory
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        write_noisy_project(root, project)
+        warnings: list[str] = []
+        collect(root, load_settings(root), "new", warnings.append)
+    expected = noisy_warnings(project)
+    noisy_events(project, expected)
     assert warnings == expected

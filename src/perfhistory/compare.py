@@ -8,12 +8,19 @@ from perfhistory.history import Entry
 from perfhistory.records import Metric
 
 
-def compare(a: Entry, b: Entry, noise: Mapping[str, float] | None = None) -> str:
+def compare(
+    a: Entry,
+    b: Entry,
+    noise: Mapping[str, float] | None = None,
+    key_noise: Mapping[str, Mapping[str, float]] | None = None,
+) -> str:
     """The table of what changed from `a` to `b`, ending in a line break.
 
-    `noise` gives a metric's noise in percent, and `None` is as no noise.
+    `noise` gives a metric's noise in percent for a key that `key_noise` lacks, and `key_noise`
+    gives each of its keys its noise for each metric; `None` is as an empty mapping.
     """
     noise = noise or {}
+    key_noise = key_noise or {}
     lines = [f"| Key | Metric | {a.id} | {b.id} | Change |\n", "|---|---|---:|---:|---:|\n"]
     before = {result.key: result.metrics for result in a.results}
     # docs/spec.md, "Comparing": in the order of B's rows
@@ -34,10 +41,22 @@ def compare(a: Entry, b: Entry, noise: Mapping[str, float] | None = None) -> str
                 name.replace("|", "\\|"),
                 _shown(name, old, default_format(name, x)),
                 _shown(name, new, default_format(name, y)),
-                _change(x, y, old, new, noise.get(name)),
+                _change(x, y, old, new, _noise(result.key, name, noise, key_noise)),
             ]
             lines.append(f"| {' | '.join(cells)} |\n")
     return "".join(lines)
+
+
+def _noise(
+    key: str, name: str, noise: Mapping[str, float], key_noise: Mapping[str, Mapping[str, float]]
+) -> float | None:
+    """The noise of `key` for the metric `name`, or None (docs/spec.md, "Comparing").
+
+    A key in `key_noise` has its mapping there whole, and never reads `noise`.
+    """
+    if key in key_noise:
+        return key_noise[key].get(name)
+    return noise.get(name)
 
 
 def _shown(name: str, metric: Metric, format: str) -> str:

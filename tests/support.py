@@ -321,3 +321,67 @@ sys.stdout.buffer.write(b"held\\n")
 sys.stdout.buffer.flush()
 sys.stdin.buffer.read()
 """
+
+
+# The tests' own project `S`, for a key's noise (docs/spec.md, "The rules"): a page, one criterion
+# source, and two tables. `a` has the top level's noise alone, `b` its row's `time_ns` of 9, `c`
+# its table's `time_ns` of 6, and `d` its table's `time_ns` and its row's `l1_misses` of 5. A
+# source appended to it comes after the criterion source.
+S_SETTINGS = """\
+page = "docs/benchmarks.md"
+noise = { time_ns = 3, instructions = 1 }
+
+[[source]]
+reader = "criterion"
+path = "target/criterion"
+
+[[table]]
+id = "fast"
+labels = ["Op"]
+columns = [{ head = "Time", metric = "time_ns" }]
+rows = [
+  { key = "a", label = ["a"] },
+  { key = "b", label = ["b"], noise = { time_ns = 9 } },
+]
+
+[[table]]
+id = "slow"
+labels = ["Op"]
+columns = [{ head = "Time", metric = "time_ns" }]
+rows = [
+  { key = "c", label = ["c"] },
+  { key = "d", label = ["d"], noise = { l1_misses = 5 } },
+]
+noise = { time_ns = 6 }
+"""
+
+# criterion's `sample.json` of 100 samples.
+_HUNDRED_SAMPLES = json.dumps(
+    {
+        "sampling_mode": "Linear",
+        "iters": [float(i) for i in range(1, 101)],
+        "times": [float(i) for i in range(1, 101)],
+    }
+)
+
+
+def write_criterion_result(
+    root: Path, key: str, baseline: str, value: float, low: float, high: float
+) -> None:
+    """Writes criterion's result of `key` for `baseline` under `S`'s source, `target/criterion`.
+
+    Its mean is `value`, with the interval `low` to `high`, of 100 samples.
+    """
+    directory = root / "target/criterion" / key / baseline
+    directory.mkdir(parents=True)
+    benchmark = {"full_id": key, "throughput": None}
+    estimates = {
+        "mean": {
+            "point_estimate": value,
+            "confidence_interval": {"lower_bound": low, "upper_bound": high},
+        },
+        "slope": None,
+    }
+    (directory / "benchmark.json").write_text(json.dumps(benchmark), encoding="utf-8")
+    (directory / "estimates.json").write_text(json.dumps(estimates), encoding="utf-8")
+    (directory / "sample.json").write_text(_HUNDRED_SAMPLES, encoding="utf-8")

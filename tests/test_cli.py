@@ -20,11 +20,13 @@ from support import (
     HOLDS,
     HOLDS_PLAIN,
     NEEDS_MATPLOTLIB,
+    S_SETTINGS,
     SAMPLE_ROOT,
     edit_json,
     files,
     helper,
     without_matplotlib,
+    write_criterion_result,
 )
 
 from perfhistory import awake, draw
@@ -1156,6 +1158,118 @@ def test_compare_reads_the_noise(
     expected = Output(0, COMPARE_HEAD + row, "")
     assert perfhistory(capsys, "compare", "first", "second") == expected
     assert perfhistory(capsys, "compare") == expected
+
+
+# Each of `a`, `b`, `c` and `d` at 100, in the entries of `project_s`.
+ALL_AT_100 = {"a": 100, "b": 100, "c": 100, "d": 100}
+
+
+def project_s(
+    root: Path,
+    one: dict[str, int],
+    two: dict[str, int],
+    run: dict[str, tuple[float, float, float]] | None = None,
+) -> None:
+    """Writes `S` to `root`, with a history of the entries `one` and `two`.
+
+    Each entry gives each key named its `time_ns`, with no interval; a key that no row stands for
+    is of the section `gone`. `run` gives each key its criterion result for the baseline `run`,
+    its `time_ns`, `low` and `high`, each of 100 samples.
+    """
+    (root / "perfhistory.toml").write_text(S_SETTINGS, encoding="utf-8")
+    (root / "docs").mkdir()
+    sections = {"a": "fast", "b": "fast", "c": "slow", "d": "slow"}
+    lines = ["id,date,machine,entry,section,key,metric,value,low,high\n"]
+    for id, date, values in (("one", "2026-11-27 10:00", one), ("two", "2026-11-28 10:00", two)):
+        for key, value in values.items():
+            section = sections.get(key, "gone")
+            lines.append(f"{id},{date},box,Entry {id},{section},{key},time_ns,{value},,\n")
+    (root / HISTORY).write_text("".join(lines), encoding="utf-8")
+    for key, (value, low, high) in (run or {}).items():
+        write_criterion_result(root, key, "run", value, low, high)
+
+
+def test_compare_marks_each_key_by_its_noise(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # docs/spec.md, "Comparing": a change of 5% is within `b`'s row's noise of 9 and `c`'s table's
+    # 6, and not `a`'s 3 of the top level; `d` is the same number in both entries, and has no row
+    monkeypatch.chdir(tmp_path)
+    project_s(tmp_path, ALL_AT_100, {"a": 105, "b": 105, "c": 105, "d": 100})
+    expected = Output(
+        0,
+        "| Key | Metric | one | two | Change |\n"
+        "|---|---|---:|---:|---:|\n"
+        "| `a` | time_ns | 100 ns | 105 ns | +5.0% |\n"
+        "| `b` | time_ns | 100 ns | 105 ns | +5.0% (within noise) |\n"
+        "| `c` | time_ns | 100 ns | 105 ns | +5.0% (within noise) |\n",
+        "",
+    )
+    assert perfhistory(capsys, "compare") == expected
+    assert perfhistory(capsys, "compare", "one", "two") == expected
+
+
+def test_compare_with_a_run_marks_each_key_by_its_noise(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # docs/spec.md, "Comparing": the run against the latest entry, `two`, as two recorded entries
+    # are, `b` and `c` within their row's and their table's noise and `a` not; each interval of the
+    # run, 1 to either side, is within every key's noise, so nothing is warned of
+    monkeypatch.chdir(tmp_path)
+    run = {
+        "a": (105.0, 104.0, 106.0),
+        "b": (105.0, 104.0, 106.0),
+        "c": (105.0, 104.0, 106.0),
+        "d": (100.0, 99.0, 101.0),
+    }
+    project_s(tmp_path, ALL_AT_100, ALL_AT_100, run)
+    assert perfhistory(capsys, "compare", "--baseline", "run") == Output(
+        0,
+        "| Key | Metric | two | run | Change |\n"
+        "|---|---|---:|---:|---:|\n"
+        "| `a` | time_ns | 100 ns | 105 ns | +5.0% |\n"
+        "| `b` | time_ns | 100 ns | 105 ns | +5.0% (within noise) |\n"
+        "| `c` | time_ns | 100 ns | 105 ns | +5.0% (within noise) |\n",
+        "",
+    )
+
+
+def test_compare_gives_a_key_in_no_row_the_top_levels_noise(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # docs/spec.md, "Comparing": a key that no table stands for any more has the top level's
+    # noise, here 3 for a change of 2%; it is in both entries, of one machine, so nothing is warned
+    # of. Passes before a key's noise is read, which gives every key the top level's: kept so that
+    # such a key neither loses it nor ends the command in a `KeyError`
+    monkeypatch.chdir(tmp_path)
+    project_s(tmp_path, ALL_AT_100 | {"z": 100}, ALL_AT_100 | {"z": 102})
+    assert perfhistory(capsys, "compare", "one", "two") == Output(
+        0,
+        "| Key | Metric | one | two | Change |\n"
+        "|---|---|---:|---:|---:|\n"
+        "| `z` | time_ns | 100 ns | 102 ns | +2.0% (within noise) |\n",
+        "",
+    )
+
+
+def test_report_warns_of_each_keys_noise(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # docs/spec.md, "What a time comes with": 10% to either side is wider than each key's noise,
+    # and the keys of the three noises are warned of apart, in the order of their first records
+    monkeypatch.chdir(tmp_path)
+    ten = (100.0, 90.0, 110.0)
+    project_s(tmp_path, ALL_AT_100, ALL_AT_100, {"a": ten, "b": ten, "c": ten, "d": ten})
+    assert perfhistory(capsys, "report", "--baseline", "run") == Output(
+        0,
+        "### fast\n\n"
+        "| Op | Time |\n|---|---:|\n| a | 100 ns |\n| b | 100 ns |\n\n"
+        "### slow\n\n"
+        "| Op | Time |\n|---|---:|\n| c | 100 ns |\n| d | 100 ns |\n\n",
+        "warning: time_ns: an interval wider than the noise of 3% for a\n"
+        "warning: time_ns: an interval wider than the noise of 9% for b\n"
+        "warning: time_ns: an interval wider than the noise of 6% for c and 1 more\n",
+    )
 
 
 # rename

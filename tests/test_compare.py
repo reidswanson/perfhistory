@@ -359,3 +359,109 @@ def test_no_noise() -> None:
     expected = HEAD + "| `k` | time_ns | 100 ns | 102 ns | +2.0% (intervals overlap) |\n"
     assert compare(a, b) == expected
     assert compare(a, b, {}) == expected
+
+
+# The noise of a key (docs/spec.md, "The rules"): the settings `S` of the tests of `collect`,
+# whose top level's noise is `TOP_NOISE`, give each of their four keys the noise below. `b`'s row
+# states `time_ns`, `c` and `d` are of a table that states it, `d`'s row states `l1_misses`, and
+# `a` has the top level's alone.
+TOP_NOISE = {"time_ns": 3.0, "instructions": 1.0}
+KEY_NOISE = {
+    "a": {"time_ns": 3.0, "instructions": 1.0},
+    "b": {"time_ns": 9.0, "instructions": 1.0},
+    "c": {"time_ns": 6.0, "instructions": 1.0},
+    "d": {"time_ns": 6.0, "instructions": 1.0, "l1_misses": 5.0},
+}
+
+
+def times(id: str, **values: Metric) -> Entry:
+    """An entry of one result for each key named, each with its `time_ns` alone."""
+    return entry(id, *(result(key, time_ns=metric) for key, metric in values.items()))
+
+
+def test_each_key_is_marked_by_its_own_noise() -> None:
+    # docs/spec.md, "Comparing": a change of 5% is within the 9 of `b`'s row and the 6 of `c`'s
+    # and `d`'s table, and not within the top level's 3 that `a` has
+    a = times("a", a=Metric(100), b=Metric(100), c=Metric(100), d=Metric(100))
+    b = times("b", a=Metric(105), b=Metric(105), c=Metric(105), d=Metric(105))
+    assert compare(a, b, TOP_NOISE, KEY_NOISE) == HEAD + (
+        "| `a` | time_ns | 100 ns | 105 ns | +5.0% |\n"
+        "| `b` | time_ns | 100 ns | 105 ns | +5.0% (within noise) |\n"
+        "| `c` | time_ns | 100 ns | 105 ns | +5.0% (within noise) |\n"
+        "| `d` | time_ns | 100 ns | 105 ns | +5.0% (within noise) |\n"
+    )
+
+
+def test_the_limit_of_a_keys_noise() -> None:
+    # docs/spec.md, "Comparing": `abs(b - a) * 100 <= noise * abs(a)`, on each side of `b`'s 9;
+    # `b` at 109.1 and `a` at 103 are marked or not as the top level's 3 would mark them too, and
+    # are the other side of each limit
+    cases = [
+        ("b", Metric(109), "100 ns | 109 ns | +9.0% (within noise)"),
+        ("b", Metric(109.1), "100 ns | 109 ns | +9.1%"),
+        ("a", Metric(103), "100 ns | 103 ns | +3.0% (within noise)"),
+    ]
+    tables = [
+        compare(times("a", **{key: Metric(100)}), times("b", **{key: new}), TOP_NOISE, KEY_NOISE)
+        for key, new, _ in cases
+    ]
+    assert tables == [HEAD + f"| `{key}` | time_ns | {row} |\n" for key, _, row in cases]
+
+
+def test_a_key_in_key_noise_never_reads_the_top_levels() -> None:
+    # docs/spec.md, "The rules": a key that a row stands for has the noise its row, its table or
+    # the top level gives, all three in its mapping; a metric that its mapping lacks has none,
+    # whatever `noise` gives
+    a = times("a", a=Metric(100))
+    b = times("b", a=Metric(105))
+    assert compare(a, b, {"time_ns": 50.0}, {"a": {}}) == HEAD + (
+        "| `a` | time_ns | 100 ns | 105 ns | +5.0% |\n"
+    )
+
+
+def test_a_key_that_no_row_stands_for_has_the_top_levels_noise() -> None:
+    # docs/spec.md, "Comparing": a key that no table stands for any more has the top level's
+    # noise. Passes before `key_noise` is read, which gives every key the top level's noise:
+    # kept so that such a key does not lose it
+    a = times("a", z=Metric(100))
+    b = times("b", z=Metric(105))
+    assert compare(a, b, {"time_ns": 50.0}, {"a": {}}) == HEAD + (
+        "| `z` | time_ns | 100 ns | 105 ns | +5.0% (within noise) |\n"
+    )
+
+
+def test_each_metric_of_a_key_has_its_own_noise() -> None:
+    # `d` has 6 for `time_ns`, from its table, and 5 for `l1_misses`, from its row
+    a = entry("a", result("d", time_ns=Metric(100), l1_misses=Metric(100)))
+    b = entry("b", result("d", time_ns=Metric(105), l1_misses=Metric(106)))
+    assert compare(a, b, TOP_NOISE, KEY_NOISE) == HEAD + (
+        "| `d` | time_ns | 100 ns | 105 ns | +5.0% (within noise) |\n"
+        "| `d` | l1_misses | 100 | 106 | +6.0% |\n"
+    )
+
+
+def test_the_two_marks_with_a_keys_noise() -> None:
+    # docs/spec.md, "Comparing": a change over its key's noise of 9 whose intervals overlap is
+    # marked so, and one within it has the one mark. The first passes before `key_noise` is read,
+    # being over the top level's 3 as well: kept so that the second mark is still given
+    a = times("a", b=Metric(100, 90, 110))
+    over = times("b", b=Metric(110, 100, 120))
+    within = times("b", b=Metric(105, 95, 115))
+    assert compare(a, over, TOP_NOISE, KEY_NOISE) == HEAD + (
+        "| `b` | time_ns | 100 ns | 110 ns | +10.0% (intervals overlap) |\n"
+    )
+    assert compare(a, within, TOP_NOISE, KEY_NOISE) == HEAD + (
+        "| `b` | time_ns | 100 ns | 105 ns | +5.0% (within noise) |\n"
+    )
+
+
+def test_no_key_noise_is_the_top_levels_alone() -> None:
+    # `None` is as an empty mapping, and a call with no `key_noise`, as every other test of this
+    # file makes, gives what `noise` alone gives. Passes before `key_noise` is read: kept so that
+    # the callers of 0.3 see no change
+    a = times("a", k=Metric(100))
+    b = times("b", k=Metric(102))
+    expected = HEAD + "| `k` | time_ns | 100 ns | 102 ns | +2.0% (within noise) |\n"
+    assert compare(a, b, NOISE, None) == expected
+    assert compare(a, b, NOISE, {}) == expected
+    assert compare(a, b, NOISE) == expected
