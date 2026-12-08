@@ -15,13 +15,13 @@ A project keeps its own benchmarks, in whatever harness suits its language.
 Once per machine:
 
 ```sh
-uv tool install git+https://github.com/reidswanson/perfhistory@v0.3.1
+uv tool install git+https://github.com/reidswanson/perfhistory@v0.4.0
 ```
 
 For a project with charts or the explorer, install it with the extra `perfhistory[charts]`, which adds matplotlib and plotly:
 
 ```sh
-uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.3.1"
+uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.4.0"
 ```
 
 To work on `perfhistory` itself, install it from a clone's top instead:
@@ -98,6 +98,7 @@ Its region in the page is where the image goes, as a table's is:
 
 `record` and `perfhistory page` draw it into the settings' `images` directory, beside the trend images.
 Its other settings say what it shows: which keys, which entries, a panel for each row, column, `over` text or metric, and a band each key is expected in.
+`record` warns of a point of the latest entry outside its band, or with a chart's `warn` only of one over it (`above`), as where a band is a budget, or under it (`below`), as where it is a floor.
 
 `perfhistory explorer` writes one HTML file, at the settings' `explorer`, of every table's metrics over the entries, to look through in a browser ([The explorer](docs/spec.md#the-explorer)).
 It is not committed, so `explorer` names a path that the project's `.gitignore` ignores, as `target/benchmarks/index.html`.
@@ -111,17 +112,23 @@ A time, a metric whose name ends with `_ns`, is expected to come with an interva
 `report`, `record` and `compare --baseline` warn of each that does not; none of the warnings stops a command.
 A source's `min_samples` says how many samples it asks for, and `min_samples = 1` asks nothing of its times, for a time that can only be taken once.
 
-A project's `noise` states how far two runs of the same code differ on its machine, in percent for each metric, as `noise = { time_ns = 3 }`.
-Measure it on a machine left alone: run the benchmarks twice more after an entry is recorded on the same machine, compare each run with it, and take, for each metric with a row in either of the two tables, a time or not, its largest change in the two, whatever its sign, rounded up to a whole percent, and up to the next one where `compare` printed it as a whole percent, as `+3.0%` is to 4, since its printing to one decimal may hide up to 0.05 of a percent.
-Then `perfhistory report --baseline <id>` of the last run, as `record` and `compare --baseline` do, warns of an interval wider than it: mend the run, with more samples, and then record the entry again, under its own id, and measure the noise again, or raise the noise.
-`compare` marks a change no larger than the noise `(within noise)`: it moved nothing.
+A project's `noise` states how far two runs of the same code differ on its machine, in percent for each metric, as `noise = { time_ns = 3 }`: for every key at the top of `perfhistory.toml`, for a table's keys in its `[[table]]`, and for one row's in the row.
+A key's noise is its row's, or else its table's, or else the top one, metric by metric, since a build timed ten times and a loop timed a million differ by different amounts.
+Measure it on a machine left alone: run the benchmarks twice more after an entry is recorded on the same machine, compare each run with it, and take, for each table and each metric with a change of one of that table's keys in either of the two comparisons, a time or not, the largest change among those keys in the two, whatever its sign, rounded up to a whole percent, and up to the next one where `compare` printed it as a whole percent, as `+3.0%` is to 4, since its printing to one decimal may hide up to 0.05 of a percent.
+That number is the metric's noise in that table.
+A metric that changed in none of a table's keys has no noise there, which is right, since its runs do not differ, so the top level states none, and a top-level `noise` from before is removed, as its keys would take it.
+A row whose largest change of a metric is more than twice that of every other row of its table, where three rows or more have one, is a benchmark to look into, or is given a noise of its own, its change rounded as a table's is, and its table's noise is then taken from its other rows.
+A noise from before, a table's or a row's, that this measuring does not give again is removed, as its keys would keep it.
+A `[[table]]` added later, or a metric that a table gains, has no noise until it is measured so, against the entry that adds it.
+Then `perfhistory report --baseline <id>` of the last run, as `record` and `compare --baseline` do, warns of an interval wider than its key's noise: mend the run, with more samples, and then record the entry again, under its own id, and measure the noise again, or raise its table's noise, or its row's, to cover the interval.
+`compare` marks a change no larger than its key's noise `(within noise)`: it moved nothing.
 A machine that sleeps in the middle of a run pauses a benchmark, so `run` asks it not to, and warns of a command over which the wall clock moved 5 seconds or more further than the monotonic one.
 What no data shows, a warm-up and a steady machine, is the project's to give: the skill `add-benchmarks` gives each harness its flags, and the page's "Machine" says how a run is kept steady.
 
 ### In a project's CI
 
 ```sh
-uvx --from git+https://github.com/reidswanson/perfhistory@v0.3.1 perfhistory page --check
+uvx --from git+https://github.com/reidswanson/perfhistory@v0.4.0 perfhistory page --check
 ```
 
 It names a tag, since a page is what one version of `perfhistory` draws.

@@ -4,6 +4,13 @@ Status: **record**.
 
 Finished tasks, newest first, under the version that has them.
 
+- **0.4.0**, 2026-12-07: a noise for a table or a row, and a band that warns on one side ([the specification](../spec.md#the-rules)).
+  A `[[table]]` and a row may each have a `noise`, of the form the top level's has, and a key's noise is its row's, or else its table's, or else the top level's, metric by metric: a row that states `time_ns` keeps its table's `l1_misses`.
+  `compare` marks a change `(within noise)` by its key's noise, and the warning of an interval wider than the noise is by its key's too, the keys of two noises warned of apart.
+  A `[[chart]]` with a `band` may have a `warn`, the side of the band on which `record` warns of a point: `outside`, as before and by default, `above`, `below` or `none`, which warns of nothing; the warning says `above the band` or `below the band` where a side is asked for, and `outside the band` as before.
+  `warn` changes nothing that is drawn, so it makes no image stale.
+  The skill `add-benchmarks` measures the noise table by table, writes each under its `[[table]]`, tells the user of a row that stands out, and asks what a chart's band is, giving a band that is a budget `warn = "above"`, and one that is a floor `warn = "below"`.
+  Settings that loaded before load as before, with the same meaning.
 - **0.3.1**, 2026-12-07: the skill `add-benchmarks` takes up a history from before ([the specification](../spec.md#the-skill)).
   Where a project already keeps a record of its results over time, in any form, the skill asks whether `perfhistory` takes it up as its history, so that the trends and the charts start at its first entry: a CSV file of the history's columns as it is, and any other record written over by a program.
   It checks that the file is where `history` names and reads it before any benchmark runs, checks its ids, its dates, the order of its entries, its metrics' names and its machine, gives the first run an id the file lacks, and reads that run against the file's latest entry with `compare --baseline` before it is recorded.
