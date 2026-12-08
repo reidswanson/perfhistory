@@ -56,4 +56,4 @@ filterwarnings = [
 
 [tool.mutmut]
 source_paths = ["src/perfhistory/"]
-also_copy = ["examples/", "docs/"]
+also_copy = ["examples/", "docs/", "skills/", "README.md"]
