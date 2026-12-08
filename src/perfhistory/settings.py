@@ -56,6 +56,8 @@ class Row:
 
     key: str  # with its "{}", if the table has over; a pivot table's is the text of "{row}"
     label: tuple[str, ...]
+    # each metric's name and its noise, in the file's order; () without `noise`
+    noise: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,8 @@ class Table:
     labels: tuple[str, ...]
     columns: tuple[Column, ...]
     rows: tuple[Row, ...]
+    # each metric's name and its noise, in the file's order; () without `noise`
+    noise: tuple[tuple[str, float], ...] = ()
 
     def lines(self) -> list[Line]:
         """Each row shown, in order, with the keys it stands for."""
@@ -147,6 +151,7 @@ class Chart:
     band: tuple[float, float] | None  # the band of every label, in the metric's own unit
     # or, with a TOML table, each label and its band, in the order given
     bands: tuple[tuple[str, tuple[float, float]], ...]
+    warn: str = "outside"  # "outside", "above", "below" or "none": the side `record` warns on
 
 
 # `band` and `bands` are the one TOML key `band`: a pair gives the first, and a table the second.
@@ -197,9 +202,9 @@ TOP_KEYS = (
 )
 RUN_KEYS = ("command",)
 SOURCE_KEYS = ("reader", "path", "key", "rename", "per_element", "min_samples", "command")
-TABLE_KEYS = ("id", "show", "over", "over_head", "labels", "columns", "rows")
+TABLE_KEYS = ("id", "show", "over", "over_head", "labels", "columns", "rows", "noise")
 COLUMN_KEYS = ("head", "key", "metric", "format", "unit")
-ROW_KEYS = ("key", "label")
+ROW_KEYS = ("key", "label", "noise")
 BLOCK_KEYS = ("id", "command")
 ARTIFACT_KEYS = ("from", "to")
 CHART_KEYS = (
@@ -216,6 +221,7 @@ CHART_KEYS = (
     "unit",
     "y_scale",
     "band",
+    "warn",
 )
 
 READERS = ("criterion", "gungraun", "records")
@@ -242,6 +248,7 @@ CHART_XS = ("entries", "over")
 CHART_PANELS = ("rows", "columns", "over", "metrics")
 CHART_SCALES = ("linear", "log")
 CHART_UNITS = UNITS["interval"]
+CHART_WARNS = ("outside", "above", "below", "none")
 # A chart of more than one metric has this many lines at most (docs/spec.md, "The rules").
 MOST_LINES = 6
 
@@ -269,7 +276,7 @@ def read_settings(text: str) -> Settings:
     history = _path(data, "", "history")
     images = _path(data, "", "images", is_file=False)
     explorer = _path(data, "", "explorer")
-    noise = _noise(data)
+    noise = _noise(data, "")
     folder = posixpath.dirname(page)
 
     runs = tuple(_run(run, f"run[{i}]") for i, run in enumerate(_tables(data, "", "run")))
@@ -330,6 +337,24 @@ def load_settings(root: Path) -> Settings:
 # place that makes them, for the checks of a chart here and for `charts.view`. Given a `panels`
 # that the table can't have, as "columns" of a plain table, the three that take one may fail in
 # any way; none is given "metrics", which is no part of a label.
+
+
+def key_noise(settings: Settings) -> dict[str, dict[str, float]]:
+    """Each key's noise for each metric, for every key that a table of the settings stands for.
+
+    docs/spec.md, "The rules": a key's noise for a metric is its row's, or else its table's,
+    or else the top level's.
+    """
+    top = dict(settings.noise)
+    noise: dict[str, dict[str, float]] = {}
+    for table in settings.tables:
+        for line in table.lines():
+            for key in line.keys:
+                # a key met again keeps the noise of the first line to stand for it
+                if key not in noise:
+                    row = dict(line.row.noise) if line.row is not None else {}
+                    noise[key] = top | dict(table.noise) | row
+    return noise
 
 
 def labels(table: Table, x: str) -> tuple[Label, ...]:
@@ -446,17 +471,22 @@ def _over_of(label: Label) -> str:
 # The parts of the file, each checked in the order of docs/spec.md, "The errors".
 
 
-def _noise(data: Data) -> tuple[tuple[str, float], ...]:
-    """The top level's `noise`: each name with its number, in the file's order, or ()."""
+def _noise(data: Data, where: str) -> tuple[tuple[str, float], ...]:
+    """The `noise` of the part `where`: each name with its number, in the file's order, or ().
+
+    `where` is the part's name: "" for the top level, as `table[0]` for a table and
+    `table[0].rows[1]` for a row.
+    """
+    here = _at(where, "noise")
     value = data.get("noise", {})
     if not isinstance(value, dict):
-        _must("noise", "a table of a number for each metric")
+        _must(here, "a table of a number for each metric")
     noise = []
     for name, given in value.items():
         number = _finite(given)
         if number is None or number <= 0:
             # the name as TOML gives it (docs/spec.md, "The errors")
-            _must(f'noise["{name}"]', "a number above 0")
+            _must(f'{here}["{name}"]', "a number above 0")
         noise.append((name, number))
     return tuple(noise)
 
@@ -575,7 +605,10 @@ def _table(data: Data, where: str) -> Table:
         for i, row in enumerate(_tables(data, where, "rows", required=not pivot))
     )
 
-    return Table(table_id, show, over, over_head, labels, columns, rows)
+    # read after all its rows (docs/spec.md, "The errors")
+    noise = _noise(data, where)
+
+    return Table(table_id, show, over, over_head, labels, columns, rows, noise)
 
 
 def _over(data: Data, where: str) -> tuple[str, ...] | None:
@@ -694,7 +727,8 @@ def _row(
         if len(label) != len(labels):
             _must(_at(where, "label"), f"a list of {len(labels)} texts")
         label = _cell_texts(data, where, "label")
-    return Row(key, label)
+    # read after its label (docs/spec.md, "The errors")
+    return Row(key, label, _noise(data, where))
 
 
 def _chart(data: Data, where: str, tables: tuple[Table, ...]) -> Chart:
@@ -790,6 +824,12 @@ def _chart(data: Data, where: str, tables: tuple[Table, ...]) -> Chart:
                 _not_allowed(here)
             _check_above_0(here, band, y_scale)
 
+    warn = "outside"
+    if "warn" in data:
+        warn = _one_of(data, where, "warn", CHART_WARNS)
+        if band is None and not bands:
+            _not_allowed(_at(where, "warn"))
+
     return Chart(
         id=chart_id,
         table=table.id,
@@ -805,6 +845,7 @@ def _chart(data: Data, where: str, tables: tuple[Table, ...]) -> Chart:
         y_scale=y_scale,
         band=band,
         bands=bands,
+        warn=warn,
     )
 
 

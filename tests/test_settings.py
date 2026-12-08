@@ -38,6 +38,7 @@ from perfhistory.settings import (
     Settings,
     Source,
     Table,
+    key_noise,
     label_key,
     labels,
     line_label,
@@ -4519,3 +4520,704 @@ def test_one_line_is_its_parts_but_one() -> None:
     )
     assert line_parts(whole_a_4, "columns") == line_parts(whole_b_4, "columns")
     assert line_parts(whole_a_4, "columns") != line_parts(whole_a_5, "columns")
+
+
+# A noise for a table or a row, a chart's warn, and each key's noise (docs/spec.md, "The settings",
+# "The rules" and "The errors").
+
+# The settings `S`: a page, one criterion source, and two tables, each of whose rows and tables
+# has a noise or has none.
+S_TOP = "noise = { time_ns = 3, instructions = 1 }\n"
+S_ROW_A = '{ key = "a", label = ["a"] }'
+S_ROW_B = '{ key = "b", label = ["b"], noise = { time_ns = 9 } }'
+S_ROW_C = '{ key = "c", label = ["c"] }'
+S_ROW_D = '{ key = "d", label = ["d"], noise = { l1_misses = 5 } }'
+S_SLOW_NOISE = "noise = { time_ns = 6 }\n"
+S_FAST_ID = 'id = "fast"\n'
+S_SLOW_ID = 'id = "slow"\n'
+# The start of the second table, before which a line of the first table may be written.
+S_SLOW_START = f"\n[[table]]\n{S_SLOW_ID}"
+S = f"""page = "docs/benchmarks.md"
+{S_TOP}
+[[source]]
+reader = "criterion"
+path = "target/criterion"
+
+[[table]]
+{S_FAST_ID}labels = ["Op"]
+columns = [{{ head = "Time", metric = "time_ns" }}]
+rows = [
+  {S_ROW_A},
+  {S_ROW_B},
+]
+{S_SLOW_START}labels = ["Op"]
+columns = [{{ head = "Time", metric = "time_ns" }}]
+rows = [
+  {S_ROW_C},
+  {S_ROW_D},
+]
+{S_SLOW_NOISE}"""
+
+# `S` with no noise in any table or row, the top level's kept.
+S_TOP_ONLY = changed(
+    S,
+    (S_ROW_B, '{ key = "b", label = ["b"] }'),
+    (S_ROW_D, '{ key = "d", label = ["d"] }'),
+    (S_SLOW_NOISE, ""),
+)
+
+# `S` with no noise anywhere.
+S_NO_NOISE = changed(S_TOP_ONLY, (S_TOP, ""))
+
+# The start of a file of settings that a case adds its tables to.
+HEAD = """page = "docs/benchmarks.md"
+
+[[source]]
+reader = "criterion"
+path = "target/criterion"
+"""
+
+# A plain table with over, whose one row has a noise.
+OVER_TABLE = """
+[[table]]
+id = "over"
+over = ["1", "2"]
+over_head = "N"
+labels = ["Op"]
+columns = [{ head = "Time", metric = "time_ns" }]
+rows = [{ key = "q/{}", label = ["q"], noise = { time_ns = 4 } }]
+"""
+
+# The plain table with over, with a second row that has no noise, so that its keys are made over
+# by over, each over's rows inside it, and not row by row.
+OVER_TWO_ROWS_TABLE = changed(
+    OVER_TABLE,
+    (
+        'rows = [{ key = "q/{}", label = ["q"], noise = { time_ns = 4 } }]',
+        'rows = [\n  { key = "q/{}", label = ["q"], noise = { time_ns = 4 } },\n'
+        '  { key = "p/{}", label = ["p"] },\n]',
+    ),
+)
+
+# A pivot table with rows and a noise, whose first row has a noise and whose second has none.
+PIVOT_NOISE_ROWS = """
+[[table]]
+id = "pivot"
+labels = ["Op"]
+columns = [
+  { head = "X", key = "x/{row}", metric = "time_ns" },
+  { head = "Y", key = "y/{row}", metric = "time_ns" },
+]
+rows = [
+  { key = "r", label = ["r"], noise = { time_ns = 4 } },
+  { key = "s", label = ["s"] },
+]
+noise = { time_ns = 2 }
+"""
+
+# A pivot table with rows, over texts and a noise, whose keys fill both `{row}` and `{}`.
+PIVOT_OVER_NOISE_ROWS = """
+[[table]]
+id = "pivot"
+over = ["1", "2"]
+over_head = "N"
+labels = ["Op"]
+columns = [
+  { head = "X", key = "x/{row}/{}", metric = "time_ns" },
+  { head = "Y", key = "y/{row}/{}", metric = "time_ns" },
+]
+rows = [
+  { key = "r", label = ["r"], noise = { time_ns = 4 } },
+  { key = "s", label = ["s"] },
+]
+noise = { time_ns = 2 }
+"""
+
+# A pivot table with no rows and a noise.
+PIVOT_NOISE_NO_ROWS = """
+[[table]]
+id = "pivot"
+columns = [
+  { head = "X", key = "x", metric = "time_ns" },
+  { head = "Y", key = "y", metric = "time_ns" },
+]
+noise = { time_ns = 2 }
+"""
+
+# A hidden table with a noise, whose first row has none and whose second has one below the table's.
+HIDDEN_NOISE = """
+[[table]]
+id = "hidden"
+show = false
+rows = [{ key = "h1" }, { key = "h2", noise = { time_ns = 2 } }]
+noise = { time_ns = 4 }
+"""
+
+# A hidden table with no noise, written after `HIDDEN_NOISE`, whose table and last row each name a
+# metric that it does not, and whose id is before `hidden` in the alphabet.
+AFTER_HIDDEN = """
+[[table]]
+id = "after"
+show = false
+rows = [{ key = "z" }]
+"""
+
+
+def noises(loaded: Settings) -> list[tuple[tuple[str, float], ...]]:
+    """Each table's noise, then each of its rows', table by table."""
+    return [
+        noise for table in loaded.tables for noise in (table.noise, *(r.noise for r in table.rows))
+    ]
+
+
+def assert_floats(loaded: Settings) -> None:
+    """Every number of every noise table of the settings is a `float`, not an `int`."""
+    for noise in [loaded.noise, *noises(loaded)]:
+        assert [type(number) for _, number in noise] == [float] * len(noise)
+
+
+# Each case: its id, the text, and each table's noise, then each of its rows', table by table.
+NOISE_LOADS: list[tuple[str, str, list[tuple[tuple[str, float], ...]]]] = [
+    # a table's and a row's read where they are, each number a float
+    ("S", S, [(), (), (("time_ns", 9.0),), (("time_ns", 6.0),), (), (("l1_misses", 5.0),)]),
+    # the file's order, which is not the names' order
+    (
+        "names not in order",
+        changed(
+            S_NO_NOISE,
+            (S_SLOW_START, "noise = { z_ns = 2, a_ns = 1.5 }\n" + S_SLOW_START),
+            (S_ROW_C, '{ key = "c", label = ["c"], noise = { z_ns = 2, a_ns = 1.5 } }'),
+        ),
+        [(("z_ns", 2.0), ("a_ns", 1.5)), (), (), (), (("z_ns", 2.0), ("a_ns", 1.5)), ()],
+    ),
+    # a table with no name is as no noise
+    (
+        "empty tables",
+        changed(
+            S_NO_NOISE,
+            (S_SLOW_START, "noise = {}\n" + S_SLOW_START),
+            (S_ROW_A, '{ key = "a", label = ["a"], noise = {} }'),
+        ),
+        [(), (), (), (), (), ()],
+    ),
+    # a name is any text, the empty text and one with a space too
+    (
+        "names empty and with a space",
+        changed(
+            S_NO_NOISE,
+            (S_SLOW_START, 'noise = { "" = 3 }\n' + S_SLOW_START),
+            (S_ROW_C, '{ key = "c", label = ["c"], noise = { "p q" = 2 } }'),
+        ),
+        [(("", 3.0),), (), (), (), (("p q", 2.0),), ()],
+    ),
+    # a hidden table and its row, which may have no columns and no labels, may have one
+    ("hidden", HEAD + HIDDEN_NOISE, [(("time_ns", 4.0),), (), (("time_ns", 2.0),)]),
+    # a pivot table with rows and its row, and a pivot table with none
+    (
+        "pivot with rows",
+        HEAD + PIVOT_NOISE_ROWS,
+        [(("time_ns", 2.0),), (("time_ns", 4.0),), ()],
+    ),
+    ("pivot with no rows", HEAD + PIVOT_NOISE_NO_ROWS, [(("time_ns", 2.0),)]),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [case[1:] for case in NOISE_LOADS],
+    ids=[case[0] for case in NOISE_LOADS],
+)
+def test_table_and_row_noises_load(
+    text: str, expected: list[tuple[tuple[str, float], ...]]
+) -> None:
+    loaded = read_settings(text)
+    assert noises(loaded) == expected
+    assert_floats(loaded)
+
+
+def test_no_table_or_row_noise_loads_as_none() -> None:
+    # Passes at the stubs, and is kept: it pins the fields' defaults, and that the top level's
+    # noise is read as before.
+    loaded = read_settings(S_TOP_ONLY)
+    assert noises(loaded) == [(), (), (), (), (), ()]
+    assert loaded.noise == (("time_ns", 3.0), ("instructions", 1.0))
+    assert_floats(loaded)
+
+
+# Each case: its id, the text, and the chart as it loads.
+WARN_LOADS: list[tuple[str, str, Chart]] = [
+    *(
+        (
+            f"warn {warn}",
+            chart("band = [100, 500]", f'warn = "{warn}"'),
+            replace(TIMES, band=(100.0, 500.0), warn=warn),
+        )
+        for warn in ("outside", "above", "below", "none")
+    ),
+    # Passes at the stubs, and is kept: the default, with a band and without.
+    ("no warn", chart("band = [100, 500]"), replace(TIMES, band=(100.0, 500.0), warn="outside")),
+    ("no warn and no band", chart(), replace(TIMES, warn="outside")),
+    # warn beside a band of labels, not only a pair
+    (
+        "warn beside a band of one label",
+        chart('band = { "query/t4/small" = [100, 500] }', 'warn = "above"'),
+        replace(TIMES, bands=(("query/t4/small", (100.0, 500.0)),), warn="above"),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [case[1:] for case in WARN_LOADS],
+    ids=[case[0] for case in WARN_LOADS],
+)
+def test_warn_loads(text: str, expected: Chart) -> None:
+    assert read_settings(text).charts == (expected,)
+
+
+# The problems of a table's and a row's noise.
+TABLE_NOISE_TABLE = "table[{}].noise must be a table of a number for each metric"
+TABLE_NOISE_NUMBER = 'table[0].noise["time_ns"] must be a number above 0'
+ROW_NOISE_TABLE = "table[0].rows[1].noise must be a table of a number for each metric"
+ROW_NOISE_NUMBER = 'table[0].rows[1].noise["time_ns"] must be a number above 0'
+WARN_VALUE = "chart[0].warn must be one of outside, above, below, none"
+WARN_NOT_ALLOWED = "chart[0].warn is not allowed here"
+
+# What a noise table may be that no noise table is, and what no noise's number may be.
+NOT_TABLES = ("3", '"3"', "[3]", "true")
+NOT_ABOVE_0 = ("0", "-1", "true", '"3"', "inf", "nan", "1" + "0" * 400)
+
+# The first table's labels and columns, which the second table's repeat.
+FAST_COLUMNS = 'labels = ["Op"]\ncolumns = [{ head = "Time", metric = "time_ns" }]'
+
+
+def fast_noise(value: str) -> str:
+    """`S` with the first table's noise made `value`."""
+    return changed(S, (S_SLOW_START, f"noise = {value}\n{S_SLOW_START}"))
+
+
+def b_noise(value: str) -> str:
+    """`S` with the noise of the first table's second row made `value`."""
+    return changed(S, (S_ROW_B, f'{{ key = "b", label = ["b"], noise = {value} }}'))
+
+
+# Each case: its id, the text, and the problem after "perfhistory.toml: ".
+NOISE_AND_WARN_ERRORS: list[tuple[str, str, str]] = [
+    *(
+        (f"table noise {value}", fast_noise(value), TABLE_NOISE_TABLE.format(0))
+        for value in NOT_TABLES
+    ),
+    *(
+        (
+            f"second table noise {value}",
+            changed(S, (S_SLOW_NOISE, f"noise = {value}\n")),
+            TABLE_NOISE_TABLE.format(1),
+        )
+        for value in NOT_TABLES
+    ),
+    *(
+        (f"table noise of {value[:8]}", fast_noise(f"{{ time_ns = {value} }}"), TABLE_NOISE_NUMBER)
+        for value in NOT_ABOVE_0
+    ),
+    *((f"row noise {value}", b_noise(value), ROW_NOISE_TABLE) for value in NOT_TABLES),
+    *(
+        (f"row noise of {value[:8]}", b_noise(f"{{ time_ns = {value} }}"), ROW_NOISE_NUMBER)
+        for value in NOT_ABOVE_0
+    ),
+    # a row's name as it is written, where the `where` is the longest
+    (
+        "row noise of a name with a quote",
+        changed(S, (S_ROW_A, """{ key = "a", label = ["a"], noise = { 'p"q' = 0 } }""")),
+        'table[0].rows[0].noise["p"q"] must be a number above 0',
+    ),
+    # Pass at the stubs, and are kept: the top level's two messages are as they were.
+    ("top level noise 3", changed(S_TOP_ONLY, (S_TOP, "noise = 3\n")), NOISE_TABLE),
+    (
+        "top level noise of 0",
+        changed(S_TOP_ONLY, (S_TOP, "noise = { time_ns = 0 }\n")),
+        'noise["time_ns"] must be a number above 0',
+    ),
+    # a warn's value, matched as it is written, beside a band
+    *(
+        (f"warn = {value}", chart("band = [100, 500]", f"warn = {value}"), WARN_VALUE)
+        for value in ('"up"', "1", "true", '""', '"Above"', '"above "', '["above"]')
+    ),
+    # a warn of a right value with no band
+    *(
+        (f"warn {warn} with no band", chart(f'warn = "{warn}"'), WARN_NOT_ALLOWED)
+        for warn in ("outside", "above", "below", "none")
+    ),
+    # Pass at the stubs, and are kept: a noise and a warn are known only where they are added.
+    (
+        "a column's noise",
+        changed(
+            S,
+            (
+                S_FAST_ID + FAST_COLUMNS,
+                S_FAST_ID
+                + 'labels = ["Op"]\n'
+                + 'columns = [{ head = "Time", metric = "time_ns", noise = { time_ns = 3 } }]',
+            ),
+        ),
+        "unknown key table[0].columns[0].noise",
+    ),
+    (
+        "a chart's noise",
+        chart("band = [100, 500]", "noise = { time_ns = 3 }"),
+        "unknown key chart[0].noise",
+    ),
+    (
+        "a table's warn",
+        changed(S, (S_FAST_ID, S_FAST_ID + 'warn = "above"\n')),
+        "unknown key table[0].warn",
+    ),
+    (
+        "a row's warn",
+        changed(S, (S_ROW_A, '{ key = "a", label = ["a"], warn = "above" }')),
+        "unknown key table[0].rows[0].warn",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [case[1:] for case in NOISE_AND_WARN_ERRORS],
+    ids=[case[0] for case in NOISE_AND_WARN_ERRORS],
+)
+def test_noise_and_warn_errors(text: str, problem: str) -> None:
+    with pytest.raises(PerfhistoryError) as error:
+        read_settings(text)
+    assert str(error.value) == f"perfhistory.toml: {problem}"
+
+
+def test_a_noise_just_above_0_loads() -> None:
+    # the near miss of "a number above 0", in a table's and in a row's
+    loaded = read_settings(fast_noise("{ time_ns = 0.001 }"))
+    assert loaded.tables[0].noise == (("time_ns", 0.001),)
+    loaded = read_settings(b_noise("{ time_ns = 0.001 }"))
+    assert loaded.tables[0].rows[1].noise == (("time_ns", 0.001),)
+
+
+# Each case: its id, the text with two faults, and the problem of the one reported (docs/spec.md,
+# "The errors": the order of the checks).
+NOISE_AND_WARN_ORDER: list[tuple[str, str, str]] = [
+    # the first name in the file's order, which is not the names' order
+    (
+        "the first of two names at fault in a table's",
+        fast_noise("{ z_ns = 0, a_ns = 0 }"),
+        'table[0].noise["z_ns"] must be a number above 0',
+    ),
+    (
+        "the first of two names at fault in a row's",
+        b_noise("{ z_ns = 0, a_ns = 0 }"),
+        'table[0].rows[1].noise["z_ns"] must be a number above 0',
+    ),
+    # a row's noise after its label, and after its key, each written after the noise
+    (
+        "a row's label before its noise",
+        changed(S, (S_ROW_A, '{ key = "a", noise = 3, label = "x" }')),
+        "table[0].rows[0].label must be a list of texts",
+    ),
+    (
+        "a row's missing key before its noise",
+        changed(S, (S_ROW_A, '{ noise = 3, label = ["a"] }')),
+        "table[0].rows[0].key is missing",
+    ),
+    # the same of a hidden row, whose label is refused
+    (
+        "a hidden row's label before its noise",
+        changed(
+            HEAD + HIDDEN_NOISE, ('{ key = "h1" }', '{ key = "h1", noise = 3, label = ["x"] }')
+        ),
+        "table[0].rows[0].label is not allowed here",
+    ),
+    # a table's noise after all its rows, though written before them
+    (
+        "a second row's key before its table's noise",
+        changed(
+            S,
+            (S_FAST_ID, f"{S_FAST_ID}noise = 3\n"),
+            (S_ROW_B, '{ key = "", label = ["b"] }'),
+        ),
+        "table[0].rows[1].key must be a text that is not empty",
+    ),
+    # the same of a hidden table and of a pivot table
+    (
+        "a hidden table's second row's key before its noise",
+        changed(
+            HEAD + HIDDEN_NOISE,
+            ("show = false\n", "show = false\nnoise = 3\n"),
+            ('{ key = "h2", noise = { time_ns = 2 } }', '{ key = "" }'),
+            ("noise = { time_ns = 4 }\n", ""),
+        ),
+        "table[0].rows[1].key must be a text that is not empty",
+    ),
+    (
+        "a pivot table's second row's key before its noise",
+        changed(
+            HEAD + PIVOT_NOISE_ROWS,
+            ('id = "pivot"\n', 'id = "pivot"\nnoise = 3\n'),
+            ('{ key = "s", label = ["s"] }', '{ key = "", label = ["s"] }'),
+            ("noise = { time_ns = 2 }\n", ""),
+        ),
+        "table[0].rows[1].key must be a text that is not empty",
+    ),
+    # one row's noise before the next row
+    (
+        "a first row's noise before a second row's key",
+        changed(
+            S,
+            (S_ROW_A, '{ key = "a", label = ["a"], noise = 3 }'),
+            (S_ROW_B, '{ key = "", label = ["b"] }'),
+        ),
+        "table[0].rows[0].noise must be a table of a number for each metric",
+    ),
+    # an unknown key before anything else of its part, written after a noise or a warn at fault
+    (
+        "a table's unknown key before its noise",
+        fast_noise("3\n" + COLOR),
+        "unknown key table[0].color",
+    ),
+    (
+        "a row's unknown key before its noise",
+        changed(S, (S_ROW_A, '{ key = "a", label = ["a"], noise = 3, color = "red" }')),
+        "unknown key table[0].rows[0].color",
+    ),
+    (
+        "a chart's unknown key before its warn",
+        chart("band = [100, 500]", 'warn = "up"', 'color = "red"'),
+        "unknown key chart[0].color",
+    ),
+    # a chart's warn after its band; its value before its being allowed
+    (
+        "a band before a warn",
+        chart("band = [500, 100]", 'warn = "up"'),
+        "chart[0].band must be two numbers, the first not the greater",
+    ),
+    ("a warn's value before its being allowed", chart('warn = "up"'), WARN_VALUE),
+    # each chart's warn as it is read, not in a pass after the charts
+    (
+        "a first chart's warn before a second chart's band",
+        chart("band = [100, 500]", 'warn = "up"') + OTHER + "band = [500, 100]\n",
+        WARN_VALUE,
+    ),
+    # Passes at the stubs, and is kept: the top level's noise before any table's.
+    (
+        "the top level's noise before a table's",
+        changed(fast_noise("3"), (S_TOP, "noise = 3\n")),
+        NOISE_TABLE,
+    ),
+    # each table's noise as it is read, not in a pass after the tables
+    (
+        "a first table's noise before a second table's id",
+        changed(fast_noise("3"), (S_SLOW_ID, "id = 1\n")),
+        TABLE_NOISE_TABLE.format(0),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [case[1:] for case in NOISE_AND_WARN_ORDER],
+    ids=[case[0] for case in NOISE_AND_WARN_ORDER],
+)
+def test_noise_and_warn_order(text: str, problem: str) -> None:
+    with pytest.raises(PerfhistoryError) as error:
+        read_settings(text)
+    assert str(error.value) == f"perfhistory.toml: {problem}"
+
+
+def in_order(mapping: dict[str, dict[str, float]]) -> list[tuple[str, list[tuple[str, float]]]]:
+    """The mapping as lists, so that its order and that of each value is compared too."""
+    return [(key, list(value.items())) for key, value in mapping.items()]
+
+
+def assert_key_noise(text: str, expected: list[tuple[str, list[tuple[str, float]]]]) -> None:
+    """`key_noise` of the settings of `text` is `expected`, in order, each number a `float`."""
+    got = key_noise(read_settings(text))
+    assert in_order(got) == expected
+    assert all(type(number) is float for value in got.values() for number in value.values())
+
+
+def test_key_noise() -> None:
+    # docs/spec.md, "The rules": a key's noise for a metric is its row's, or else its table's, or
+    # else the top level's; a row's that names one metric keeps its table's for the others
+    assert_key_noise(
+        S,
+        [
+            ("a", [("time_ns", 3.0), ("instructions", 1.0)]),
+            ("b", [("time_ns", 9.0), ("instructions", 1.0)]),
+            ("c", [("time_ns", 6.0), ("instructions", 1.0)]),
+            ("d", [("time_ns", 6.0), ("instructions", 1.0), ("l1_misses", 5.0)]),
+        ],
+    )
+
+
+# The head of the tables of other shapes, with a top level's noise of a metric that none of them
+# names, so that each shape's keys are seen to take the top level's too, and before the others'.
+NOISE_HEAD = changed(
+    HEAD,
+    (
+        'page = "docs/benchmarks.md"\n',
+        'page = "docs/benchmarks.md"\nnoise = { instructions = 1 }\n',
+    ),
+)
+
+# Each case: its id, the text, and `key_noise` of its settings, in order.
+KEY_NOISE_SHAPES: list[tuple[str, str, list[tuple[str, list[tuple[str, float]]]]]] = [
+    # each key of a row of a table with over, not the row's template
+    (
+        "over",
+        NOISE_HEAD + OVER_TABLE,
+        [
+            ("q/1", [("instructions", 1.0), ("time_ns", 4.0)]),
+            ("q/2", [("instructions", 1.0), ("time_ns", 4.0)]),
+        ],
+    ),
+    # the keys of a table with over in the order of its lines, over by over, not row by row
+    (
+        "over with two rows",
+        NOISE_HEAD + OVER_TWO_ROWS_TABLE,
+        [
+            ("q/1", [("instructions", 1.0), ("time_ns", 4.0)]),
+            ("p/1", [("instructions", 1.0)]),
+            ("q/2", [("instructions", 1.0), ("time_ns", 4.0)]),
+            ("p/2", [("instructions", 1.0)]),
+        ],
+    ),
+    # each column's key of a pivot row; the row's over its table's, and the table's for a row
+    # with none
+    (
+        "pivot with rows",
+        NOISE_HEAD + PIVOT_NOISE_ROWS,
+        [
+            ("x/r", [("instructions", 1.0), ("time_ns", 4.0)]),
+            ("y/r", [("instructions", 1.0), ("time_ns", 4.0)]),
+            ("x/s", [("instructions", 1.0), ("time_ns", 2.0)]),
+            ("y/s", [("instructions", 1.0), ("time_ns", 2.0)]),
+        ],
+    ),
+    # a pivot table with over: each column's key with both `{row}` and `{}` filled, over by over,
+    # each over's rows inside it, each row's columns inside that
+    (
+        "pivot with rows and over",
+        NOISE_HEAD + PIVOT_OVER_NOISE_ROWS,
+        [
+            ("x/r/1", [("instructions", 1.0), ("time_ns", 4.0)]),
+            ("y/r/1", [("instructions", 1.0), ("time_ns", 4.0)]),
+            ("x/s/1", [("instructions", 1.0), ("time_ns", 2.0)]),
+            ("y/s/1", [("instructions", 1.0), ("time_ns", 2.0)]),
+            ("x/r/2", [("instructions", 1.0), ("time_ns", 4.0)]),
+            ("y/r/2", [("instructions", 1.0), ("time_ns", 4.0)]),
+            ("x/s/2", [("instructions", 1.0), ("time_ns", 2.0)]),
+            ("y/s/2", [("instructions", 1.0), ("time_ns", 2.0)]),
+        ],
+    ),
+    # a pivot table with no rows, from its table's and the top level's
+    (
+        "pivot with no rows",
+        NOISE_HEAD + PIVOT_NOISE_NO_ROWS,
+        [
+            ("x", [("instructions", 1.0), ("time_ns", 2.0)]),
+            ("y", [("instructions", 1.0), ("time_ns", 2.0)]),
+        ],
+    ),
+    # a hidden table's keys; a row's below its table's, so not the largest of the three
+    (
+        "hidden",
+        NOISE_HEAD + HIDDEN_NOISE,
+        [
+            ("h1", [("instructions", 1.0), ("time_ns", 4.0)]),
+            ("h2", [("instructions", 1.0), ("time_ns", 2.0)]),
+        ],
+    ),
+    # a table's noise and its last row's not carried into the table after it, and the tables in
+    # the file's order, not sorted by their id
+    (
+        "a table after a table with a noise",
+        NOISE_HEAD + HIDDEN_NOISE + AFTER_HIDDEN,
+        [
+            ("h1", [("instructions", 1.0), ("time_ns", 4.0)]),
+            ("h2", [("instructions", 1.0), ("time_ns", 2.0)]),
+            ("z", [("instructions", 1.0)]),
+        ],
+    ),
+    # every key, with no noise anywhere
+    ("no noise", S_NO_NOISE, [("a", []), ("b", []), ("c", []), ("d", [])]),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [case[1:] for case in KEY_NOISE_SHAPES],
+    ids=[case[0] for case in KEY_NOISE_SHAPES],
+)
+def test_key_noise_of_each_shape(
+    text: str, expected: list[tuple[str, list[tuple[str, float]]]]
+) -> None:
+    assert_key_noise(text, expected)
+
+
+def test_key_noise_of_a_key_met_again() -> None:
+    # two columns of a pivot row that show one key: no fault, and its row's noise
+    text = changed(
+        HEAD + PIVOT_NOISE_ROWS,
+        ('key = "y/{row}"', 'key = "x/{row}"'),
+        ('  { key = "s", label = ["s"] },\n', ""),
+        ("noise = { time_ns = 2 }\n", ""),
+    )
+    assert in_order(key_noise(read_settings(text))) == [("x/r", [("time_ns", 4.0)])]
+
+
+def test_key_noise_of_a_key_of_two_tables() -> None:
+    # Settings made by hand, which no file loads as: two tables whose rows have one key. The key
+    # met again is passed over, so its noise is that of the first row to stand for it.
+    loaded = read_settings(HEAD + HIDDEN_NOISE)
+    hidden = loaded.tables[0]
+    first = replace(hidden, noise=(), rows=(Row("k", (), (("time_ns", 4.0),)),))
+    second = replace(hidden, id="second", noise=(), rows=(Row("k", (), (("time_ns", 2.0),)),))
+    got = key_noise(replace(loaded, tables=(first, second)))
+    assert in_order(got) == [("k", [("time_ns", 4.0)])]
+
+
+# A pivot table with rows, whose third row has no noise either, so that two rows of one table
+# with no noise of their own are there.
+PIVOT_NOISE_THREE_ROWS = changed(
+    NOISE_HEAD + PIVOT_NOISE_ROWS,
+    (
+        '  { key = "s", label = ["s"] },\n',
+        '  { key = "s", label = ["s"] },\n  { key = "t", label = ["t"] },\n',
+    ),
+)
+# The noise of a key of the pivot table with rows, or with none, that is not a row's own.
+FROM_TABLE = [("instructions", 1.0), ("time_ns", 2.0)]
+
+
+@pytest.mark.parametrize(
+    ("text", "changed_key", "other_key", "expected"),
+    [
+        (HEAD + PIVOT_NOISE_ROWS, "x/r", "y/r", [("time_ns", 4.0)]),
+        (HEAD + OVER_TABLE, "q/1", "q/2", [("time_ns", 4.0)]),
+        (PIVOT_NOISE_THREE_ROWS, "x/s", "y/s", FROM_TABLE),
+        (PIVOT_NOISE_THREE_ROWS, "x/s", "x/t", FROM_TABLE),
+        (NOISE_HEAD + PIVOT_NOISE_NO_ROWS, "x", "y", FROM_TABLE),
+        (NOISE_HEAD + OVER_TWO_ROWS_TABLE, "p/1", "p/2", [("instructions", 1.0)]),
+        (S_NO_NOISE, "a", "b", []),
+    ],
+    ids=[
+        "two keys of a pivot row",
+        "two keys of a row with over",
+        "two keys of a pivot row with no noise",
+        "keys of two rows with no noise",
+        "two keys of a pivot table with no rows",
+        "two keys with the top level's noise alone",
+        "two keys with no noise",
+    ],
+)
+def test_each_keys_noise_is_its_own(
+    text: str, changed_key: str, other_key: str, expected: list[tuple[str, float]]
+) -> None:
+    got = key_noise(read_settings(text))
+    got[changed_key]["time_ns"] = 99.0
+    got[changed_key]["other"] = 1.0
+    assert list(got[other_key].items()) == expected
