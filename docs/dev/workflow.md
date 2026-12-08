@@ -1,6 +1,6 @@
 # Workflow
 
-<!-- A copy of the shared page workflow.md at 623d4bdc6b15: never edit it here -->
+<!-- A copy of the shared page workflow.md at c3140b3d1979: never edit it here -->
 
 Status: **built**.
 
@@ -26,8 +26,10 @@ A plan is not in git: the repository's docs, roadmap, changelog and decisions ar
 | `pieces/NN-name.md` | One piece of the work, from [the piece template](#the-piece-template). |
 | `review.md` | The reviews of the plan, before it is approved ([Reviewing a plan](#reviewing-a-plan)) and once it is built ([Finishing a plan](#finishing-a-plan)): one section per review, titled `Review N, before approval: <model>, <date>` or `Review N, at the finish: <model>, <date>`, with its [findings](#findings), each marked fixed or declined with its reason. |
 
+Every plan has this form, whatever its size: a plan of one piece is a directory with the same files, its piece in `pieces/01-name.md` and its one row in [the table of pieces](#the-table-of-pieces), and is never a single file.
+A plan written as a single file before the repository followed this rule keeps its form.
 The first line under each file's title names the model that wrote it, as in `Written by: Opus 5.5`.
-A finished plan is marked so: as a paragraph of its own right after the `Written by:` line of its `README.md`, or of its single file if it is one, it gets the line `Finished: <timestamp>`, with the local time in ISO 8601 to the second, as in `Finished: 2026-11-30T14:05:00`.
+A finished plan is marked so: as a paragraph of its own right after the `Written by:` line of its `README.md`, it gets the line `Finished: <timestamp>`, with the local time in ISO 8601 to the second, as in `Finished: 2026-11-30T14:05:00`.
 A plan of more than one piece is finished when every piece is Done and the user says [its review](#finishing-a-plan) is closed; a plan of one piece, when its piece is Done.
 The line is added as soon as the plan is finished, by the session that sets its last piece Done or is told that its review is closed, without being asked, and before the plan is merged, or squashed if it has one piece.
 
@@ -52,8 +54,6 @@ The one exception is a reversal made by a revision of the `review-loop` skill, a
 A plan that changes no code still specifies its formats, its layout and the content of what it writes.
 A gap found later is a defect of the plan: the choice is logged under the piece's "Decisions", and `design.md` is corrected where it stands.
 It is a blueprint, not the code: it says what must hold, and leaves the bodies to the implementer.
-A plan of one piece may be a single file, `<timestamp>-<name>.md`, with the template's sections.
-Its reviews as a plan are subsections of its "Reviews", titled as the sections of `review.md` are.
 After writing a plan to its directory, stop and ask for instructions.
 
 ### Reviewing a plan
@@ -114,7 +114,7 @@ A session that finishes a review, a revision, the mutation gate or the finish le
 
 ### The table of pieces
 
-The `README.md` of a plan that is a directory has a section "The pieces": a table with one row per piece, in order, and exactly these columns, so that the table reads the same in every plan of every repository.
+A plan's `README.md` has a section "The pieces": a table with one row per piece, in order, and exactly these columns, so that the table reads the same in every plan of every repository.
 
 | #   | Piece       | Status        | Needs | Code | Test reviews | Impl reviews | Mutants |
 | --- | ----------- | ------------- | ----- | ---- | ------------ | ------------ | ------- |
@@ -140,6 +140,7 @@ The number of reviews is the number of subsections of that kind under the piece 
 A review with no findings has no revision, and counts as revised: the session that writes it adds one to both numbers of the cell.
 The session that finishes a review, a revision or the mutation gate changes the piece's cell, and a session that changes a piece's status changes it in the table and in the piece file.
 The line under the table counts the sections of the plan's `review.md`, of each of its two kinds, and the session that writes such a review adds one.
+A plan of one piece has no review at the finish, so its line keeps `0 at the finish`.
 
 ### The piece template
 
