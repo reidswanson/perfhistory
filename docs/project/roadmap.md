@@ -8,7 +8,7 @@ A finished task moves to [changelog.md](changelog.md) in the same commit as the 
 
 ## Planned
 
-None.
+- **A command that measures the noise,** `perfhistory noise`, from two runs or more of the same code, each compared with every other: it prints each table's `noise`, and a row's where one stands out, for pasting into `perfhistory.toml`, where the skill and the README now say how to by hand.
 
 ## Proposed
 
@@ -32,6 +32,5 @@ None.
 - **Trying `run`'s helper on a Windows laptop with Modern Standby (S0 Low Power Idle):** whether Windows keeps the request of the system that the WSL helper makes once the display turns off was not seen, nor looked at, on such a laptop ([Keeping a run awake](../spec.md#keeping-a-run-awake)); if it does not, the pause's warning still finds the sleep.
 - **Trying `run`'s helper on macOS and on a Plasma desktop:** `caffeinate`'s row was never run, and what Plasma does with `systemd-inhibit`'s two requests was read in its source and not seen ([Keeping a run awake](../spec.md#keeping-a-run-awake)).
   On a Mac, `pmset -g assertions` should list the request during a run; on Plasma, with "Sleep after" set to its shortest, a run should outlast it, at the machine and over SSH, with `systemd-inhibit --list` naming `perfhistory` twice at the machine and once over SSH, and the Power and Battery applet naming `perfhistory` and `benchmarks are running` among what blocks sleep.
-- **A command that measures the noise,** from two runs against the latest entry, where the skill and the README now say how to by hand.
 - **A noise that is a count and not a percent,** for a metric of few events, as a cache-miss count of a few dozen, where one event is several percent.
 - **A `warn` for each label of a chart's band,** where a chart's bands are of two meanings.
