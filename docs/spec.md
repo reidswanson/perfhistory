@@ -29,7 +29,7 @@ Every path of the settings is relative to the root, with `/` between its parts.
 | File | Where | What it holds | Read by | Written by |
 |---|---|---|---|---|
 | The settings | `perfhistory.toml` in the root | the run commands, the sources, the tables, the charts, the blocks, the artifacts and the paths below ([The settings](#the-settings)) | every command; `init` only when it is there and `--page` is not given | `init`, only when it is not there |
-| A source's results | its `path`, or what its `command` prints | what a harness measured ([The readers](#the-readers)) | `report`, `record`, `compare --baseline` | the harness, which `run` runs |
+| A source's results | its `path`, or what its `command` prints | what a harness measured ([The readers](#the-readers)) | `report`, `record`, `compare --baseline`, `noise` | the harness, which `run` runs, and `noise` with no `ID` |
 | The history | `history`; by default `history.csv` beside the page | every entry, a row for each metric ([The history](#the-history)) | `report`, `record`, `page`, `compare`, `rename` | `record` and `rename` |
 | The page | `page` | the project's Markdown, with regions that `perfhistory` fills ([The page](#the-page)) | `record`, `page`, `rename` | `record`, `page` and `rename`, only when filling changes it; `init`, from its template, only when it is not there |
 | The images | under `images`; by default the directory `images` beside the page | the trend images, one for each key and metric that a `trend` column shows ([The trends](#the-trends)), and the chart images, one for each chart with a point ([Charts](#charts)) | `page --check` | `record`, `page` and `rename` |
@@ -480,6 +480,7 @@ Step 3 takes the keys in step 5's order, and each key's records in the order of 
 Step 4 takes the keys and each key's metrics in the same order, and the first error it finds is the one reported.
 
 So `report`, `record` and `compare --baseline`, which collect, each warn of the measurements; `record`'s own warnings come after them.
+`noise` collects too, and warns of them, but for an interval wider than a noise ([Measuring the noise](#measuring-the-noise)).
 Everywhere else `samples` is a metric as any other: the history records it, a column may show it, and the explorer has a view of it.
 
 A result's **section** is the id of the table that lists its key.
@@ -973,6 +974,110 @@ When both are recorded entries and their machines differ, the warning `{A} was m
 Then, for each key that one of the two has and the other lacks, the warning `{key} is only in {id}`: `A`'s keys first, each in its entry's order.
 The command prints both, the warnings and the table.
 
+## Measuring the noise
+
+`noise` measures how far two runs of the same code differ, and prints a `noise` for each table, and for a row that stands out ([The rules](#the-rules)), for pasting into `perfhistory.toml`.
+It reads no history and records nothing, and writes no file of its own: what is written is what the harnesses save; with no `ID` it also removes, before each run, what criterion saved before under the run's id.
+It has two forms.
+
+**With no `ID`,** it makes the runs itself: `--runs N` of them, three without the option, under the ids `noise-1` to `noise-{N}`.
+Before a run's first command, it removes, under the `path` of each criterion source, each directory named as the run's id that holds a file `benchmark.json`, with all it holds: what criterion's reader would read for the run ([The readers](#the-readers)).
+Criterion saves a run only for the benchmarks that run, so a benchmark's files of the id from before, as those of one behind a feature that is now off, would otherwise be read as this run's.
+Nothing else is removed, and what a harness saves again under the id replaces what it saved before.
+Each run is made as `run` makes one ([The command](#the-command)): every `run` command in order, in the root, with the run's id as its `{id}`, and with the warning of each command that was paused once the run's last command has run ([Keeping a run awake](#keeping-a-run-awake)).
+Unless `--allow-sleep` is given, the system is asked not to sleep, as `run` asks it, by one helper for all the runs: it is started before the first run's first command, and ended once the last run is collected, or when anything else ends the command.
+With no `run` command: the error `perfhistory.toml has no run command`, found before anything is asked of the system.
+A command that fails is `run`'s error, after the warnings of that run's pauses, and no run is made after it.
+Where a `run` command fails on this machine, as gungraun's does on one with no `valgrind`, the runs are made with `perfhistory run ID`, each of which saves what the commands before the failing one measured, and are measured by their ids, in the second form.
+A run with a command that was paused is the error `the run {ID} was paused; run perfhistory noise again`, after the warnings of its pauses: a paused run is not collected and nothing is measured from it, and no run is made after it.
+Each run is collected as soon as its commands have run, and before the next run starts, so that a source which holds its latest run alone, below, is read while what it holds is that run's.
+What the `run` commands write goes where `run` sends it, their standard output among it, so it stands before the lines that `noise` prints.
+
+**With two `ID`s or more,** it makes no run and asks nothing of the system: each `ID` is a run that `perfhistory run ID` made, and they are collected in the order given.
+Criterion's files of an `ID` from before that its run did not save again, as those of a benchmark that did not run, are read as that run's ([The readers](#the-readers)), so each `ID` a measuring names is one that no run but its own was saved under.
+This form is for benchmarks too long to run several times at one sitting.
+A source **holds its latest run alone** when it is a gungraun source, whose summary is that of its latest run ([The readers](#the-readers)), or a records source that no `{id}` reaches: one with a `path` that holds no `{id}`, or with a `command` none of whose arguments holds `{id}`.
+Such a source is read the same way for every `ID`, so what it gives is of no run that an `ID` names: a file read again gives every `ID` the same numbers, and a command that measures anew gives numbers of no run made before.
+In this form it is not read, and is as if the settings had no such source.
+So a key that only such a source gives is, in a measured table, warned of as having no result in any run.
+For each such source, in the settings' order and before anything is collected, the command warns `{origin} holds its latest run alone, and is not measured: perfhistory noise with no ID measures it`: `{origin}` is the source's `path` as the settings give it, or `the output of {command}` for a source with a command, the command as the settings give it.
+A records source whose `command` holds `{id}` is read, its command run once for each `ID`.
+
+In both forms each run is collected for its id as the baseline ([Collecting](#collecting)), as if the settings stated no `noise`, at the top level, in a table or in a row: a noise from before is what is measured again, so no interval is read against it.
+A warning of collecting is given once: a text that collecting has given, for this run or for one before it, is not given again.
+So a warning of collecting names no run, but for gungraun's `the counts of {key} are not of the baseline {baseline}`, which names its run and is given for each; `report --baseline ID` gives those of one run.
+A run with no result is the error `no result for the run {ID}`, found as soon as that run is collected, so the runs after it are not collected, and with no `ID` are not made.
+
+- **A value** is what a run has for a key's metric: the number that reading the history would give for it, as `as_recorded` gives it ([Comparing](#comparing)).
+  A text is no value, and the metric `samples` has none, as it has no row in `compare`.
+- **The difference of two values** `x` and `y` is a whole number of percent: 0 when they are the same number, and otherwise the least whole number `n` from 1 to `2 ** 53` for which `abs(y - x) * 100 <= n * min(abs(x), abs(y))`.
+  It is the least noise at which `compare` would mark the change `(within noise)` whichever of the two were `A`.
+  The comparison is made in Python's `float`s, `n` among them, after both values are scaled as [Comparing](#comparing) scales them; `2 ** 53` is the whole number up to which every whole number is a `float`.
+  Two values for which no such `n` holds have no difference, as when one is 0 and the other is not: a change from 0 has no percent.
+- **A key's difference** of a metric is the largest of the differences of every two of its values, each of another run.
+  It has none when fewer than two runs have a value of it, or when two of its values have no difference.
+- **A row's difference** of a metric is the largest of the differences of those of its keys that have one, the keys being those it stands for with every text of `over`, and 0 when none of them has one; a row has **changed** in the metric when that is above 0.
+  A key's row and its table are those of [The rules](#the-rules).
+- **A row stands out** in a metric when three or more rows of its table have changed in it, and its difference is more than twice that of each other row that has.
+  At most one row of a table does.
+- **A table's noise** of a metric is the largest of the differences of its keys, but for the keys of a row that stands out in the metric; a table has none when no such key has a difference above 0.
+  **A row's noise** of a metric is its difference, and only a row that stands out in the metric has one.
+
+The command prints, for each table of the settings, shown or hidden, in their order:
+
+```text
+[[table]] {id}
+noise = { {metric} = {n}, {metric} = {n} }
+row {key}: noise = { {metric} = {n} }
+
+```
+
+- The second line is the table's noise: each metric that has one, with its number.
+  A table with none has the line `no noise` in its place: its runs were compared, and no key of it differed by a percent.
+  A table is **measured** when a key of it has a value of one metric in two runs or more; a table that is not has the line `not measured` in that place, and no line of a row: nothing of it was compared.
+- A line follows for each row with a noise, in the rows' order: `{key}` is the row's `key` as the settings write it, and the line holds each metric that the row has a noise of.
+- An empty line ends each table.
+- The metrics of a line are in the order in which they are met: the table's keys in the order of the results ([Collecting](#collecting), step 5), each key's runs in the order given, and each result's metrics in theirs.
+- `{metric}` is written as a TOML key: as it is when it is one or more of the ASCII letters, the digits, `_` and `-`, and otherwise as `json.dumps` writes it with `ensure_ascii=False`, each U+007F then written `\u007f`, which is a TOML basic string.
+  `{n}` is in decimal digits.
+
+The lines are the whole of what the runs measured.
+A project pastes each `noise` into its `[[table]]`, and a row's into its row, and removes every other `noise`, the top level's among them, since a noise from before that the measuring does not give again would stay its keys'.
+With `ID`s, a `noise` stated for a metric of a source that was not read stays, since it was not measured, unless a line gives a noise of the same metric in the same place, which is then pasted and stands for the source's keys too, unmeasured; a row's own `noise` keeps theirs.
+So does every `noise` that a table printed with `not measured` states, its rows' among them.
+And so does the `noise` that a row states, where no key of it has a value of one metric in two runs or more: nothing of the row was compared.
+Each key's noise is then no smaller than its difference.
+
+After the warnings of collecting, the command warns, in this order:
+
+1. **What a run lacks.**
+   For each run in the order given, and each key in the order of the results: `{key} has no result in {ID}`, when another run has a result of the key and this run has none; and otherwise, for each metric of the key but `samples`, in the order met, that another run's result has and this run's lacks, `{metric} of {key} has no result in {ID}`.
+   Then, for each key of a measured table that no run has a result of, in the order of the results: `{key} has no result in any run`.
+2. **A change with no percent:** `{metric} of {key} is {x} in {ID} and {y} in {ID}: a change with no percent`, for each key in the order of the results, and each metric in the order met, two of whose values have no difference.
+   The two are the first such, the runs taken in the order given, the first run of a pair before the second; `{x}` and `{y}` are each as the history would write it ([The history](#the-history)).
+3. **A row that stands out:** `{metric} of the row {key} stands out in the table {id}: {n}% where no other row is above {m}%`, for each table in order and each metric in the order met.
+   `{n}` is the row's noise, and `{m}` the table's.
+   A row may stand out by chance, the more so in a table of few rows measured from two runs: a project that takes it so leaves the row's line out, and writes `{n}` as its table's noise of the metric.
+4. **An interval wider than the noise measured.**
+   Each record of each run is looked at as [What a time comes with](#what-a-time-comes-with) looks at one for its fourth problem, with the numbers of the results as collected, which are those `report` reads, and with the noise measured in the place of the key's noise: its row's for the metric when its row has one, or else its table's, and a key with neither is not looked at.
+   With `ID`s, a source not read gives no `elements`, so a key that `report` divides by them is not divided here, which changes no percent.
+   The records whose interval is wider are warned of once for each metric and each row: those of one metric, of the keys of one row, which are under one noise, the row's or its table's.
+   A pivot table with no rows is as one row.
+
+   ```text
+   {metric}: an interval reaches {c}%, wider than the noise of {n}% of {where}, for {key} in {ID}
+   {metric}: an interval reaches {c}%, wider than the noise of {n}% of {where}, for {key} in {ID} and {k} more
+   ```
+
+   `{where}` is `the table {id}`, or `the row {key} of the table {id}`.
+   `{key} in {ID}` is the first such record, and the second form is for `k` others, one or more; the records are taken run by run in the order given, each run's results in order, and each result's metrics in theirs, and the warnings are in the order in which the first record of each is met.
+   `{c}` is the least whole number from 1 to `2 ** 53` that none of the warning's intervals is wider than, by the same comparison, `c` among its `float`s: the noise that would cover the row's intervals, written as a `noise` of the row's own, or, where most of a table's rows are warned of, the largest of their `{c}` as the table's.
+   Where no such number is, the warning has `further than any percent` in the place of `{c}%`.
+
+So a noise is measured from the runs alone: before a first entry is recorded, on a new machine, or for a table just added.
+With `ID`s, a run that an entry was recorded from is a run as any other, while the harness still has what it saved under its id.
+The runs must be of the same code: `noise` can't tell a change of the code from a difference between two runs.
+
 ## The explorer
 
 `perfhistory explorer` writes one HTML file, to the settings' `explorer`, of every view along the entries ([The view](#the-view)), drawn with plotly, and prints `wrote {explorer}`.
@@ -1019,6 +1124,7 @@ perfhistory [--root DIR] [-V | --version] <command>
   record ID ENTRY [--date "YYYY-MM-DD HH:MM"] [--machine NAME]
   page [--check]
   compare [A B | --baseline ID]
+  noise [ID ID [ID ...]] [--runs N] [--allow-sleep]
   rename OLD NEW
   explorer
 ```
@@ -1058,6 +1164,7 @@ The parser does not require the subcommand, since the version option stands with
 | `record ID ENTRY` | Collects for the baseline `ID`; checks the page against the results ([Checking](#checking)); with no result, ends in the error `no result to record for {ID}` ([Writing](#writing)); checks the charts ([The image](#the-image)) against the history as it will be: its entries without one of this id, and then the entry, each result as `as_recorded` gives it, which is as reading the history would give it ([Comparing](#comparing)); records the entry and copies the artifacts ([The history](#the-history)); fills the page ([The page](#the-page)); writes the trends ([The trends](#the-trends)) and then the charts; prints `recorded {ID} in {history}`. |
 | `page` | Fills the page, which checks the charts before any block runs, and writes the trends and the charts from the history, and prints `wrote {page}` or `{page} is up to date`, and then `wrote {path}` for each trend image ([The trends](#the-trends)) and each chart image ([The image](#the-image)) that was stale before it was written, the two kinds together in sorted order: so each file that changed is named by a `wrote` line, and no other is. Then it warns `the chart {id} has no point`, for each chart with no model, in the settings' order. With no entry: the error `the history has no entry; record one first`. `page --check` writes nothing: it runs the blocks, checks the charts without the need of matplotlib, and prints `{page} is up to date` when the page, every trend image and every chart image are what the history gives. Otherwise, for the page if it is not, or else for the first of the stale trend images and chart images, the two kinds together in sorted order, the error `{path} is not what the history gives; perfhistory page writes it`. So it reports a model's error where filling finds it, needs no matplotlib, and warns of no chart. |
 | `compare` | Prints the table of [Comparing](#comparing) for the last two entries, the older as `A`, or for `A` and `B`. Without ids, the error `the history has fewer than two entries`; with them, `no entry {id} in {history}` for the first of `A` and `B` that the history lacks. Giving one id is the usage error `compare takes two entries or none`. `compare --baseline ID` prints it for the latest entry as `A` and, as `B`, the run collected for the baseline `ID`, which it does not record; with no entry, the error `the history has no entry; record one first`, found before the run is collected, so that nothing is collected and nothing warned of; with `A` and `B` too, the usage error `--baseline takes no A and B`. |
+| `noise` | Prints the noise measured from runs ([Measuring the noise](#measuring-the-noise)): with no `ID`, from `--runs N` runs that it makes, three without the option, kept awake unless `--allow-sleep` is given; with two `ID`s or more, from the runs that `run` made under them. It reads no history. The usage errors, the first of them that holds: one `ID` alone is `noise takes two runs or more, or none`; an `ID` given twice is `noise takes each run once`; `--runs` beside an `ID` is `--runs takes no ID`; `--allow-sleep` beside an `ID` is `--allow-sleep takes no ID`; and an `N` that is not one to three of the digits `0` to `9`, or is below 2, is `--runs must be a whole number from 2 to 999`. The `ID`s are given together, before the options or after them. An `ID` is any text, as that of `compare --baseline` is: `new` and `base` are criterion's own runs. |
 | `rename OLD NEW` | Renames the key `OLD` to `NEW` in the history ([Renaming a key](#renaming-a-key)), then fills the page and writes the trends and the charts as `page` does, printing none of its lines but its warnings, and prints `renamed {OLD} to {NEW} in {n} rows of {history}`. So an error of the charts' check, as the need of matplotlib of a chart that draws the key, is reported once the history is renamed, as a failing block's is: the history stays renamed, the page and the images are as they were, and `perfhistory page` writes them once the fault is mended. The row of `perfhistory.toml`, and a chart's `keys` there, are the user's to change, before or after. A `NEW` that is empty, or holds a tab or a line break, is the usage error `a key is text with no tab and no line break`, and a `NEW` that is `OLD` is the usage error `OLD and NEW are the same key`. |
 | `explorer` | Writes the explorer ([The explorer](#the-explorer)). |
 
@@ -1093,7 +1200,8 @@ For `record`:
 A machine that goes to sleep while a benchmark runs pauses it, and the benchmark shows a wider interval and no other sign.
 So `run` asks the system not to sleep while its commands run, and warns of a command that was paused all the same.
 Neither stops a command, changes what a command is given, or changes the status `run` exits with: each fault here is a warning.
-No other command does either: `report`, `record` and `compare --baseline` run a records source's command as before.
+`noise` with no `ID` does both as `run` does, with one helper for all its runs, and ends in an error after a run that was paused ([Measuring the noise](#measuring-the-noise)).
+No other command does either: `report`, `record`, `compare --baseline` and `noise` with `ID`s run a records source's command as before.
 
 **The helper.**
 Unless `--allow-sleep` is given, `run` starts one program, the helper, once the settings are read and a `run` command is found, and before its first command.

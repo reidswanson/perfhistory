@@ -6,6 +6,35 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-08: `noise` makes the runs, or reads runs already made, compares them with each other, and prints the noise
+
+- **Decided:** `perfhistory noise` measures a project's noise, as [the specification](../spec.md#measuring-the-noise) says.
+  With no `ID` it makes three runs, or `--runs N`, under the ids `noise-1` and after, kept awake as `run` keeps one, removes before each run what criterion saved before under its id, and collects each before the next starts; with two `ID`s or more it reads runs that `perfhistory run` made under them.
+  It compares every two of the runs, and a difference is a whole percent: the least at which `compare` would mark the change `(within noise)`, whichever of the two were `A`.
+  It prints a `noise` for each table, and for a row that stands out, for pasting into `perfhistory.toml`, and reads no history.
+  A run that was paused is an error.
+- **Why:** the decision of 2026-12-07, "A table and a row may state a noise, and a key's noise is its row's, or its table's, or the top level's", stands: this entry measures what that one states, which was worked out by hand, step by step, each easy to get a little wrong.
+  The runs are compared with each other and not with the latest entry, so a noise is measured before a first entry, on a new machine and for a table just added, and a change of the code since the latest entry is not counted as noise.
+  The command makes the runs because a gungraun source, or a records source that no `{id}` reaches, holds its latest run alone: read once, after the last run, it gives each run the same numbers, and the noise measured would be none.
+  Collected between the runs, it is read while it holds each run's.
+  Making them is also one command where there were three or four, through the function `run` uses, so the machine is kept awake and a pause found with no second copy of either.
+  Three runs and not two, since a row stands out by chance about half as often from three.
+  Runs already made can be named because benchmarks that run for hours are not run three times at one sitting; a source that holds its latest run alone is then not read, and is warned of.
+  A paused run is an error, since a noise measured from it is too wide, with nothing to say so once the line is pasted.
+  Before each run, what criterion's reader would read for its id is removed: criterion saves a run only for the benchmarks that run, so a benchmark that ran in an earlier measuring and not in this one, as one behind a feature now off, would be read as each run's from its old files, with no warning that it did not run; `perfhistory` alone names the ids `noise-1` and after.
+  Every two runs are compared, since any two may be the two that `compare` reads later.
+  The command has the values, so it asks `compare`'s own question rather than rounding what `compare` prints, and by the smaller of the two values, so that a noise is a property of the pair.
+  A row that stands out is given its own noise, and the table's is taken from its other rows, which is the stricter for them; a warning leaves open looking into the benchmark instead.
+  The lines are printed, since the standard library writes no TOML and the settings' comments and layout are the user's.
+- **Costs:** the user still pastes the lines and removes the old ones.
+  With `ID`s, a source that holds its latest run alone is not measured, and on a machine where a `run` command fails, the runs are made with `run` and named, and criterion's files of a named `ID` that its run did not save again are read as that run's, so each measuring names `ID`s of its own.
+  What the harnesses print stands before the lines to paste, on standard output too.
+  The runs replace what was saved under `noise-1` and the ids after it, and criterion's files of each of those ids are removed before its run, so `report --baseline noise-2` no longer reads a benchmark that did not run in the last measuring.
+  Two runs back to back differ by less than two runs a week apart, which the noise then understates.
+  The command trusts that the runs are of the same code.
+  A whole percent is coarse for a count that differs by a hundredth of one.
+- **Alternatives:** each run against the latest entry, or the latest entry beside the runs, which both depend on that entry being this machine's and this code's; `run` given a `--runs`, which leaves the measuring a second command and the collecting between the runs to nobody; with `ID`s, reading a source that holds its latest run alone and passing over its values one by one, which needs the readers to say which record is of which run, or an error, which refuses the form to a project whose times are measured rightly; collecting after a failed command, which measures from a run that may be half made; running a paused run again by itself, which may never end on a machine that keeps sleeping; leaving criterion's files of a run's id from before, with the advice to remove them first, which leaves a benchmark that did not run silent where the advice is not taken; a warning for each key of a table that no run has a result of, in the place of `not measured`, which buries the other warnings, where the printed line is what is pasted and acted on; the page's sentence alone for a key that no run has a result of in a table that is measured, which leaves nothing in the output to tell a row that did not run from one that did not stand out; writing `perfhistory.toml`, which the standard library cannot do without losing the user's comments and layout; comparing each run with the first alone, which leaves out pairs that `compare` may read later; a noise with decimals, which says more than two or three runs know; the table's noise from all its rows, with the split in the warning alone, which marks more changes of its other rows `(within noise)` where a row truly stands out; asking for four rows changed, or three runs, before a row stands out; one warning of a wide interval for a whole table, which lets one benchmark raise the noise of every row beside it; the warnings of collecting given for each run with its id, which changes a text that three other commands share.
+
 ## 2026-12-07: A table and a row may state a noise, and a key's noise is its row's, or its table's, or the top level's
 
 - **Decided:** a `[[table]]` and a row may each have a `noise`, of the form the top level's has, as [the specification](../spec.md#the-rules) says.
