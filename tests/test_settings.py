@@ -20,6 +20,7 @@ from support import (
     PAIRS_TABLE,
     PIVOT_ROWS_TABLE,
     PIVOT_TABLE,
+    S_SETTINGS,
     SAMPLE,
     SAMPLE_ROOT,
     changed,
@@ -4525,8 +4526,10 @@ def test_one_line_is_its_parts_but_one() -> None:
 # A noise for a table or a row, a chart's warn, and each key's noise (docs/spec.md, "The settings",
 # "The rules" and "The errors").
 
-# The settings `S`: a page, one criterion source, and two tables, each of whose rows and tables
-# has a noise or has none.
+# The settings `S`, which `tests/support.py` holds: a page, one criterion source, and two tables,
+# each of whose rows and tables has a noise or has none. The texts below are parts of it, each
+# there exactly once, which `changed` checks where a case replaces one.
+S = S_SETTINGS
 S_TOP = "noise = { time_ns = 3, instructions = 1 }\n"
 S_ROW_A = '{ key = "a", label = ["a"] }'
 S_ROW_B = '{ key = "b", label = ["b"], noise = { time_ns = 9 } }'
@@ -4537,26 +4540,6 @@ S_FAST_ID = 'id = "fast"\n'
 S_SLOW_ID = 'id = "slow"\n'
 # The start of the second table, before which a line of the first table may be written.
 S_SLOW_START = f"\n[[table]]\n{S_SLOW_ID}"
-S = f"""page = "docs/benchmarks.md"
-{S_TOP}
-[[source]]
-reader = "criterion"
-path = "target/criterion"
-
-[[table]]
-{S_FAST_ID}labels = ["Op"]
-columns = [{{ head = "Time", metric = "time_ns" }}]
-rows = [
-  {S_ROW_A},
-  {S_ROW_B},
-]
-{S_SLOW_START}labels = ["Op"]
-columns = [{{ head = "Time", metric = "time_ns" }}]
-rows = [
-  {S_ROW_C},
-  {S_ROW_D},
-]
-{S_SLOW_NOISE}"""
 
 # `S` with no noise in any table or row, the top level's kept.
 S_TOP_ONLY = changed(
