@@ -5,7 +5,7 @@ import posixpath
 import re
 import shlex
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final, Literal, NoReturn
 
@@ -355,6 +355,37 @@ def key_noise(settings: Settings) -> dict[str, dict[str, float]]:
                     row = dict(line.row.noise) if line.row is not None else {}
                     noise[key] = top | dict(table.noise) | row
     return noise
+
+
+def without_noise(settings: Settings) -> Settings:
+    """The settings with no noise stated: none at the top level, in a table or in a row.
+
+    Everything else is as it is (docs/spec.md, "Measuring the noise").
+    """
+    tables = tuple(
+        replace(table, noise=(), rows=tuple(replace(row, noise=()) for row in table.rows))
+        for table in settings.tables
+    )
+    return replace(settings, noise=(), tables=tables)
+
+
+def holds_latest_alone(source: Source) -> bool:
+    """Whether the source gives the same numbers whatever the baseline: its latest run's.
+
+    docs/spec.md, "Measuring the noise".
+    """
+    # gungraun reads its latest summary whatever the baseline, and replaces no {id} of its path;
+    # a records source reads a run only where {id}, which collecting replaces, reaches its path
+    # or one of its command's arguments
+    # (docs/spec.md, "gungraun", "records" and "Measuring the noise")
+    if source.reader == "gungraun":
+        return True
+    if source.reader != "records":
+        return False
+    if source.command is not None:
+        return not any("{id}" in argument for argument in source.command.arguments)
+    assert source.path is not None
+    return "{id}" not in source.path
 
 
 def labels(table: Table, x: str) -> tuple[Label, ...]:

@@ -39,6 +39,7 @@ from perfhistory.settings import (
     Settings,
     Source,
     Table,
+    holds_latest_alone,
     key_noise,
     label_key,
     labels,
@@ -47,6 +48,7 @@ from perfhistory.settings import (
     load_settings,
     panel_title,
     read_settings,
+    without_noise,
 )
 
 
@@ -5204,3 +5206,99 @@ def test_each_keys_noise_is_its_own(
     got[changed_key]["time_ns"] = 99.0
     got[changed_key]["other"] = 1.0
     assert list(got[other_key].items()) == expected
+
+
+def test_without_noise_states_none() -> None:
+    # docs/spec.md, "Measuring the noise": none at the top level, in a table or in a row
+    got = without_noise(read_settings(S))
+    assert got.noise == ()
+    assert noises(got) == [(), (), (), (), (), ()]
+    assert in_order(key_noise(got)) == [("a", []), ("b", []), ("c", []), ("d", [])]
+
+
+def test_without_noise_keeps_everything_else() -> None:
+    assert without_noise(read_settings(S)) == read_settings(S_NO_NOISE)
+
+
+def test_without_noise_changes_nothing_given() -> None:
+    given = read_settings(S)
+    without_noise(given)
+    assert given == read_settings(S)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [S_NO_NOISE, changed(SAMPLE, with_explorer("docs/explorer.html")) + CHART],
+    ids=["S with no noise", "the sample with an explorer and a chart"],
+)
+def test_without_noise_of_settings_with_none(text: str) -> None:
+    # the sample has runs, a source of each reader, a hidden table, a pivot table, a block and an
+    # artifact, and here an explorer and a chart, each of which is kept
+    loaded = read_settings(text)
+    assert without_noise(loaded) == loaded
+
+
+def test_without_noise_reaches_every_kind_of_table() -> None:
+    # a pivot table with no rows, and a hidden table whose second row has a noise
+    loaded = read_settings(HEAD + PIVOT_NOISE_NO_ROWS + HIDDEN_NOISE)
+    pivot, hidden = loaded.tables
+    assert without_noise(loaded) == replace(
+        loaded,
+        tables=(
+            replace(pivot, noise=()),
+            replace(hidden, noise=(), rows=(Row("h1", ()), Row("h2", ()))),
+        ),
+    )
+
+
+def settings_of_source(source: str) -> str:
+    """Settings of the one source `source`, the lines of its `[[source]]`, and a hidden table."""
+    return f"""page = "docs/benchmarks.md"
+
+[[source]]
+{source}
+
+[[table]]
+id = "t"
+show = false
+rows = [{{ key = "a" }}]
+"""
+
+
+# docs/spec.md, "Measuring the noise": each case's source, and whether it holds its latest run
+# alone.
+LATEST_ALONE: list[tuple[str, bool]] = [
+    ('reader = "criterion"\npath = "target/criterion"', False),
+    ('reader = "gungraun"\npath = "target/gungraun"', True),
+    # a `key` given, beside the plain case's default one: the `{id}` of a gungraun source's `key`
+    # is the benchmark's, not a baseline
+    (f'reader = "gungraun"\npath = "target/gungraun"\n{GUNGRAUN_KEY}', True),
+    # gungraun replaces no `{id}` of its path: its summary is still that of its latest run
+    ('reader = "gungraun"\npath = "target/gungraun-{id}"', True),
+    ('reader = "records"\npath = "target/memory.tsv"', True),
+    ('reader = "records"\npath = "target/memory-{id}.tsv"', False),
+    ('reader = "records"\npath = "target/{id}/{id}.tsv"', False),
+    # only `{id}` itself, in its case, is replaced: neither another placeholder nor the letters
+    # `id` is one
+    ('reader = "records"\npath = "target/{name}/video-id.tsv"', True),
+    ('reader = "records"\ncommand = "python3 memory.py"', True),
+    ('reader = "records"\ncommand = "python3 memory.py target/memory.json"', True),
+    # only `{id}` itself, in its case, is replaced
+    ('reader = "records"\ncommand = "python3 memory.py --id {ID}"', True),
+    # `{id}` in the last argument, alone and within it; in one of the middle; and in the first
+    ('reader = "records"\ncommand = "python3 memory.py {id}"', False),
+    ('reader = "records"\ncommand = "python3 memory.py target/memory-{id}.json"', False),
+    ('reader = "records"\ncommand = "python3 memory.py {id} --json"', False),
+    ('reader = "records"\ncommand = "{id}/memory"', False),
+    # no `{id}` in the text, but the quotes are removed when it is split, which gives the argument
+    # `{id}`
+    ('reader = "records"\ncommand = "python3 memory.py \'{\'id}"', False),
+]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"), LATEST_ALONE, ids=[s.replace("\n", " ") for s, _ in LATEST_ALONE]
+)
+def test_holds_latest_alone(source: str, expected: bool) -> None:
+    (loaded,) = read_settings(settings_of_source(source)).sources
+    assert holds_latest_alone(loaded) is expected

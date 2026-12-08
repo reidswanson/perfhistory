@@ -13,11 +13,12 @@ CI sets it on both of its test steps.
 | `errors` | `PerfhistoryError` |
 | `formats` | numbers, durations and sizes as text; a key's slug; a value as the history writes it; numbers scaled for a comparison in floats |
 | `records` | the records format, read and written |
-| `settings` | `perfhistory.toml`, read and checked; a table's labels, its panels' titles and its lines; and each key's noise |
+| `settings` | `perfhistory.toml`, read and checked; a table's labels, its panels' titles and its lines; each key's noise; the settings with none stated; and a source that holds its latest run alone |
 | `readers` | criterion's, gungraun's and records' results, read |
 | `collect` | a project's sources, made the results to record |
 | `history` | the history file, written and read; the artifacts; a file written beside itself, and a run's results as the history would give them |
 | `compare` | the table of what changed between two entries |
+| `noise` | the noise measured from runs, and its text |
 | `tables` | a table's text from results |
 | `page` | the page's regions, filled; a block's command |
 | `trend` | a trend image, and which are written where |
