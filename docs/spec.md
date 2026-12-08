@@ -7,7 +7,7 @@ A project keeps its own benchmarks, in whatever harness suits its language.
 `perfhistory` reads what they produce, as the project's settings file, `perfhistory.toml`, tells it to; records it in the history under an id; and fills the page's tables from the history.
 What the settings can't say, a program of the project's own says, in any language: a program that prints records feeds the history, and a program that reads records and prints Markdown fills a block of the page.
 
-This page says what version 0.3.1 does, exactly.
+This page says what version 0.4.0 does, exactly.
 The terms it uses:
 
 - **A project:** a repository that uses `perfhistory`.
@@ -82,7 +82,7 @@ page = "docs/dev/benchmarks/README.md"       # required
 history = "docs/dev/benchmarks/history.csv"  # default: history.csv beside the page
 images = "docs/dev/benchmarks/images"        # default: the directory images beside the page
 explorer = "target/benchmarks/index.html"    # default: none
-noise = { time_ns = 3 }                      # default: none; how far a metric differs between two runs of the same code, in percent
+noise = { time_ns = 3 }                      # default: none; how far a metric of any key differs between two runs of the same code, in percent
 
 [[run]]                       # any number
 command = "cargo bench --bench search -- --save-baseline {id}"
@@ -119,7 +119,9 @@ columns = [
 ]
 rows = [
   { key = "query/t4/{}", label = ["threshold 4"] },
+  { key = "query/top10/{}", label = ["top 10"], noise = { time_ns = 9 } },   # noise's default: its table's; of every key the row stands for
 ]
+noise = { time_ns = 6 }       # default: the top level's; of every key the table stands for
 
 [[chart]]                     # any number
 id = "search_times"
@@ -135,6 +137,7 @@ x_scale = "log"               # "linear" or "log"; default: evenly spaced texts;
 unit = "us"                   # default: chosen by the values' size
 y_scale = "linear"            # "linear" or "log"; default "linear"
 band = [100, 500]             # default: none; or a pair for each label, as below
+warn = "above"                # "outside", "above", "below" or "none"; default "outside"; only with band
 
 [[block]]                     # any number
 id = "speedup"
@@ -250,9 +253,16 @@ Each is checked when the file is loaded.
   A pair of two equal numbers is a **reference line**: it is drawn as a line, and `record` warns of nothing against it ([The command](#the-command)).
   A number is a TOML integer or float whose Python `float` is finite; `true` is none, and neither is an integer too large for a `float`, as a 1 followed by 400 zeros.
   Each label of a `band` that is a table is one that the chart keeps: a label that its table has along the chart's `x`, and one of its `keys` when it has them.
-- `noise` is a TOML table that gives a number to a metric's name: the metric's **noise**, in percent, which is how far its value differs between two runs of the same code on the project's machine ([What a time comes with](#what-a-time-comes-with), [Comparing](#comparing)).
-  The number is a TOML integer or float that is finite and above 0; `true` is none.
-  A name is any text, and one that no metric has changes nothing; a table with no name is as no `noise`.
+  A chart's `warn`, given only beside a `band`, is `outside`, `above`, `below` or `none`, and `outside` when it is not given: the side of a band on which `record` warns of a point ([The command](#the-command)).
+  It changes nothing that is drawn, and is no part of the chart's model ([The model](#the-model)), so giving it or changing it makes no image stale.
+- A **noise table** is a TOML table that gives a number to a metric's name: the metric's noise, in percent, which is how far its value differs between two runs of the same code on the project's machine ([What a time comes with](#what-a-time-comes-with), [Comparing](#comparing)).
+  The number is a TOML integer or float whose Python `float` is finite and above 0; `true` is none, and neither is an integer too large for a `float`.
+  A name is any text, and one that no metric has changes nothing; a table with no name is as none.
+- The top level's `noise`, a table's `noise` and a row's `noise` are each a noise table, and each may be absent; a hidden table and its rows may have one.
+  **A key's noise** for a metric is the number that its row's `noise` gives the metric's name; or else the number that its table's gives it; or else the number that the top level's gives it; and the key has no noise for a metric that none of the three names.
+  So a row that states `time_ns` alone keeps its table's noise for every other metric.
+  A key's row is the row that stands for it, and its table that row's, or, in a pivot table with no rows, the table whose column stands for it: no two rows of the file stand for one key.
+  A key that no table of the file stands for, as an older entry's may be, has the top level's noise alone.
 - Nothing in the file has a TOML key that [The settings](#the-settings) does not name: the top level, and each run, source, table, column, row, chart, block and artifact.
 
 ### The errors
@@ -296,8 +306,10 @@ Each is `perfhistory.toml: {problem}`, where `{where}` names the place as `table
 | a chart's `band` that is a table with no label | `{where} is missing` |
 | a chart's `band` with a label that is none of its table's, along the entries and along `over` | the two messages of `keys`, with `{where}` the `band` |
 | a chart's `band` with a label that is not one of its `keys` | `{where} must be among the chart's keys` |
-| `noise` that is no table | `noise must be a table of a number for each metric` |
-| a noise that is no number above 0 | `noise["{metric}"] must be a number above 0`, the name as it is written, between `["` and `"]` |
+| a chart's `warn` that is none of the four | `{where} must be one of outside, above, below, none` |
+| a chart's `warn` without a `band` | `{where} is not allowed here` |
+| a `noise` that is no table, the top level's, a table's or a row's | `{where} must be a table of a number for each metric` |
+| a noise that is no number above 0 | `{where}["{metric}"] must be a number above 0`, the name as it is written, between `["` and `"]` |
 | a source's `min_samples` that is no integer above 0 | `{where} must be a whole number above 0` |
 | a key in two rows | `the key {key} is in two rows` |
 | two keys of one slug | `the keys {key} and {other} share the trend image name {slug}`, the two in the order their rows are shown in |
@@ -308,17 +320,20 @@ Each is `perfhistory.toml: {problem}`, where `{where}` names the place as `table
 | `page` or `history` that is an image's path | `{where} is an image's path` |
 | `page` or `history` that is inside an image's path | `{where} is inside an image's path` |
 
+`{where}` of a noise table is `noise` for the top level's, as `table[0].noise` for a table's and as `table[0].rows[1].noise` for a row's, so the top level's two messages are `noise must be a table of a number for each metric` and `noise["{metric}"] must be a number above 0`.
+
 A chart's other faults have the messages that this table gives their kind: `chart[0].id is missing`, `chart[0].id must be letters a to z, digits and _`, `chart[0].id is a region of perfhistory's own`, `the id {id} is used twice`, `chart[0].metric must be a text that is not empty`, for a `metric` that is no list, `chart[0].keys must be a list of texts`, `chart[0].share_y must be true or false`, `chart[0].relative must be true or false` and `unknown key chart[0].colour`; and so do those of `explorer`, as `explorer must be a path below the root`, and of the places, as `explorer is inside images`.
 A TOML key of a chart whose fault has a row of its own in the table above reports that row's message whatever its value, one that is not a text included, as `metric`'s does, and the rule of two faults below does not apply to it: `x = 1` is `chart[0].x must be one of entries, over`, and `table = 1` is `chart[0].table must be a table's id`.
 A chart's `id` is as a table's, so `id = 1` is `chart[0].id must be a text`.
 
 A place of [The rules](#the-rules) is named `perfhistory.toml`, `page`, `history`, `artifact[0].to`, counting from 0, `explorer` or `images`.
-`{what}` is, by the kind of value: `a text`, `a text that is not empty`, `true or false`, `a list of texts`, `a list of texts that are not empty`, `a list of tables`, `a list of pairs of texts`, `a regular expression`, `a replacement its expression takes`, `one of {values}` with the values in the order this page lists them and `, ` between them (the readers as the example's comment gives them, the formats as [Formats](#formats) gives them, and the units as [The rules](#the-rules) gives them), `letters a to z, digits and _`, `letters, digits and _`, `a command`, `a key with no tab and no line break`, `a key with no "*"`, `a key with "{}" once`, `a key with no "{}"`, `a key with "{row}" once`, `a key with no "{row}"`, `a list of {n} texts`, `a template of {function}, {id}, {group} and {module}`, `a text with no "|"`, `a list of texts with no "|"`, `a list of texts with no "|" and no backtick`, `a text with no tab and no line break`, `a list of texts with no tab and no line break`, `a list of texts with no "*"`, `a path below the root`, `a key with a letter or a digit`, `a table's id`, `a list of one to three texts that are not empty`, `metrics of one unit`, `one of entries, over`, `one of rows, columns, over, metrics`, `one of linear, log`, `a whole number above 0`, `two numbers, the first not the greater`, `two numbers above 0`, `a table of a number for each metric`, `a number above 0`.
+`{what}` is, by the kind of value: `a text`, `a text that is not empty`, `true or false`, `a list of texts`, `a list of texts that are not empty`, `a list of tables`, `a list of pairs of texts`, `a regular expression`, `a replacement its expression takes`, `one of {values}` with the values in the order this page lists them and `, ` between them (the readers as the example's comment gives them, the formats as [Formats](#formats) gives them, and the units as [The rules](#the-rules) gives them), `letters a to z, digits and _`, `letters, digits and _`, `a command`, `a key with no tab and no line break`, `a key with no "*"`, `a key with "{}" once`, `a key with no "{}"`, `a key with "{row}" once`, `a key with no "{row}"`, `a list of {n} texts`, `a template of {function}, {id}, {group} and {module}`, `a text with no "|"`, `a list of texts with no "|"`, `a list of texts with no "|" and no backtick`, `a text with no tab and no line break`, `a list of texts with no tab and no line break`, `a list of texts with no "*"`, `a path below the root`, `a key with a letter or a digit`, `a table's id`, `a list of one to three texts that are not empty`, `metrics of one unit`, `one of entries, over`, `one of rows, columns, over, metrics`, `one of linear, log`, `one of outside, above, below, none`, `a whole number above 0`, `two numbers, the first not the greater`, `two numbers above 0`, `a table of a number for each metric`, `a number above 0`.
 Of two faults in one value, the one this list names first is reported.
 The first error found is the one reported, the parts checked in the order of the example of [The settings](#the-settings), whatever their order in the file.
 In each part of the file (the top level, and each run, source, table, column, row, chart, block and artifact), a TOML key that is not known is looked for before anything else of that part, and the first of them in the file's order is the one reported.
 A `trends` at the top level is looked for as a TOML key that is not known is, and reported if it is the first of them in the file's order.
 `noise` is checked after `explorer` and before the runs: its being a table, and then each name's number, in the file's order.
+A row's `noise` is checked after its `label`, and a table's `noise` after its rows: its being a table, and then each name's number, in the file's order.
 A source's `min_samples` is checked after its `per_element` and before its `command`.
 
 The charts are checked after the tables and before the blocks, each chart whole before the next: a TOML key of it that is not known before anything else of it, and then its TOML keys in the order of the example.
@@ -332,6 +347,7 @@ The charts are checked after the tables and before the blocks, each chart whole 
   - at `panels`, given or not: its value; its being `over` beside an `x` of `over`; its being a dimension that the table has; then, unless it is `metrics`, the kinds of the chart's metrics, and then the number of its lines, both reported with `{where}` the chart's `metric`;
   - at `x_scale`: the table's `over` texts being numbers, then their increasing, then, with `log`, their being above 0;
   - at `band`, which is after `y_scale`: its value, checked before its being allowed, is its being a pair or a table and, when it is a pair, its two numbers and their order; after its being allowed, a pair's being above 0; of a table, its having a label, and then each label in the file's order, its pair first, then its being a label of the chart's table, then its being among the chart's `keys`.
+- A chart's `warn` is checked after its `band`: its value, and then its being allowed.
 
 The conditions of the whole file are looked for last, in the order of the table above: an id used twice, a table's, a chart's or a block's; a key in two rows; two keys of one slug; and then the paths.
 The places are looked at in their order, from the second, each against every place before it, in their order, and the first fault found is reported.
@@ -481,7 +497,7 @@ Each record of the results is looked at for these **problems**, a record being a
 | a time that is a number, of a source whose `min_samples` is above 1 | it has no `low` and `high` | `no interval` |
 | the same | its key has no `samples`, from any source | `no samples` |
 | the same | its key's `samples` is below the source's `min_samples` | `fewer than {min_samples} samples` |
-| a metric, a time or not, that is a number other than 0, with a `low` and a `high`, whose name `noise` gives a number | `(high - low) * 50 > noise * abs(value)`: its interval reaches further to either side than its noise | `an interval wider than the noise of {noise}%` |
+| a metric, a time or not, that is a number other than 0, with a `low` and a `high`, for which its key has a noise ([The rules](#the-rules)) | `(high - low) * 50 > noise * abs(value)`: its interval reaches further to either side than its noise | `an interval wider than the noise of {noise}%` |
 
 `{noise}` is the number as `history_value` writes it: `3` for 3 and for 3.0, and `2.5`.
 The comparison is made in Python's `float`s, after the value, its `low` and its `high` are scaled by the power of two that brings the largest of them in magnitude to between 0.5 and 1, the exponent that `math.frexp` gives, so that neither side overflows to `inf`, and no value within `2.0 ** 1021` of the largest falls below the least normal `float`: an interval of exactly the noise in its decimals is not wider than it only when the two sides are equal in `float`s.
@@ -497,6 +513,7 @@ The records with one problem of one metric, which is the same `{problem}` text, 
 `{key}` is that of the first such record, and the second form is for `n` others, one or more.
 The records are taken in the order of the results, and each result's metrics in theirs.
 The warnings are in the order of the rows of the table of problems above, and those of one row in the order in which the first record of each is met.
+A problem's text holds its noise, so the keys of two noises, as two tables' may be, are warned of apart, each warning in the place of its first record.
 
 A project makes each go away by what it measures, or by saying what it expects: more runs, a records program that prints an interval and `samples`, a quieter machine, or a `min_samples` or a `noise` that says what its harness and its machine can give.
 What no data shows, a warm-up and a steady machine, the skill `add-benchmarks` and the page's template ask for ([Starting a project](#starting-a-project)).
@@ -934,10 +951,11 @@ A newer matplotlib that draws the same model otherwise raises nothing: the image
 - The cells: the key as a `code` cell shows a value ([Formats](#formats)); the metric, each `|` of its name written `\|`; `A`'s value and `B`'s, each in the metric's default format; and the change.
 - The change is `(b / a - 1) * 100` to one decimal with its sign, and `%`: `-10.7%`, `+3.0%`; `0.0%`, with no sign, when it rounds to that; the empty text when `a` is 0, or when the change is too large for a `float`, as from 1 to `1e307`.
   The change has one mark at most.
-  When the change is not the empty text, the settings' `noise` gives the metric a number, and `abs(b - a) * 100 <= noise * abs(a)`, a space and `(within noise)` follow the change: it is no larger than two runs of the same code differ by.
+  When the change is not the empty text, its key has a noise for the metric ([The rules](#the-rules)), and `abs(b - a) * 100 <= noise * abs(a)`, a space and `(within noise)` follow the change: it is no larger than two runs of the same code differ by.
   The comparison is made in Python's `float`s, after both values are scaled by the power of two that brings the larger in magnitude to between 0.5 and 1, the exponent that `math.frexp` gives, so that neither side overflows to `inf`, and no value within `2.0 ** 1021` of the larger falls below the least normal `float`; the scaling is exact for the larger, and changes no mark, since a smaller value that it makes inexact is below a rounding of the larger: a change of exactly the noise in its decimals is within it only when the two sides are equal in `float`s, as 100 to 103 at a noise of 3 is, and 57 to 58.881 at 3.3 is not.
   Otherwise, when both have intervals and they overlap (`a.low <= b.high` and `b.low <= a.high`), a space and `(intervals overlap)` follow it.
   The noise is that of the settings as they are when `compare` runs, whichever entries it compares.
+  A key's row and table are those of the settings then too, so a key that no table stands for any more has the top level's noise.
   A harness's interval is of one run, and two runs differ by more than it says, so `(within noise)` is the stronger of the two marks, and a change with neither is one to believe.
 
 ```markdown
@@ -1057,10 +1075,11 @@ For `record`:
 - When the history has an entry, and its latest entry's machine is not this one's, the warning `the latest entry was measured on {its machine} and this one on {machine}`.
 - For each metric of each key of the latest entry, where a row of the settings stands for the key and the results now have no such metric of it, the warning `{metric} of {key} was in the latest entry and has no result now`, in that entry's order.
   So a benchmark that did not run does not drop off the page unremarked; and a key whose times are gone but whose counts remain, which are then divided by no `elements` ([Collecting](#collecting)), is warned of by its `time_ns` and its `elements`.
-- **A point outside its band:** `{metric} of {label} is {value} at {x}, outside the band of the chart {id}`.
-  It is for each chart with a `band` and a model, in the settings' order, each of its panels in order, and each series of the panel that has a band ([The model](#the-model), step 7) whose two numbers differ, in order: along the entries, for the series' point at the last x text, when it has one there; along `over`, for each of its points in order.
+- **A point outside its band:** `{metric} of {label} is {value} at {x}, {side} the band of the chart {id}`.
+  It is for each chart with a `band`, a model and a `warn` that is not `none`, in the settings' order, each of its panels in order, and each series of the panel that has a band ([The model](#the-model), step 7) whose two numbers differ, in order: along the entries, for the series' point at the last x text, when it has one there; along `over`, for each of its points in order.
   A chart along the entries warns only when its last x text is the id of the latest entry of that history, the one being recorded: when that entry has none of the chart's points, the chart's last x text is an older entry's, which was warned of when it was recorded, and nothing is warned of now.
-  A point is outside when its value is below the first number of its series' band or above the second; `{metric}` is the series' metric, `{label}` its label, `{value}` is as `history_value` writes the value as the history holds it, and `{x}` is the point's x text.
+  With a `warn` of `outside`, a point is warned of when its value is below the first number of its series' band or above the second, and `{side}` is `outside`; with `above`, when its value is above the second, and `{side}` is `above`; with `below`, when its value is below the first, and `{side}` is `below`.
+  `{metric}` is the series' metric, `{label}` its label, `{value}` is as `history_value` writes the value as the history holds it, and `{x}` is the point's x text.
   So the entry being recorded is the one warned of, and `page` and `rename`, which record nothing, do not warn.
   A band of two equal numbers is a reference line, which a point is measured against and is not expected to be on, so no point is warned of for it.
 - **A chart with no point:** `the chart {id} has no point`, for each chart with no model, in the settings' order.
@@ -1192,7 +1211,7 @@ A path of the two that is there and is not a file, such as a directory, is the e
 `templates/perfhistory.toml` is the example of [The settings](#the-settings) with its `page` the text `{page}`, which `init` replaces, and no `history` and no `images`, so that both are beside the page.
 `explorer`, `noise`, the second run, the two sources after the first, the chart, the block and the artifact are there as comments: the comments of `explorer` and `noise` are the template's own, and the chart's has its `id`, `table` and `metric` alone.
 `min_samples` is a comment in the criterion source, the one a new project runs, and the gungraun source, a comment, lacks the line that the example has there.
-The table has no `over` and one row with no `{}`.
+The table has no `over`, no `noise` and one row with no `{}` and no `noise`, and the chart's comment has no `warn`.
 With its `{page}` replaced, it loads without error:
 
 ```toml
@@ -1330,6 +1349,7 @@ Its steps, in order:
 7. It runs `perfhistory init`, and writes the settings and the page, or adds the regions to a page that was there in place of its hand-written tables.
    To such a page it adds the template's sections "Machine" and "History", with the region `entries`, and the region `entry`, where it lacks them.
    Where the user wants charts, it offers a chart along the entries of the table that decides the project's speed, with its region under the page's "Current results", naming `panels` where its lines are too many or too different for one panel, `panels = "metrics"` for a time above its counts, a `metric` that is a list for up to three metrics of each line, and a band for each label, the range each key is expected in, and where the user wants the explorer, it sets `explorer` to a path that the project's `.gitignore` ignores.
+   It asks what a chart's band is, and gives a chart whose band is a budget `warn = "above"`, and one whose band is a floor `warn = "below"`.
    Where the project has a history of its own from before, a record of its results over time in any form, as a CSV file, a harness's saved runs or dated sections of numbers in its page, it asks the user whether `perfhistory` takes it up: a CSV file with [the history](#the-history)'s columns, with or without `machine`, becomes the `history`, and a record of another form is written over under those columns by a program, which asks the user for what the record does not hold, or left as a record, at a path other than the `history`'s.
    Before any benchmark runs, it checks that the file is where `history` names, since a file that is not there is read as a history with no entry, reads it with `perfhistory compare`, and checks what [reading](#reading) does not: that each id and each date is of the history's form, that the entries are oldest first, since the latest is the id that appears last, and that the metrics have the names the sources give, since a metric of another name is another metric and nothing warns of it.
    A program mends each, with the user's agreement, and changes no number but to convert a unit to its metric's.
@@ -1339,10 +1359,11 @@ Its steps, in order:
    A run in which `run` warns that a command was paused is run again, here and in the steps after, before it is compared or recorded, and the user is told of a warning that the machine may sleep, and keeps it awake by hand or agrees to `--allow-sleep`.
 8. It asks the user to name the machine in `PERFHISTORY_MACHINE`, and records the baseline with `perfhistory record baseline "The baseline"`.
    It changes the status line of a page that `init` wrote, which says the first entry is not yet recorded.
-   Then it measures the noise, with two more runs, each compared with the baseline, on a machine left alone, and writes it as `noise` and under the page's "Machine", checking it against the intervals with `perfhistory report --baseline again` and telling the user of a noise above 5%.
+   Then it measures the noise, with two more runs, each compared with the baseline, on a machine left alone, table by table, and writes each table's as its `noise` and under the page's "Machine".
+   It tells the user, for each metric that three or more rows of a table changed in, of a row whose largest change is more than twice that of every other row of its table, which the user may give a noise of its own, written under the page's "Machine" too, the table's then taken from its other rows; and it checks each table's noise against the intervals with `perfhistory report --baseline again`, raising, for an interval wider than it, its table's noise or its row's, and never the top level's, and telling the user of a noise above 5%.
 9. It adds to the project's conventions that `perfhistory run <id>` and then `perfhistory compare --baseline <id>`, under the id the change would be recorded as, say whether a change moved the numbers, and that a change which moved them records that run as an entry in the same commit.
    In a project that takes pull requests, the maintainer records the entry after the merge, on the machine the history names.
-   A change whose rows are each marked `(within noise)` moved nothing, a change with a row of neither mark moved the numbers, a change with a row marked `(intervals overlap)` and no row of neither mark is run again, under the same id, and moved the numbers only if the second run's `compare --baseline` has a row with neither mark, which is then the run recorded, and a change that adds or removes a benchmark, or a metric of one, records an entry whatever the marks, since `compare` has no row of what only one side has; the benchmarks are run with nothing else running; a run in which `run` warns that a command was paused is run again; and the noise is measured again, against an entry recorded on the new machine, when the machine changes.
+   A change whose rows are each marked `(within noise)` moved nothing, a change with a row of neither mark moved the numbers, a change with a row marked `(intervals overlap)` and no row of neither mark is run again, under the same id, and moved the numbers only if the second run's `compare --baseline` has a row with neither mark, which is then the run recorded, and a change that adds or removes a benchmark, or a metric of one, records an entry whatever the marks, since `compare` has no row of what only one side has; the benchmarks are run with nothing else running; a run in which `run` warns that a command was paused is run again; and the noise is measured again, against an entry recorded on the new machine, when the machine changes, and a table's when the table, or a metric of it, is added.
    It adds too that `perfhistory page --check`, which compares no time and needs no extra, is run before a commit and in CI, in a job given no secret, since the check runs the project's blocks, and, with the user's agreement, adds the job to the project's CI where it has one.
 
 ## A worked example

@@ -10,7 +10,7 @@ from perfhistory.errors import PerfhistoryError
 from perfhistory.formats import history_value, scaled
 from perfhistory.readers import Warn, read_source
 from perfhistory.records import Metric, Record, Value
-from perfhistory.settings import Settings, Source
+from perfhistory.settings import Settings, Source, key_noise
 
 
 @dataclass(frozen=True)
@@ -49,13 +49,13 @@ def collect(root: Path, settings: Settings, baseline: str, warn: Warn) -> list[R
     ]
     # docs/spec.md, "Collecting", step 6: only once no step before found an error,
     # after every other warning
-    for warning in _measurement_warnings(results, kept, dict(settings.noise)):
+    for warning in _measurement_warnings(results, kept, key_noise(settings)):
         warn(warning)
     return results
 
 
 def sections(settings: Settings) -> dict[str, str]:
-    """The section of each key that a row of the settings stands for, each key once.
+    """The section of each key that a table of the settings stands for, each key once.
 
     A key's section is the id of the table that lists it, and the keys are in the order of
     `docs/spec.md`, "Collecting", step 5.
@@ -140,13 +140,14 @@ def _is_whole_count(value: Value) -> bool:
 def _measurement_warnings(
     results: list[Result],
     kept: dict[str, list[tuple[Source, Record]]],
-    noise: dict[str, float],
+    noise: dict[str, dict[str, float]],
 ) -> list[str]:
     """The warnings of the measurements (docs/spec.md, "What a time comes with").
 
     Each record of the results, a key's metric with the source that gave it, is looked at
     for the four problems of the page's table, in the order of the results and of each
-    result's metrics; the records of one problem of one metric make one warning.
+    result's metrics; the records of one problem of one metric make one warning. `noise` is
+    each result's key's noise for each metric, as `key_noise` gives it.
     """
     # one dict for each row of the page's table of problems: each (metric, problem) text met,
     # in the order its first record is met, with the keys of its records
@@ -173,8 +174,11 @@ def _measurement_warnings(
                 elif count < source.min_samples:
                     problem = f"fewer than {source.min_samples} samples"
                     found(fewer_samples, name, problem, result.key)
-            if name in noise and _wider_than_noise(metric, noise[name]):
-                problem = f"an interval wider than the noise of {history_value(noise[name])}%"
+            # every result's key is one a table stands for (`sections`),
+            # as every key of `key_noise` is
+            limit = noise[result.key].get(name)
+            if limit is not None and _wider_than_noise(metric, limit):
+                problem = f"an interval wider than the noise of {history_value(limit)}%"
                 found(wider_than_noise, name, problem, result.key)
 
     warnings: list[str] = []

@@ -8,7 +8,7 @@ description: Sets a project up to benchmark itself and to record the results ove
 You are setting a project up so that its benchmarks are recorded over time with `perfhistory`, and shown in a page of its docs.
 `perfhistory` does what happens once a measurement exists; the project keeps its own benchmarks, and you write them with the user.
 
-The specification is `docs/spec.md` of <https://github.com/reidswanson/perfhistory>, at the tag the user installed, as <https://github.com/reidswanson/perfhistory/blob/v0.3.1/docs/spec.md>.
+The specification is `docs/spec.md` of <https://github.com/reidswanson/perfhistory>, at the tag the user installed, as <https://github.com/reidswanson/perfhistory/blob/v0.4.0/docs/spec.md>.
 Read the section a step names before you do the step, and take what `perfhistory` does from there, not from this page.
 
 Do these in order.
@@ -35,7 +35,7 @@ Where a step says "ask", ask the user and wait for the answer.
 
    A project that has benchmarks keeps its harness, unless the user agrees to change it.
    The two programs are in the clone this skill is linked from, at `"$(readlink -f ~/.claude/skills/add-benchmarks)/../../examples"`.
-   When that directory does not hold them, as when the skill was copied rather than linked, take them from the tag, at `https://raw.githubusercontent.com/reidswanson/perfhistory/v0.3.1/examples/<name>`.
+   When that directory does not hold them, as when the skill was copied rather than linked, take them from the tag, at `https://raw.githubusercontent.com/reidswanson/perfhistory/v0.4.0/examples/<name>`.
    Each run's files, as a records source's file named by `{id}`, go in a directory that the project's `.gitignore` ignores, such as Rust's `target/`; add the directory to `.gitignore` when it is not.
    Neither pytest-benchmark nor hyperfine makes the directory of the file it writes, and a new clone has no directory that is ignored: where the project's build does not make it, as `cargo` makes `target/`, the first `[[run]]` is `mkdir -p` of it, as `command = "mkdir -p target"`, and it is not made by hand.
    What is committed is `perfhistory.toml`, the history, the page, the images and the artifacts.
@@ -70,6 +70,7 @@ Where a step says "ask", ask the user and wait for the answer.
    `panels = "metrics"` draws a time above its counts, each metric in a panel with a y-axis of its own.
    A `metric` that is a list draws up to three metrics of each line, each with a dash of its own.
    A `band` for each label draws the range each key is expected in, and `record` warns of a point outside it.
+   Ask the user what a band is: where it is a budget, a value to stay under, give the chart `warn = "above"`, so that `record` warns only of a point over it; where it is a floor, a value to stay over, as a rate, give it `warn = "below"`; and where it is a range to stay in, write no `warn`, so that `record` warns of a point on either side.
    Where the user wants the explorer, set `explorer` to a path that the project's `.gitignore` ignores, as `target/benchmarks/index.html`, and tell them that `perfhistory explorer` writes it ("The explorer").
    Where the project has a history of its own from before, a record of its results over time in any form, ask the user whether `perfhistory` takes it up as its history, so that the trends and the charts start at its first entry and not at this one ("The history").
    Such a record is a CSV file, a JSON file, a harness's saved runs, as pytest-benchmark's `.benchmarks/` or criterion's saved baselines, or dated tables or sections of numbers in a page.
@@ -113,11 +114,14 @@ Where a step says "ask", ask the user and wait for the answer.
    Describe that machine under its name where the page says what the entries were measured on.
    If the page has the template's line `Status: **planned**: the first entry is not yet recorded.`, change it as the project's docs write a page's status, or remove it where they have none.
    Then measure the noise, how far two runs of the same code differ here ("Comparing"): ask the user to leave the machine alone, and run `perfhistory run again` and then `perfhistory compare --baseline again`, twice.
-   For each metric with a row in either of the two tables, a time or not, take its largest change in the two, whatever its sign, rounded up to a whole percent, and up to the next one where `compare` printed it as a whole percent, as `+3.0%` is to 4, since its printing to one decimal may hide up to 0.05 of a percent; write it as the metric's `noise` in `perfhistory.toml`, as `noise = { time_ns = 3 }`.
-   Then check it against the intervals with `perfhistory report --baseline again`, which writes nothing: where it warns of an interval wider than the noise, tell the user, and mend it by the run, with more samples, or, if the user agrees, raise the noise to cover it.
+   For each `[[table]]` of the settings, and each metric with a row of one of that table's keys in either of the two tables that `compare` printed, a time or not, take the largest change among those rows in the two, whatever its sign, rounded up to a whole percent, and up to the next one where `compare` printed it as a whole percent, as `+3.0%` is to 4, since its printing to one decimal may hide up to 0.05 of a percent; write it as the metric's noise in that `[[table]]`, as `noise = { time_ns = 3 }`, and write no `noise` at the top level ("The rules").
+   Then look for a row that stands out, for each metric apart, in each `[[table]]` in which three or more rows of its `rows` have a change of the metric: a row's change is the largest of the metric among the keys the row stands for, in the two tables that `compare` printed, whatever its sign.
+   Where one row's change is more than twice that of every other such row of its table, tell the user, with the row's `key`, the metric, its change and the largest of the others'.
+   The user says whether the row gets a `noise` of its own for the metric, which is its change rounded as a table's is, the table's then being taken from its other rows, or the benchmark is looked into as one that is not steady, the table's noise staying as it was measured.
+   Then check the noise against the intervals with `perfhistory report --baseline again`, which writes nothing: where it warns of an interval wider than the noise, tell the user, and mend it by the run, with more samples, or, if the user agrees, raise the noise that the key has for the metric, its row's where its row states one for the metric and its table's otherwise, to cover the interval, the least whole percent that its reach, `(high - low) * 50 / abs(value)`, is not above, or, where the key has a row that states none and its table's other rows' intervals are within the table's noise, give that row a `noise` of its own of that number, and run `perfhistory report --baseline again` again, until it warns of no interval wider than its key's noise, since a warning names the first alone of the keys it stands for.
    A run mended here is not the one the entry and the noise were measured from: run and record again, under its own id, the entry the noise was measured against, which replaces it, here with `perfhistory run baseline` and `perfhistory record baseline "The baseline"`, and measure the noise again.
-   A noise above 5% is told to the user, with what steadies a machine: nothing else running, mains power, and the CPU's frequency held; the user says whether to keep the number, or to mend the machine, and then run and record the baseline again, as above, before the noise is measured again, since a baseline of the machine before its mend would put the mend's change in the noise.
-   Write the noise kept under the page's "Machine", with how it was measured.
+   A noise above 5%, a table's or a row's, is told to the user, with what steadies a machine: nothing else running, mains power, and the CPU's frequency held; the user says whether to keep the number, or to mend the machine, and then run and record the baseline again, as above, before the noise is measured again, since a baseline of the machine before its mend would put the mend's change in the noise.
+   Write each table's noise kept, and each row's, under the page's "Machine", with how it was measured.
    Show the user the page.
 9. **Add the rules** to the project's conventions, where its `CLAUDE.md` or contributing page keeps them:
    - Before a change is committed, `perfhistory run <id>` and then `perfhistory compare --baseline <id>` say whether it moved the numbers, `<id>` being the id it would be recorded as, any id that is no entry's, as `try` is when none is in mind yet.
@@ -132,6 +136,7 @@ Where a step says "ask", ask the user and wait for the answer.
    - The benchmarks are run with nothing else running.
    - A run in which `perfhistory run` warns that a command was paused is run again, and is not compared or recorded.
    - When the machine changes, an entry of the code as it is is recorded on it first, with `perfhistory run <id>` and `perfhistory record <id> "<the new machine>"`, and the noise is then measured again against that entry, as <https://github.com/reidswanson/perfhistory#good-measurements> says: measured against an entry of another machine, it would hold the difference between the two machines.
+   - A `[[table]]` added later, or a metric that a table's keys gain later, has no noise until it is measured: after the entry that adds it is recorded, its noise is measured against that entry, as <https://github.com/reidswanson/perfhistory#good-measurements> says, and written in its `[[table]]` and under the page's "Machine".
 
    Show the user the lines you added.
    Then, where the project has CI, show the user a job for it that installs `uv`, as with `astral-sh/setup-uv`, and anything the blocks run, and then runs the line of the README named above, given no secret; ask, and add it to the project's CI when they agree.
@@ -140,7 +145,7 @@ Where a step says "ask", ask the user and wait for the answer.
 Do not:
 
 - **Benchmark anything the user did not agree to measure** in step 3.
-- **Silence a warning of a measurement** with a `min_samples` or a larger `noise` that the user did not agree to.
+- **Silence a warning of a measurement** with a `min_samples` or a larger `noise`, a table's or a row's, that the user did not agree to.
 - **Run the benchmarks in CI** or record times there: a CI machine's times are noise.
   CI runs `perfhistory page --check`, and nothing else of `perfhistory`.
 - **Write a current result into the page by hand:** each is in a region that `perfhistory` fills, or the page goes stale unseen.

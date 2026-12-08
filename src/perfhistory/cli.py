@@ -34,7 +34,7 @@ from perfhistory.history import (
 )
 from perfhistory.init import init, page_problem
 from perfhistory.page import check_page, fill_page
-from perfhistory.settings import SETTINGS, Settings, load_settings
+from perfhistory.settings import SETTINGS, Settings, key_noise, load_settings
 from perfhistory.tables import render_table
 from perfhistory.trend import stale_trends, trend_cell, write_trends
 
@@ -437,7 +437,7 @@ def _compare(root: str | None, a: str | None, b: str | None, baseline: str | Non
         for result in one.results:
             if result.key not in keys:
                 _warn(f"{result.key} is only in {one.id}")
-    print(compare(entry_a, entry_b, dict(settings.noise)), end="")
+    print(compare(entry_a, entry_b, dict(settings.noise), key_noise(settings)), end="")
 
 
 def _rename(root: str | None, old: str, new: str) -> None:
