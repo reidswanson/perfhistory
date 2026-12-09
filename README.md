@@ -31,6 +31,7 @@ uv tool install --editable .
 ```
 
 With `--editable`, a change in the clone takes effect in every project at once.
+A clone that is worked on turns on the shared hooks once, with `git config core.hooksPath .githooks`; they run `scripts/check`, every check, before a commit or a push to any branch but a piece branch ([Conventions](docs/dev/conventions.md#checks)).
 
 `perfhistory` runs on Linux and macOS, WSL included; Windows itself is not tested.
 

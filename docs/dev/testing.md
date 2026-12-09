@@ -6,7 +6,7 @@ Status: **built**.
 
 `tests/test_<module>.py` tests `src/perfhistory/<module>.py`; `PYTHONWARNDEFAULTENCODING=1 uv run pytest` runs them all.
 The variable makes Python raise `EncodingWarning` at an `open` that names no encoding, and `filterwarnings = ["error"]` makes that warning fail the test: every file the command writes is UTF-8, named so at each `open`, and a locale whose encoding is UTF-8 would otherwise hide one that is not named.
-CI sets it on both of its test steps.
+`scripts/check` sets it on both of its runs of the tests.
 
 | Module | What it holds |
 |---|---|

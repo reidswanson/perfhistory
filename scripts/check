@@ -1,0 +1,30 @@
+#!/bin/sh
+# Runs every check of the repository, whether or not one before it failed, and fails if any did
+# (conventions.md, "Checks").
+
+if [ "$#" -ne 0 ]; then
+    echo "scripts/check takes no arguments" >&2
+    exit 2
+fi
+cd "$(dirname "$0")/.." || exit 2
+
+failed=""
+check() {
+    echo "==> $*"
+    "$@" || failed="$failed
+$*"
+}
+
+check uv lock --check
+check uv run ruff format --check .
+check uv run ruff check .
+check uv run ty check --error-on-warning
+check env PYTHONWARNDEFAULTENCODING=1 uv run pytest
+check uv run rumdl check .
+check env PYTHONWARNDEFAULTENCODING=1 uv run --isolated --python 3.11 pytest
+
+if [ -n "$failed" ]; then
+    echo "checks failed:$failed" >&2
+    exit 1
+fi
+echo "checks passed"

@@ -9,17 +9,20 @@ It is one Python package, `src/perfhistory/`, with the command `perfhistory`.
   The other modules are one part of the specification each, named in `docs/dev/testing.md`.
 - `skills/add-benchmarks/`: the Claude Code skill that sets a project up.
 - `examples/`: programs that turn another harness's results into records, for a project to copy.
+- `scripts/check`: every check, in one script.
+- `.githooks/`: copies of the shared hooks, which `dev-workflow` writes: never edit them here.
 
 ## Commands
 
 Run from the repository's top; `uv` makes the environment from `uv.lock`.
 
-- Test: `PYTHONWARNDEFAULTENCODING=1 uv run pytest`, which makes an `open` that names no encoding fail its test, as CI does
+- Test: `PYTHONWARNDEFAULTENCODING=1 uv run pytest`, which makes an `open` that names no encoding fail its test, as `scripts/check` does
 - Format: `uv run ruff format .`
 - Lint: `uv run ruff check .`
 - Types: `uv run ty check --error-on-warning` (ty 0.0.112, pinned in `pyproject.toml`)
 - Markdown: `uv run rumdl check .` to lint, `uv run rumdl fmt .` to fix (rumdl 0.3.0, pinned in `pyproject.toml`)
 - The command, from the working tree: `uv run perfhistory`
+- Every check, as the hooks run them: `scripts/check`
 
 ## Conventions
 
@@ -37,7 +40,7 @@ What this repository adds:
 - Python lines are at most 100 columns.
 - `rumdl` is pinned in `pyproject.toml` and run as `uv run rumdl`, so it is not installed with `cargo`.
 - Every file the command writes has `\n` line endings, as the repository's own files have, and is UTF-8, named so at each `open`.
-- CI (`.github/workflows/ci.yml`) runs five checks: the format check, the lint, the types, the tests and the Markdown check.
+- `scripts/check` checks that `uv.lock` matches `pyproject.toml`, runs the five checks (the format check, the lint, the types, the tests and the Markdown check), and runs the tests again on Python 3.11, the oldest supported; the shared hooks in `.githooks/` run it before a commit or a push (`git config core.hooksPath .githooks`, once per clone), and CI (`.github/workflows/ci.yml`) runs it while the repository is public.
 - A code comment cites a page by its path and a section's name, as in `docs/spec.md, "Records"`.
 - Readable code comes first: nothing here is a hot path.
 
@@ -62,7 +65,7 @@ What is particular to this repository:
 
 - Tests are in `tests/`, one file for each module, run by `pytest` (`docs/dev/testing.md`).
 - A stub's body is `raise NotImplementedError`.
-- The checks a piece must pass are CI's five, without warning.
+- The checks a piece must pass are those of `scripts/check`, without warning.
 - The mutation tool is `mutmut` (`docs/dev/testing.md`, "Mutation testing").
 - A released tag is never moved: a fix is a new version.
 

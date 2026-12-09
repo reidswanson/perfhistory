@@ -1,0 +1,3 @@
+#!/bin/sh
+# A copy of the shared hook pre-merge-commit at 9f77418df688: never edit it here
+exec "$(dirname "$0")/pre-commit"

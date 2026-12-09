@@ -1,0 +1,57 @@
+#!/bin/sh
+# A copy of the shared hook pre-commit at 9f77418df688: never edit it here
+# Runs the repository's scripts/check before a commit to any branch but a piece branch, and
+# refuses the commit when its tree is not clean or its checks fail. A tree that passed is
+# recorded in the ledger, and is not checked again in this worktree.
+
+# The ledger holds the trees that passed: a tree is in it when one line is its id exactly.
+# A ledger that is not a file that can be read is empty.
+in_ledger() {
+	[ -f "$ledger" ] && [ -r "$ledger" ] && grep -qxF -e "$1" "$ledger"
+}
+
+# An append that fails is silent: the tree is at worst checked again later.
+append_to_ledger() {
+	{ printf '%s\n' "$1" >>"$ledger"; } 2>/dev/null
+}
+
+# Runs the script with git's variables unset, so that the git it runs acts on neither the
+# index of the commit in progress nor its author; they are unset in a subshell, so that the
+# hook's own git commands keep them.
+run_checks() {
+	(
+		unset $(git rev-parse --local-env-vars) GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL \
+			GIT_AUTHOR_DATE GIT_EDITOR GIT_REFLOG_ACTION
+		exec "$script" </dev/null
+	)
+}
+
+ref=$(git symbolic-ref --quiet HEAD) || exit 0
+branch=${ref#refs/heads/}
+case $branch in
+piece/*) exit 0 ;;
+esac
+
+if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+	echo "checks: $branch takes only a commit of a clean tree: stage or stash every change, and remove or ignore every untracked file" >&2
+	exit 1
+fi
+
+tree=$(git write-tree) || exit 1
+ledger=$(git rev-parse --git-path checked-trees) || exit 1
+if in_ledger "$tree"; then
+	exit 0
+fi
+
+script="$(git rev-parse --show-toplevel)/scripts/check"
+if ! [ -f "$script" ] || ! [ -x "$script" ]; then
+	echo "checks: scripts/check is missing or not executable" >&2
+	exit 1
+fi
+if ! run_checks; then
+	echo "checks: the checks failed, so the commit to $branch is refused" >&2
+	exit 1
+fi
+
+append_to_ledger "$tree"
+exit 0

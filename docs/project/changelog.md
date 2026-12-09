@@ -3,7 +3,9 @@
 Status: **record**.
 
 Finished tasks, newest first, under the version that has them.
+A change that leaves the command as it is has no version, and its line has only its date.
 
+- 2026-12-09: The checks are run by `scripts/check`, which the shared hooks in `.githooks/` run before a commit or a push to any branch but a piece branch, once a clone has run `git config core.hooksPath .githooks`; CI is one job that runs the same script, while the repository is public.
 - **0.5.0**, 2026-12-09: `perfhistory noise` measures the noise ([the specification](../spec.md#measuring-the-noise)).
   `perfhistory noise` runs the benchmarks three times, or `--runs N` times, as `perfhistory run` runs them, under the ids `noise-1` to `noise-{N}`, collects each run before the next starts, compares every two of them, and prints each table's `noise`, for pasting into `perfhistory.toml`: for each metric, the largest difference among the table's keys, the least whole percent at which `compare` would mark the change `(within noise)`.
   Before each run it removes what criterion saved before under the run's id, so that a benchmark that no longer runs is not read from an earlier measuring.
