@@ -1,6 +1,6 @@
 # Conventions
 
-<!-- A copy of the shared page conventions.md at 41d5e8ce13dc: never edit it here -->
+<!-- A copy of the shared page conventions.md at 0b27e4c7770e: never edit it here -->
 
 Status: **built**.
 
@@ -25,7 +25,23 @@ Where this repository departs from the page, [exceptions.md](exceptions.md) says
 
 - The repository's checks, which its `CLAUDE.md` lists, pass with warnings as errors on every commit that reaches a feature branch or `main`.
   The section for the repository's language, below, says what they are at least.
-- Where the repository has CI (`.github/workflows/ci.yml`), CI runs them.
+- One script runs them all: `scripts/check`, a POSIX shell script that takes no arguments and may be run from anywhere in the repository.
+  It runs every check, whether or not one before it failed, and prints `==> <command>` before each.
+  It ends with `checks passed` and the status 0 when every check passed, and otherwise with `checks failed:` and each failed command on a line of its own, on standard error, and the status 1.
+- Git's hooks run the script: the repository commits copies of the shared hooks `pre-commit`, `pre-merge-commit` and `pre-push` in `.githooks/`, and each clone turns them on once with `git config core.hooksPath .githooks`.
+  - Before a commit on any branch but a piece branch ([workflow.md](workflow.md#branches-and-commits)), the first two refuse a tree with a change that is not staged or with a file that is not tracked or ignored, so that the checks see what is committed, and then run the script and refuse the commit if it fails.
+    `.gitignore` has `.claude/plans/`, so that a plan is never such a file.
+  - `pre-push` refuses to push to such a branch a commit whose files have not passed the checks in this work tree, and runs them itself when the commit is `HEAD` and nothing in the work tree or the index differs from it.
+  - A clone keeps each tree that passed in `.git/checked-trees`, and a linked worktree in a ledger of its own, so that no tree that passed is checked again in that work tree.
+  - A commit on a piece branch, or on no branch, is not checked, since a step's commit need not pass.
+  - Git runs no hook for a fast-forward merge, a rebase, a cherry-pick or a revert, nor when `git reset` or `git branch -f` moves a branch.
+    A commit that one of these puts on a branch that is checked is refused by `pre-push` where the repository has a remote, and whoever makes one runs `scripts/check` by hand first.
+  - `--no-verify` skips the hooks, and is used only where the user says so.
+  - A repository may keep hooks of its own in `.githooks/`, each under a name that no shared hook has, as `post-commit`, and each named in its `CLAUDE.md`.
+    A shared hook is never replaced or edited: a repository that needs more of one has the shared hook changed, for every repository.
+- Where the repository has CI, it runs the checks only while the repository is public, when GitHub's standard runners are free: its workflow, `.github/workflows/ci.yml`, has one job, which sets up the tools the checks need and runs `scripts/check`, under `if: ${{ !github.event.repository.private }}`.
+  A private repository therefore spends no minutes and has its hooks as its only gate, and making it public turns its CI on.
+- A repository whose checks ran otherwise before it followed this rule is brought to it by a task on its roadmap.
 - No check reads the plans, `.claude/plans/`: they are not in git, and a plan quotes malformed Markdown, other pages' links and sketches of code on purpose.
   `.rumdl.toml` leaves the directory out (`exclude` under `[global]`), and so do the settings of any other tool that would read it, such as `ruff`'s `extend-exclude`.
 

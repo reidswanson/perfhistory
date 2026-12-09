@@ -8,7 +8,7 @@ A finished task moves to [changelog.md](changelog.md) in the same commit as the 
 
 ## Planned
 
-None.
+- **The checks run locally, and CI only while the repository is public** ([Conventions](../dev/conventions.md#checks)): a `scripts/check` that runs every check of `CLAUDE.md` and of CI, in the form of the conventions page; a `hooks = ".githooks"` key in `dev-workflow`'s `consumers.toml`, then `uv run sync.py apply perfhistory` there, and `git config core.hooksPath .githooks` here; CI, where there is one, as one job that runs `scripts/check`; and the docs that say what CI runs.
 
 ## Proposed
 

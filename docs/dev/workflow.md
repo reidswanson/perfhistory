@@ -1,6 +1,6 @@
 # Workflow
 
-<!-- A copy of the shared page workflow.md at c3140b3d1979: never edit it here -->
+<!-- A copy of the shared page workflow.md at 0b27e4c7770e: never edit it here -->
 
 Status: **built**.
 
@@ -337,6 +337,9 @@ The `test-checklist` skill holds the checklist for all of this: a session that w
 - **A feature branch per plan**, off `main`, named for the plan.
   A plan of one piece has none: its piece branch is off `main` and is squashed into `main`.
 - **A branch per piece**, off the feature branch's tip, with one piece open at a time unless two are independent.
+  It is named `piece/<plan>-NN`, where `<plan>` is the name of the plan's directory without its timestamp and `NN` is the piece's number, as in `piece/some-plan-03`, and no other branch's name starts with `piece/`.
+  The hooks of [the conventions](conventions.md#checks) check every commit but those of a piece branch.
+  A piece branch made before the repository followed this rule keeps its name until the repository turns its hooks on, and is renamed then, with `git branch -m`, since the hooks would otherwise check each of its commits.
 - **A commit per step** on the piece branch, for each step that changes the repository.
   These commits need not pass the tests.
   Their messages name the piece and the step, as [Commit messages](#commit-messages) says.
