@@ -1,10 +1,13 @@
 """The command, `perfhistory` (`docs/spec.md`, "The command")."""
 
 import argparse
+import contextlib
+import dataclasses
 import os
 import re
+import shutil
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Final
@@ -33,14 +36,26 @@ from perfhistory.history import (
     with_entry,
 )
 from perfhistory.init import init, page_problem
+from perfhistory.noise import measure, noise_text
 from perfhistory.page import check_page, fill_page
-from perfhistory.settings import SETTINGS, Settings, key_noise, load_settings
+from perfhistory.settings import (
+    SETTINGS,
+    Settings,
+    holds_latest_alone,
+    key_noise,
+    load_settings,
+    without_noise,
+)
 from perfhistory.tables import render_table
 from perfhistory.trend import stale_trends, trend_cell, write_trends
 
 # An entry's id, and the ids that are criterion's own directories (docs/spec.md, "The history").
 ENTRY_ID: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 RESERVED_IDS: Final = ("new", "base", "change", "report")
+
+# docs/spec.md, "The command": the form of `noise`'s `--runs`, one to three ASCII digits;
+# `_check_noise` refuses one below 2
+RUNS: Final = re.compile(r"[0-9]{1,3}")
 
 # The history's form of a date (docs/spec.md, "The history").
 DATE_FORMAT: Final = "%Y-%m-%d %H:%M"
@@ -129,6 +144,20 @@ def _parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParse
     compare.add_argument("b", metavar="B", nargs="?", help="the newer entry")
     compare.add_argument("--baseline", metavar="ID", help="compare the latest entry with this run")
 
+    noise = subparsers.add_parser(
+        "noise", help="measure the noise, from runs it makes or from runs already made"
+    )
+    noise.add_argument(
+        "ids",
+        metavar="ID",
+        nargs="*",
+        help="a run already made: two at least, or none to make the runs",
+    )
+    noise.add_argument("--runs", metavar="N", help="how many runs to make; default: 3")
+    noise.add_argument(
+        "--allow-sleep", action="store_true", help="do not ask the system to stay awake"
+    )
+
     rename = subparsers.add_parser("rename", help="rename a key in the history")
     rename.add_argument("old", metavar="OLD", help="the key's name in the history")
     rename.add_argument("new", metavar="NEW", help="its new name")
@@ -144,6 +173,7 @@ def _parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParse
         "record": record,
         "page": page,
         "compare": compare,
+        "noise": noise,
         "rename": rename,
         "explorer": explorer_parser,
     }
@@ -184,11 +214,36 @@ def _check(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
             parser.error("compare takes two entries or none")
         if args.baseline is not None and args.a is not None:
             parser.error("--baseline takes no A and B")
+    elif command == "noise":
+        _check_noise(parser, args)
     elif command == "rename":
         if not args.new or "\t" in args.new or _has_break(args.new):
             parser.error("a key is text with no tab and no line break")
         if args.new == args.old:
             parser.error("OLD and NEW are the same key")
+
+
+def _check_noise(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Checks `noise`'s arguments, the first fault the usage error, and makes `args.runs` final.
+
+    docs/spec.md, "The command": `args.runs` becomes the `int` of `--runs`, or 3 without it.
+    """
+    ids: list[str] = args.ids
+    if len(ids) == 1:
+        parser.error("noise takes two runs or more, or none")
+    if len(set(ids)) != len(ids):
+        parser.error("noise takes each run once")
+    if ids and args.runs is not None:
+        parser.error("--runs takes no ID")
+    if ids and args.allow_sleep:
+        parser.error("--allow-sleep takes no ID")
+    if args.runs is None:
+        args.runs = 3
+        return
+    # read as a text, so that no `int` takes a digit that is not ASCII, a space or a line feed
+    if RUNS.fullmatch(args.runs) is None or int(args.runs) < 2:
+        parser.error("--runs must be a whole number from 2 to 999")
+    args.runs = int(args.runs)
 
 
 def _history_date(date: datetime) -> str:
@@ -255,6 +310,8 @@ def _dispatch(args: argparse.Namespace) -> None:
         _page(root, args.check)
     elif command == "compare":
         _compare(root, args.a, args.b, args.baseline)
+    elif command == "noise":
+        _noise(root, args.ids, args.runs, args.allow_sleep)
     elif command == "rename":
         _rename(root, args.old, args.new)
     else:
@@ -295,9 +352,10 @@ def _run(root: str | None, entry_id: str, allow_sleep: bool) -> None:
             _run_commands(directory, settings, entry_id)
 
 
-def _run_commands(directory: Path, settings: Settings, entry_id: str) -> None:
+def _run_commands(directory: Path, settings: Settings, entry_id: str) -> bool:
     """Runs each `run` command in order, and then warns of each one that was paused.
 
+    Gives whether one was paused.
     The clocks are read just before each command starts and just after it ends, whatever
     ended it; the pauses' warnings are given whatever ended the loop (`docs/spec.md`,
     "Keeping a run awake").
@@ -318,6 +376,27 @@ def _run_commands(directory: Path, settings: Settings, entry_id: str) -> None:
     finally:
         for warning in warnings:
             _warn(warning)
+    return bool(warnings)
+
+
+def _clear_run(directory: Path, settings: Settings, run_id: str) -> None:
+    """Removes, under each criterion source's path, what its reader would read for a run's id.
+
+    (docs/spec.md, "Measuring the noise".)
+    """
+    for source in settings.sources:
+        if source.reader != "criterion" or source.path is None:
+            continue
+        base = directory / source.path
+        # the reader's error, if any, comes when the run is collected
+        if not base.is_dir():
+            continue
+        # as criterion's reader finds a baseline's files, all found before any is removed
+        found = [file.parent for file in base.rglob("benchmark.json") if file.parent.name == run_id]
+        for found_directory in found:
+            # one of the id may hold another, which the removal of the first took with it
+            if found_directory.is_dir():
+                shutil.rmtree(found_directory)
 
 
 def _report(root: str | None, baseline: str) -> None:
@@ -438,6 +517,77 @@ def _compare(root: str | None, a: str | None, b: str | None, baseline: str | Non
             if result.key not in keys:
                 _warn(f"{result.key} is only in {one.id}")
     print(compare(entry_a, entry_b, dict(settings.noise), key_noise(settings)), end="")
+
+
+def _noise(root: str | None, ids: Sequence[str], runs: int, allow_sleep: bool) -> None:
+    """`noise`: prints the noise measured from runs, which it makes when `ids` is empty.
+
+    `ids` are none, or two or more, each once; `runs` is 2 or more, and read only with no id;
+    `allow_sleep` is False with an id.
+    """
+    directory = _find_root(root)
+    settings = load_settings(directory)
+    given: set[str] = set()
+
+    def warn(text: str) -> None:
+        """Prints a warning of collecting, unless one of the same text was printed before."""
+        if text not in given:
+            given.add(text)
+            _warn(text)
+
+    # docs/spec.md, "Measuring the noise": both forms collect as if no noise were stated
+    unstated = without_noise(settings)
+    measured: list[tuple[str, Sequence[Result]]] = []
+    if ids:
+        # docs/spec.md, "Measuring the noise": such a source is not read in this form
+        for source in settings.sources:
+            if not holds_latest_alone(source):
+                continue
+            origin = (
+                f"the output of {source.command.text}"
+                if source.command is not None
+                else source.path
+            )
+            _warn(
+                f"{origin} holds its latest run alone, and is not measured: "
+                "perfhistory noise with no ID measures it"
+            )
+        read = dataclasses.replace(
+            unstated,
+            sources=tuple(source for source in settings.sources if not holds_latest_alone(source)),
+        )
+        for run_id in ids:
+            measured.append((run_id, _collect_run(directory, read, run_id, warn)))
+    else:
+        if not settings.runs:
+            raise PerfhistoryError(f"{SETTINGS} has no run command")
+        run_ids = [f"noise-{n}" for n in range(1, runs + 1)]
+        # docs/spec.md, "Measuring the noise": one helper for all the runs, looked for only now
+        with contextlib.ExitStack() as stack:
+            if not allow_sleep:
+                stack.enter_context(awake.keep_awake(awake.machine_helper(), _warn))
+            for run_id in run_ids:
+                _clear_run(directory, settings, run_id)
+                if _run_commands(directory, settings, run_id):
+                    raise PerfhistoryError(
+                        f"the run {run_id} was paused; run perfhistory noise again"
+                    )
+                # before the next run, so a source that holds its latest run alone holds this one's
+                measured.append((run_id, _collect_run(directory, unstated, run_id, warn)))
+    result = measure(settings, measured)
+    for text in result.warnings:
+        _warn(text)
+    print(noise_text(result.tables), end="")
+
+
+def _collect_run(
+    directory: Path, settings: Settings, run_id: str, warn: Callable[[str], None]
+) -> list[Result]:
+    """The run `run_id` collected with `settings`, or `no result for the run {ID}` with none."""
+    results = collect(directory, settings, run_id, warn)
+    if not results:
+        raise PerfhistoryError(f"no result for the run {run_id}")
+    return results
 
 
 def _rename(root: str | None, old: str, new: str) -> None:
