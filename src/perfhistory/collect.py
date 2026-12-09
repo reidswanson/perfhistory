@@ -10,7 +10,7 @@ from perfhistory.errors import PerfhistoryError
 from perfhistory.formats import history_value, scaled
 from perfhistory.readers import Warn, read_source
 from perfhistory.records import Metric, Record, Value
-from perfhistory.settings import Settings, Source, key_noise
+from perfhistory.settings import Settings, Source, key_noise, key_places
 
 
 @dataclass(frozen=True)
@@ -60,13 +60,7 @@ def sections(settings: Settings) -> dict[str, str]:
     A key's section is the id of the table that lists it, and the keys are in the order of
     `docs/spec.md`, "Collecting", step 5.
     """
-    found: dict[str, str] = {}
-    for table in settings.tables:
-        for line in table.lines():
-            for key in line.keys:
-                # a pivot table's two columns may show one key, which is listed once
-                found.setdefault(key, table.id)
-    return found
+    return {key: settings.tables[place.table].id for key, place in key_places(settings).items()}
 
 
 def _check(keys: list[str], kept: dict[str, list[tuple[Source, Record]]]) -> dict[str, int | float]:
@@ -189,17 +183,31 @@ def _measurement_warnings(
     return warnings
 
 
+def interval_reach(metric: Metric) -> tuple[float, float] | None:
+    """The two sides of the test of a number's interval against a noise, or None.
+
+    `(above, base)`: the interval reaches further than a noise of `n` percent when
+    `above > n * base` (docs/spec.md, "What a time comes with"). None for a metric that is not
+    looked at: a text, a 0, or a number with no interval.
+    """
+    value = metric.value
+    if isinstance(value, str) or value == 0 or metric.low is None or metric.high is None:
+        return None
+    # docs/spec.md, "What a time comes with": the comparison in floats, after `scaled`; the bounds
+    # are subtracted after the scaling, since their width as written may overflow where neither
+    # bound does
+    value, low, high = scaled(value, metric.low, metric.high)
+    return (high - low) * 50, abs(value)
+
+
 def _wider_than_noise(metric: Metric, noise: float) -> bool:
     """Whether a number's interval reaches further to either side than its metric's noise.
 
     The page's comparison, and not a division, so that a bound of exactly the noise is not
     above it (docs/spec.md, "What a time comes with").
     """
-    value = metric.value
-    if isinstance(value, str) or value == 0 or metric.low is None or metric.high is None:
+    reach = interval_reach(metric)
+    if reach is None:
         return False
-    # docs/spec.md, "What a time comes with": the comparison in floats, after `scaled`; the bounds
-    # are subtracted after the scaling, since their width as written may overflow where neither
-    # bound does
-    value, low, high = scaled(value, metric.low, metric.high)
-    return (high - low) * 50 > noise * abs(value)
+    above, base = reach
+    return above > noise * base

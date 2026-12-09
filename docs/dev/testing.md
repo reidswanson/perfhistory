@@ -13,11 +13,12 @@ CI sets it on both of its test steps.
 | `errors` | `PerfhistoryError` |
 | `formats` | numbers, durations and sizes as text; a key's slug; a value as the history writes it; numbers scaled for a comparison in floats |
 | `records` | the records format, read and written |
-| `settings` | `perfhistory.toml`, read and checked; a table's labels, its panels' titles and its lines; and each key's noise |
+| `settings` | `perfhistory.toml`, read and checked; a table's labels, its panels' titles and its lines; each key's place and its noise; the settings with none stated; and a source that holds its latest run alone |
 | `readers` | criterion's, gungraun's and records' results, read |
-| `collect` | a project's sources, made the results to record |
+| `collect` | a project's sources, made the results to record; and the two sides of the test of an interval against a noise |
 | `history` | the history file, written and read; the artifacts; a file written beside itself, and a run's results as the history would give them |
 | `compare` | the table of what changed between two entries |
+| `noise` | the noise measured from runs, and its text |
 | `tables` | a table's text from results |
 | `page` | the page's regions, filled; a block's command |
 | `trend` | a trend image, and which are written where |
@@ -56,6 +57,9 @@ The results are written to `mutants/`, which git ignores.
 
 A test's id is ASCII with no backslash.
 mutmut runs a mutant's tests by their ids, and pytest escapes any other letter in an id with a backslash, and then cannot select the test by it; mutmut marks such a mutant suspicious and runs none of its tests.
+
+mutmut mutates no decorated function but a `staticmethod` or a `classmethod`, since a decorator runs when its function is defined.
+A function the gate must reach has no decorator: a context manager is made by calling `contextlib.contextmanager` on a plain generator function, as `awake.keep_awake` and `cli._kept_awake` are, and not with the decorator, which would take its body out of the gate with nothing to show it.
 
 A survivor is a gap to close, or is listed in its piece's file with why no test can catch it.
 Two classes need no line for each: a change to a text that `argparse` shows as help, which no test compares ([the specification](../spec.md), "The command"); and a change to what `draw.py` gives matplotlib for an image's look, which no test compares either ([the specification](../spec.md#drawing), "Drawing").

@@ -4,6 +4,17 @@ Status: **record**.
 
 Finished tasks, newest first, under the version that has them.
 
+- **0.5.0**, 2026-12-09: `perfhistory noise` measures the noise ([the specification](../spec.md#measuring-the-noise)).
+  `perfhistory noise` runs the benchmarks three times, or `--runs N` times, as `perfhistory run` runs them, under the ids `noise-1` to `noise-{N}`, collects each run before the next starts, compares every two of them, and prints each table's `noise`, for pasting into `perfhistory.toml`: for each metric, the largest difference among the table's keys, the least whole percent at which `compare` would mark the change `(within noise)`.
+  Before each run it removes what criterion saved before under the run's id, so that a benchmark that no longer runs is not read from an earlier measuring.
+  A run that was paused ends it in an error.
+  `perfhistory noise ID ID [ID ...]` measures from runs already made, for benchmarks too long to run several times at one sitting, and does not read a source that holds its latest run alone, gungraun's or a records source's whose path or command has no `{id}`, which it warns of.
+  A table with no result to compare is printed with `not measured`, and keeps its noise.
+  Where three rows or more of a table changed, and one by more than twice each of the others, that row is printed a `noise` of its own, the table's is taken from the other rows, and the row is warned of.
+  It warns of a key or a metric that a run lacks, of a key that every run lacks, of a change from 0, which has no percent, and, row by row, of an interval wider than the noise it measured, with the percent that would cover it.
+  It reads no history, so a noise is measured before a first entry, on a new machine, and for a table just added.
+  The skill `add-benchmarks` and the README measure the noise with it, where they said how to by hand.
+  Nothing else of the command changes.
 - **0.4.0**, 2026-12-07: a noise for a table or a row, and a band that warns on one side ([the specification](../spec.md#the-rules)).
   A `[[table]]` and a row may each have a `noise`, of the form the top level's has, and a key's noise is its row's, or else its table's, or else the top level's, metric by metric: a row that states `time_ns` keeps its table's `l1_misses`.
   `compare` marks a change `(within noise)` by its key's noise, and the warning of an interval wider than the noise is by its key's too, the keys of two noises warned of apart.

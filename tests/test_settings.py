@@ -26,6 +26,7 @@ from support import (
     changed,
 )
 
+from perfhistory.collect import sections
 from perfhistory.errors import PerfhistoryError
 from perfhistory.settings import (
     Artifact,
@@ -33,13 +34,16 @@ from perfhistory.settings import (
     Chart,
     Column,
     Command,
+    KeyPlace,
     Label,
     Line,
     Row,
     Settings,
     Source,
     Table,
+    holds_latest_alone,
     key_noise,
+    key_places,
     label_key,
     labels,
     line_label,
@@ -47,6 +51,7 @@ from perfhistory.settings import (
     load_settings,
     panel_title,
     read_settings,
+    without_noise,
 )
 
 
@@ -5204,3 +5209,345 @@ def test_each_keys_noise_is_its_own(
     got[changed_key]["time_ns"] = 99.0
     got[changed_key]["other"] = 1.0
     assert list(got[other_key].items()) == expected
+
+
+# The settings of two plain tables, one of them with over, whose keys are, in order, `a`, `b`, `c`,
+# `d/1`, `e/1`, `f/1`, `d/2`, `e/2`, `f/2`.
+M = (
+    HEAD
+    + """
+[[table]]
+id = "fast"
+labels = ["Op"]
+columns = [{ head = "Time", metric = "time_ns" }]
+rows = [
+  { key = "a", label = ["a"] },
+  { key = "b", label = ["b"] },
+  { key = "c", label = ["c"] },
+]
+
+[[table]]
+id = "slow"
+over = ["1", "2"]
+over_head = "N"
+labels = ["Op"]
+columns = [{ head = "Time", metric = "time_ns" }]
+rows = [
+  { key = "d/{}", label = ["d"] },
+  { key = "e/{}", label = ["e"] },
+  { key = "f/{}", label = ["f"] },
+]
+"""
+)
+
+# A pivot table of two columns and two rows.
+PLACES_PIVOT = (
+    HEAD
+    + """
+[[table]]
+id = "p"
+labels = ["Op"]
+columns = [
+  { head = "X", key = "x/{row}", metric = "time_ns" },
+  { head = "Y", key = "y/{row}", metric = "time_ns" },
+]
+rows = [
+  { key = "r", label = ["r"] },
+  { key = "s", label = ["s"] },
+]
+"""
+)
+
+
+def met_again_in_a_later_table() -> Settings:
+    """Settings made by hand, which no file loads as: rows `a` and `b` in `p`, `b` and `c` in `q`.
+
+    docs/spec.md, "The settings": a file with one key in two rows is refused.
+    """
+    loaded = read_settings(
+        HEAD
+        + """
+[[table]]
+id = "p"
+labels = ["Op"]
+columns = [{ head = "Time", metric = "time_ns" }]
+rows = [
+  { key = "a", label = ["a"] },
+  { key = "b", label = ["b"] },
+]
+
+[[table]]
+id = "q"
+labels = ["Op"]
+columns = [{ head = "Time", metric = "time_ns" }]
+rows = [
+  { key = "c", label = ["c"] },
+  { key = "d", label = ["d"] },
+]
+"""
+    )
+    p, q = loaded.tables
+    return replace(loaded, tables=(p, replace(q, rows=(Row("b", ("b",)), Row("c", ("c",))))))
+
+
+def a_table_of_no_key_of_its_own() -> Settings:
+    """Settings made by hand, which no file loads as: `a` and `b` in `p`, `b` in `q`, `e` in `r`.
+
+    `q` stands for no key that `p` has not, so a table that gives no new key is still counted.
+    docs/spec.md, "The settings": a file with one key in two rows is refused.
+    """
+    loaded = read_settings(
+        HEAD
+        + """
+[[table]]
+id = "p"
+labels = ["Op"]
+columns = [{ head = "Time", metric = "time_ns" }]
+rows = [
+  { key = "a", label = ["a"] },
+  { key = "b", label = ["b"] },
+]
+
+[[table]]
+id = "q"
+labels = ["Op"]
+columns = [{ head = "Time", metric = "time_ns" }]
+rows = [
+  { key = "c", label = ["c"] },
+  { key = "d", label = ["d"] },
+]
+
+[[table]]
+id = "r"
+labels = ["Op"]
+columns = [{ head = "Time", metric = "time_ns" }]
+rows = [{ key = "e", label = ["e"] }]
+"""
+    )
+    p, q, r = loaded.tables
+    return replace(loaded, tables=(p, replace(q, rows=(Row("b", ("b",)),)), r))
+
+
+# Each case: its id, the settings, and `key_places` of them, in order.
+KEY_PLACES: list[tuple[str, Settings, list[tuple[str, KeyPlace]]]] = [
+    # the keys of a table with over, over by over, each in its row; a row's place counted in its
+    # own table
+    (
+        "m",
+        read_settings(M),
+        [
+            ("a", KeyPlace(0, 0)),
+            ("b", KeyPlace(0, 1)),
+            ("c", KeyPlace(0, 2)),
+            ("d/1", KeyPlace(1, 0)),
+            ("e/1", KeyPlace(1, 1)),
+            ("f/1", KeyPlace(1, 2)),
+            ("d/2", KeyPlace(1, 0)),
+            ("e/2", KeyPlace(1, 1)),
+            ("f/2", KeyPlace(1, 2)),
+        ],
+    ),
+    # each column's key of a pivot row, in the row's place
+    (
+        "pivot-with-rows",
+        read_settings(PLACES_PIVOT),
+        [
+            ("x/r", KeyPlace(0, 0)),
+            ("y/r", KeyPlace(0, 0)),
+            ("x/s", KeyPlace(0, 1)),
+            ("y/s", KeyPlace(0, 1)),
+        ],
+    ),
+    # a pivot table with no rows: no row's place
+    (
+        "pivot-no-rows",
+        read_settings(
+            HEAD
+            + """
+[[table]]
+id = "p"
+columns = [
+  { head = "X", key = "x", metric = "time_ns" },
+  { head = "Y", key = "y", metric = "time_ns" },
+]
+"""
+        ),
+        [("x", KeyPlace(0, None)), ("y", KeyPlace(0, None))],
+    ),
+    # one key of two columns of a line, once
+    (
+        "one-key-in-two-columns",
+        read_settings(
+            changed(
+                PLACES_PIVOT,
+                (
+                    '{ head = "Y", key = "y/{row}", metric = "time_ns" }',
+                    '{ head = "Instructions", key = "x/{row}", metric = "instructions" }',
+                ),
+            )
+        ),
+        [("x/r", KeyPlace(0, 0)), ("x/s", KeyPlace(0, 1))],
+    ),
+    # a key met again keeps its first place, and `c`'s row is counted in its own table, the row
+    # before it included
+    (
+        "met-again-in-a-later-table",
+        met_again_in_a_later_table(),
+        [("a", KeyPlace(0, 0)), ("b", KeyPlace(0, 1)), ("c", KeyPlace(1, 1))],
+    ),
+    # a table that stands for no key of its own still counts: `e`'s place is in the third table
+    (
+        "a-table-of-no-key-of-its-own",
+        a_table_of_no_key_of_its_own(),
+        [("a", KeyPlace(0, 0)), ("b", KeyPlace(0, 1)), ("e", KeyPlace(2, 0))],
+    ),
+    # two rows that compare equal, of two tables, at another place in each: each key in its own
+    # table's row, counted in that table
+    (
+        "rows-alike-in-two-tables",
+        read_settings(
+            HEAD
+            + """
+[[table]]
+id = "p"
+labels = ["Op"]
+columns = [{ head = "X", key = "x/{row}", metric = "time_ns" }]
+rows = [{ key = "r", label = ["r"] }]
+
+[[table]]
+id = "q"
+labels = ["Op"]
+columns = [{ head = "Time", metric = "time_ns" }]
+rows = [
+  { key = "t", label = ["t"] },
+  { key = "r", label = ["r"] },
+]
+"""
+        ),
+        [("x/r", KeyPlace(0, 0)), ("t", KeyPlace(1, 0)), ("r", KeyPlace(1, 1))],
+    ),
+    ("no-table", replace(read_settings(M), tables=()), []),
+]
+
+
+@pytest.mark.parametrize(
+    ("loaded", "expected"),
+    [case[1:] for case in KEY_PLACES],
+    ids=[case[0] for case in KEY_PLACES],
+)
+def test_key_places(loaded: Settings, expected: list[tuple[str, KeyPlace]]) -> None:
+    # docs/spec.md, "Collecting", step 5: the keys in its order, each once, with its place
+    assert list(key_places(loaded).items()) == expected
+
+
+@pytest.mark.parametrize(
+    "loaded", [case[1] for case in KEY_PLACES], ids=[case[0] for case in KEY_PLACES]
+)
+def test_key_noise_and_sections_follow_key_places(loaded: Settings) -> None:
+    places = key_places(loaded)
+    assert list(key_noise(loaded)) == list(places)
+    assert list(sections(loaded).items()) == [
+        (key, loaded.tables[place.table].id) for key, place in places.items()
+    ]
+
+
+def test_key_places_changes_nothing_given() -> None:
+    given = read_settings(M)
+    key_places(given)
+    assert given == read_settings(M)
+
+
+def test_without_noise_states_none() -> None:
+    # docs/spec.md, "Measuring the noise": none at the top level, in a table or in a row
+    got = without_noise(read_settings(S))
+    assert got.noise == ()
+    assert noises(got) == [(), (), (), (), (), ()]
+    assert in_order(key_noise(got)) == [("a", []), ("b", []), ("c", []), ("d", [])]
+
+
+def test_without_noise_keeps_everything_else() -> None:
+    assert without_noise(read_settings(S)) == read_settings(S_NO_NOISE)
+
+
+def test_without_noise_changes_nothing_given() -> None:
+    given = read_settings(S)
+    without_noise(given)
+    assert given == read_settings(S)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [S_NO_NOISE, changed(SAMPLE, with_explorer("docs/explorer.html")) + CHART],
+    ids=["S with no noise", "the sample with an explorer and a chart"],
+)
+def test_without_noise_of_settings_with_none(text: str) -> None:
+    # the sample has runs, a source of each reader, a hidden table, a pivot table, a block and an
+    # artifact, and here an explorer and a chart, each of which is kept
+    loaded = read_settings(text)
+    assert without_noise(loaded) == loaded
+
+
+def test_without_noise_reaches_every_kind_of_table() -> None:
+    # a pivot table with no rows, and a hidden table whose second row has a noise
+    loaded = read_settings(HEAD + PIVOT_NOISE_NO_ROWS + HIDDEN_NOISE)
+    pivot, hidden = loaded.tables
+    assert without_noise(loaded) == replace(
+        loaded,
+        tables=(
+            replace(pivot, noise=()),
+            replace(hidden, noise=(), rows=(Row("h1", ()), Row("h2", ()))),
+        ),
+    )
+
+
+def settings_of_source(source: str) -> str:
+    """Settings of the one source `source`, the lines of its `[[source]]`, and a hidden table."""
+    return f"""page = "docs/benchmarks.md"
+
+[[source]]
+{source}
+
+[[table]]
+id = "t"
+show = false
+rows = [{{ key = "a" }}]
+"""
+
+
+# docs/spec.md, "Measuring the noise": each case's source, and whether it holds its latest run
+# alone.
+LATEST_ALONE: list[tuple[str, bool]] = [
+    ('reader = "criterion"\npath = "target/criterion"', False),
+    ('reader = "gungraun"\npath = "target/gungraun"', True),
+    # a `key` given, beside the plain case's default one: the `{id}` of a gungraun source's `key`
+    # is the benchmark's, not a baseline
+    (f'reader = "gungraun"\npath = "target/gungraun"\n{GUNGRAUN_KEY}', True),
+    # gungraun replaces no `{id}` of its path: its summary is still that of its latest run
+    ('reader = "gungraun"\npath = "target/gungraun-{id}"', True),
+    ('reader = "records"\npath = "target/memory.tsv"', True),
+    ('reader = "records"\npath = "target/memory-{id}.tsv"', False),
+    ('reader = "records"\npath = "target/{id}/{id}.tsv"', False),
+    # only `{id}` itself, in its case, is replaced: neither another placeholder nor the letters
+    # `id` is one
+    ('reader = "records"\npath = "target/{name}/video-id.tsv"', True),
+    ('reader = "records"\ncommand = "python3 memory.py"', True),
+    ('reader = "records"\ncommand = "python3 memory.py target/memory.json"', True),
+    # only `{id}` itself, in its case, is replaced
+    ('reader = "records"\ncommand = "python3 memory.py --id {ID}"', True),
+    # `{id}` in the last argument, alone and within it; in one of the middle; and in the first
+    ('reader = "records"\ncommand = "python3 memory.py {id}"', False),
+    ('reader = "records"\ncommand = "python3 memory.py target/memory-{id}.json"', False),
+    ('reader = "records"\ncommand = "python3 memory.py {id} --json"', False),
+    ('reader = "records"\ncommand = "{id}/memory"', False),
+    # no `{id}` in the text, but the quotes are removed when it is split, which gives the argument
+    # `{id}`
+    ('reader = "records"\ncommand = "python3 memory.py \'{\'id}"', False),
+]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"), LATEST_ALONE, ids=[s.replace("\n", " ") for s, _ in LATEST_ALONE]
+)
+def test_holds_latest_alone(source: str, expected: bool) -> None:
+    (loaded,) = read_settings(settings_of_source(source)).sources
+    assert holds_latest_alone(loaded) is expected
