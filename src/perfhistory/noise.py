@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Final
 
-from perfhistory.collect import Result
+from perfhistory.collect import Result, interval_reach
 from perfhistory.formats import scaled, value_field
 from perfhistory.history import as_recorded
 from perfhistory.records import Metric
-from perfhistory.settings import Settings, Table
+from perfhistory.settings import KeyPlace, Settings, Table, key_places
 
 LIMIT: Final = 2**53
 
@@ -64,12 +64,14 @@ def _least_percent(above: float, base: float) -> int | None:
     """The least whole `n` of 1 to `LIMIT` for which `above <= float(n) * base`, or None.
 
     The test of a difference, and of an interval that a noise covers (docs/spec.md, "Measuring
-    the noise"), each given its numbers already scaled.
+    the noise"), each given its two sides as `difference` and `interval_reach` find them.
     """
     if above > float(LIMIT) * base:
         return None
-    # The test holds for every n above one for which it holds, so a binary search finds the
-    # least: it holds at `high`, and does not below `least`.
+    # docs/spec.md, "Measuring the noise": the test holds for every n above one for which it
+    # holds, so a binary search finds the least: it holds at `high`, and does not below `least`.
+    # `ceil(above / base)` is not used, since the division rounds: 3 to 0.8 is 276, where the
+    # division gives exactly 275.0 and the test does not hold at 275.
     least, high = 1, LIMIT
     while least < high:
         middle = (least + high) // 2
@@ -78,14 +80,6 @@ def _least_percent(above: float, base: float) -> int | None:
         else:
             least = middle + 1
     return high
-
-
-@dataclass(frozen=True)
-class _Place:
-    """Where a key stands in the settings: its table's place, and its row's, if it has a row."""
-
-    table: int
-    row: int | None  # None in a pivot table with no rows
 
 
 # A run's value of a key's metric: the run's place among the runs, and the metric as recorded.
@@ -98,7 +92,7 @@ def measure(settings: Settings, runs: Sequence[tuple[str, Sequence[Result]]]) ->
     docs/spec.md, "Measuring the noise": each table's noise and each row's, and the warnings
     that follow those of collecting.
     """
-    places = _places(settings)
+    places = key_places(settings)
     ids = [run_id for run_id, _ in runs]
     # each run's results by their key, as reading the history would give them; a result whose
     # key no line stands for is passed over
@@ -119,7 +113,7 @@ def measure(settings: Settings, runs: Sequence[tuple[str, Sequence[Result]]]) ->
 
     tables = []
     # each row's noise of each metric, by the row's place, for the fourth kind of warning
-    row_noise: dict[_Place, dict[str, int]] = {}
+    row_noise: dict[KeyPlace, dict[str, int]] = {}
     for index, table in enumerate(settings.tables):
         measured = any(
             len(values[(key, name)]) >= 2 for key in keys_of[index] for name in orders[index]
@@ -133,7 +127,7 @@ def measure(settings: Settings, runs: Sequence[tuple[str, Sequence[Result]]]) ->
                 measured,
             )
         )
-        row_noise |= {_Place(index, row): dict(found) for row, found in rows.items()}
+        row_noise |= {KeyPlace(index, row): dict(found) for row, found in rows.items()}
 
     warnings = [
         *_lacked(places, ids, recorded, orders, tables),
@@ -142,26 +136,6 @@ def measure(settings: Settings, runs: Sequence[tuple[str, Sequence[Result]]]) ->
         *_wider(settings, places, runs, tables, row_noise),
     ]
     return Measured(tuple(tables), tuple(warnings))
-
-
-def _places(settings: Settings) -> dict[str, _Place]:
-    """Each key that a line stands for, in the order of the results, with its place.
-
-    A key met again is passed over, as `key_noise` passes it over (docs/spec.md, "Measuring the
-    noise").
-    """
-    places: dict[str, _Place] = {}
-    for index, table in enumerate(settings.tables):
-        for line in table.lines():
-            # the row by its place, found by identity: two rows that compare equal are two rows
-            row = (
-                None
-                if line.row is None
-                else next(i for i, row in enumerate(table.rows) if row is line.row)
-            )
-            for key in line.keys:
-                places.setdefault(key, _Place(index, row))
-    return places
 
 
 def _order_met(keys: Sequence[str], recorded: Sequence[dict[str, Result]]) -> list[str]:
@@ -216,7 +190,7 @@ def _key_difference(values: Sequence[_Value]) -> int | None:
 def _table_noise(
     table: Table,
     keys: Sequence[str],
-    places: dict[str, _Place],
+    places: dict[str, KeyPlace],
     order: Sequence[str],
     differences: dict[tuple[str, str], int | None],
 ) -> tuple[tuple[tuple[str, int], ...], dict[int, tuple[tuple[str, int], ...]]]:
@@ -262,7 +236,7 @@ def _row_that_stands_out(changed: Sequence[int], by_row: Sequence[int]) -> int |
 
 
 def _lacked(
-    places: dict[str, _Place],
+    places: dict[str, KeyPlace],
     ids: Sequence[str],
     recorded: Sequence[dict[str, Result]],
     orders: Sequence[Sequence[str]],
@@ -292,7 +266,7 @@ def _lacked(
 
 
 def _no_percent(
-    places: dict[str, _Place],
+    places: dict[str, KeyPlace],
     ids: Sequence[str],
     orders: Sequence[Sequence[str]],
     values: dict[tuple[str, str], list[_Value]],
@@ -335,10 +309,10 @@ def _standing_out(tables: Sequence[TableNoise], orders: Sequence[Sequence[str]])
 
 def _wider(
     settings: Settings,
-    places: dict[str, _Place],
+    places: dict[str, KeyPlace],
     runs: Sequence[tuple[str, Sequence[Result]]],
     tables: Sequence[TableNoise],
-    row_noise: dict[_Place, dict[str, int]],
+    row_noise: dict[KeyPlace, dict[str, int]],
 ) -> list[str]:
     """The fourth kind of warning, an interval wider than the noise measured.
 
@@ -346,8 +320,8 @@ def _wider(
     """
     # each group's records, each its key, its run's id and its least cover or None, keyed by the
     # metric and the key's place, in the order met
-    groups: dict[tuple[str, _Place], list[tuple[str, str, int | None]]] = {}
-    noises: dict[tuple[str, _Place], tuple[int, str]] = {}
+    groups: dict[tuple[str, KeyPlace], list[tuple[str, str, int | None]]] = {}
+    noises: dict[tuple[str, KeyPlace], tuple[int, str]] = {}
     for run_id, results in runs:
         for result in results:
             place = places.get(result.key)
@@ -355,18 +329,12 @@ def _wider(
                 continue
             for name, metric in result.metrics.items():
                 found = _noise_of(settings, tables, row_noise, place, name)
-                value = metric.value
-                if (
-                    found is None
-                    or isinstance(value, str)
-                    or value == 0
-                    or metric.low is None
-                    or metric.high is None
-                ):
+                # an interval is tested as "What a time comes with" tests one
+                # (docs/spec.md, "Measuring the noise")
+                reach = interval_reach(metric)
+                if found is None or reach is None:
                     continue
-                # docs/spec.md, "What a time comes with": the comparison in floats, after `scaled`
-                scaled_value, low, high = scaled(value, metric.low, metric.high)
-                above, base = (high - low) * 50, abs(scaled_value)
+                above, base = reach
                 if above > float(found[0]) * base:
                     groups.setdefault((name, place), []).append(
                         (result.key, run_id, _least_percent(above, base))
@@ -394,8 +362,8 @@ def _wider(
 def _noise_of(
     settings: Settings,
     tables: Sequence[TableNoise],
-    row_noise: dict[_Place, dict[str, int]],
-    place: _Place,
+    row_noise: dict[KeyPlace, dict[str, int]],
+    place: KeyPlace,
     name: str,
 ) -> tuple[int, str] | None:
     """The noise measured for a key's metric, with its place as a warning writes it, or None.

@@ -7,7 +7,7 @@ import os
 import re
 import shutil
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Final
@@ -335,6 +335,25 @@ def _init(root: str | None, page: str | None) -> None:
         print(line)
 
 
+def _keep_awake_unless(allow_sleep: bool) -> Generator[None]:
+    """Asks the system not to sleep while its block runs, unless `allow_sleep`.
+
+    With `allow_sleep`, no helper is looked for (docs/spec.md, "Keeping a run awake").
+    `_kept_awake` is the context manager made of it.
+    """
+    if allow_sleep:
+        yield
+        return
+    # docs/spec.md, "Keeping a run awake": one helper for the whole block, looked for only now
+    with awake.keep_awake(awake.machine_helper(), _warn):
+        yield
+
+
+# docs/dev/testing.md, "Mutation testing": made by a call and not by the decorator, so that
+# the gate reaches the body
+_kept_awake: Final = contextlib.contextmanager(_keep_awake_unless)
+
+
 def _run(root: str | None, entry_id: str, allow_sleep: bool) -> None:
     """`run ID`: runs each `run` command in order, in the root, `{id}` replaced by `entry_id`.
 
@@ -344,12 +363,8 @@ def _run(root: str | None, entry_id: str, allow_sleep: bool) -> None:
     settings = load_settings(directory)
     if not settings.runs:
         raise PerfhistoryError(f"{SETTINGS} has no run command")
-    # docs/spec.md, "Keeping a run awake": one helper for the whole run, looked for only now
-    if allow_sleep:
+    with _kept_awake(allow_sleep):
         _run_commands(directory, settings, entry_id)
-    else:
-        with awake.keep_awake(awake.machine_helper(), _warn):
-            _run_commands(directory, settings, entry_id)
 
 
 def _run_commands(directory: Path, settings: Settings, entry_id: str) -> bool:
@@ -540,9 +555,8 @@ def _noise(root: str | None, ids: Sequence[str], runs: int, allow_sleep: bool) -
     measured: list[tuple[str, Sequence[Result]]] = []
     if ids:
         # docs/spec.md, "Measuring the noise": such a source is not read in this form
-        for source in settings.sources:
-            if not holds_latest_alone(source):
-                continue
+        left_out = [source for source in settings.sources if holds_latest_alone(source)]
+        for source in left_out:
             origin = (
                 f"the output of {source.command.text}"
                 if source.command is not None
@@ -554,7 +568,7 @@ def _noise(root: str | None, ids: Sequence[str], runs: int, allow_sleep: bool) -
             )
         read = dataclasses.replace(
             unstated,
-            sources=tuple(source for source in settings.sources if not holds_latest_alone(source)),
+            sources=tuple(source for source in settings.sources if source not in left_out),
         )
         for run_id in ids:
             measured.append((run_id, _collect_run(directory, read, run_id, warn)))
@@ -562,10 +576,8 @@ def _noise(root: str | None, ids: Sequence[str], runs: int, allow_sleep: bool) -
         if not settings.runs:
             raise PerfhistoryError(f"{SETTINGS} has no run command")
         run_ids = [f"noise-{n}" for n in range(1, runs + 1)]
-        # docs/spec.md, "Measuring the noise": one helper for all the runs, looked for only now
-        with contextlib.ExitStack() as stack:
-            if not allow_sleep:
-                stack.enter_context(awake.keep_awake(awake.machine_helper(), _warn))
+        # docs/spec.md, "Measuring the noise": one helper for all the runs
+        with _kept_awake(allow_sleep):
             for run_id in run_ids:
                 _clear_run(directory, settings, run_id)
                 if _run_commands(directory, settings, run_id):

@@ -1,5 +1,6 @@
 """Tests of `collect`, from `docs/spec.md`, "Collecting", and `tests/sample/`."""
 
+import math
 import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -7,7 +8,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from hypothesis import event, given, settings
+from hypothesis import event, example, given, settings
 from hypothesis import strategies as st
 from support import (
     FIRST_TABLE,
@@ -18,7 +19,7 @@ from support import (
     write_criterion_result,
 )
 
-from perfhistory.collect import Result, _wider_than_noise, collect, sections
+from perfhistory.collect import Result, _wider_than_noise, collect, interval_reach, sections
 from perfhistory.errors import PerfhistoryError
 from perfhistory.formats import history_value
 from perfhistory.records import Metric, Value
@@ -887,6 +888,99 @@ def test_the_project_m_changed(
 )
 def test_wider_than_noise(metric: Metric, noise: float, expected: bool) -> None:
     assert _wider_than_noise(metric, noise) is expected
+
+
+@pytest.mark.parametrize(
+    ("metric", "expected"),
+    [
+        (Metric("fast"), None),
+        (Metric(0, -1, 1), None),
+        (Metric(0.0, -1.0, 1.0), None),
+        (Metric(100), None),
+        (Metric(100, 90, None), None),
+        (Metric(100, None, 110), None),
+        # scaled by 2 ** -7, since 110 is the largest: the value is 100 / 128 and the width
+        # 20 / 128, times 50; each number is exact
+        (Metric(100, 90, 110), (7.8125, 0.78125)),
+        (Metric(100.0, 90.0, 110.0), (7.8125, 0.78125)),
+        # the base is the value's magnitude, and the width is high less low
+        (Metric(-100, -110, -90), (7.8125, 0.78125)),
+        # scaled by 2 ** -3: the value is 4 / 8 and the width 2 / 8, times 50
+        (Metric(4, 3, 5), (12.5, 0.5)),
+        # scaled by 2 ** -1: an interval of no width is still looked at
+        (Metric(1, 1, 1), (0.0, 0.5)),
+    ],
+    ids=[
+        "text",
+        "zero",
+        "zero-float",
+        "no-interval",
+        "no-high",
+        "no-low",
+        "whole",
+        "floats",
+        "negative",
+        "small",
+        "no-width",
+    ],
+)
+def test_interval_reach(metric: Metric, expected: tuple[float, float] | None) -> None:
+    # docs/spec.md, "What a time comes with": the two sides of the test, after `scaled`
+    got = interval_reach(metric)
+    assert got == expected
+    if got is not None:
+        assert all(type(number) is float for number in got)
+
+
+def test_interval_reach_near_the_largest_float() -> None:
+    # the width as written is finite, but the width times 50 is not; the bounds are subtracted
+    # after the scaling, so both sides are finite, and the interval reaches 40 percent
+    got = interval_reach(Metric(1e308, 0.9e308, 1.7e308))
+    assert got is not None
+    above, base = got
+    assert math.isfinite(above)
+    assert math.isfinite(base)
+    assert above > 39 * base
+    assert not above > 41 * base
+
+
+@st.composite
+def reached_metrics(draw: st.DrawFn) -> Metric:
+    """A whole value, negated or not, whose low and high are each drawn apart from it."""
+    value = draw(st.integers(1, 10**6)) * draw(st.sampled_from([1, -1]))
+    low = value - draw(st.integers(0, 10**6))
+    high = value + draw(st.integers(0, 10**6))
+    return Metric(value, low, high)
+
+
+# Two ties, exact after the scaling by 2 ** -7: 100 / 128 against 1 * 100 / 128, and 150 / 128
+# against 1.5 * 100 / 128, where the interval is not wider; the test asserts that each ties.
+TIES: tuple[dict[str, Any], ...] = (
+    {"metric": Metric(100, 99, 101), "whole": 1, "half": False},
+    {"metric": Metric(100, 99, 102), "whole": 1, "half": True},
+)
+
+
+@settings(max_examples=500)
+@example(**TIES[0])
+@example(**TIES[1])
+@given(
+    metric=reached_metrics(),
+    whole=st.integers(1, 200),
+    half=st.booleans(),
+)
+def test_wider_than_noise_is_the_test_of_interval_reach(
+    metric: Metric, whole: int, half: bool
+) -> None:
+    noise = float(whole) + (0.5 if half else 0.0)
+    reach = interval_reach(metric)
+    assert reach is not None
+    above, base = reach
+    if {"metric": metric, "whole": whole, "half": half} in TIES:
+        assert above == noise * base
+    wider = above > noise * base
+    event(f"wider: {wider}")
+    assert _wider_than_noise(metric, noise) is wider
 
 
 def test_samples_is_not_divided(tmp_path: Path) -> None:

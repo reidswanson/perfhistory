@@ -333,10 +333,32 @@ def load_settings(root: Path) -> Settings:
     return read_settings(text)
 
 
-# The labels, the panels' titles and the lines (docs/spec.md, "Charts", "The view"): the one
-# place that makes them, for the checks of a chart here and for `charts.view`. Given a `panels`
-# that the table can't have, as "columns" of a plain table, the three that take one may fail in
-# any way; none is given "metrics", which is no part of a label.
+@dataclass(frozen=True)
+class KeyPlace:
+    """Where a key stands in the settings: its table's place, and its row's, if it has a row."""
+
+    table: int  # the place of its table in the settings' `tables`
+    row: int | None  # its row's place in the table's `rows`; None in a pivot table with no rows
+
+
+def key_places(settings: Settings) -> dict[str, KeyPlace]:
+    """Each key that a table of the settings stands for, once, with its place.
+
+    The keys are in the order of docs/spec.md, "Collecting", step 5, and a key met again keeps
+    the place of the first line to stand for it.
+    """
+    places: dict[str, KeyPlace] = {}
+    for index, table in enumerate(settings.tables):
+        for line in table.lines():
+            # the row by its place, found by identity: two rows that compare equal are two rows
+            row = (
+                None
+                if line.row is None
+                else next(i for i, other in enumerate(table.rows) if other is line.row)
+            )
+            for key in line.keys:
+                places.setdefault(key, KeyPlace(index, row))
+    return places
 
 
 def key_noise(settings: Settings) -> dict[str, dict[str, float]]:
@@ -347,13 +369,10 @@ def key_noise(settings: Settings) -> dict[str, dict[str, float]]:
     """
     top = dict(settings.noise)
     noise: dict[str, dict[str, float]] = {}
-    for table in settings.tables:
-        for line in table.lines():
-            for key in line.keys:
-                # a key met again keeps the noise of the first line to stand for it
-                if key not in noise:
-                    row = dict(line.row.noise) if line.row is not None else {}
-                    noise[key] = top | dict(table.noise) | row
+    for key, place in key_places(settings).items():
+        table = settings.tables[place.table]
+        row = dict(table.rows[place.row].noise) if place.row is not None else {}
+        noise[key] = top | dict(table.noise) | row
     return noise
 
 
@@ -386,6 +405,12 @@ def holds_latest_alone(source: Source) -> bool:
         return not any("{id}" in argument for argument in source.command.arguments)
     assert source.path is not None
     return "{id}" not in source.path
+
+
+# The labels, the panels' titles and the lines (docs/spec.md, "Charts", "The view"): the one
+# place that makes them, for the checks of a chart here and for `charts.view`. Given a `panels`
+# that the table can't have, as "columns" of a plain table, the three that take one may fail in
+# any way; none is given "metrics", which is no part of a label.
 
 
 def labels(table: Table, x: str) -> tuple[Label, ...]:
