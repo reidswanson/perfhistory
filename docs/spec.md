@@ -991,6 +991,7 @@ A command that fails is `run`'s error, after the warnings of that run's pauses, 
 Where a `run` command fails on this machine, as gungraun's does on one with no `valgrind`, the runs are made with `perfhistory run ID`, each of which saves what the commands before the failing one measured, and are measured by their ids, in the second form.
 A run with a command that was paused is the error `the run {ID} was paused; run perfhistory noise again`, after the warnings of its pauses: a paused run is not collected and nothing is measured from it, and no run is made after it.
 Each run is collected as soon as its commands have run, and before the next run starts, so that a source which holds its latest run alone, below, is read while what it holds is that run's.
+A records source's `command` is run then, as part of collecting: the system is still asked not to sleep, but the command is not looked at for a pause, as no command of a source is ([Keeping a run awake](#keeping-a-run-awake)).
 What the `run` commands write goes where `run` sends it, their standard output among it, so it stands before the lines that `noise` prints.
 
 **With two `ID`s or more,** it makes no run and asks nothing of the system: each `ID` is a run that `perfhistory run ID` made, and they are collected in the order given.
@@ -1019,7 +1020,7 @@ A run with no result is the error `no result for the run {ID}`, found as soon as
 - **A row's difference** of a metric is the largest of the differences of those of its keys that have one, the keys being those it stands for with every text of `over`, and 0 when none of them has one; a row has **changed** in the metric when that is above 0.
   A key's row and its table are those of [The rules](#the-rules).
 - **A row stands out** in a metric when three or more rows of its table have changed in it, and its difference is more than twice that of each other row that has.
-  At most one row of a table does.
+  In each metric, at most one row of a table does.
 - **A table's noise** of a metric is the largest of the differences of its keys, but for the keys of a row that stands out in the metric; a table has none when no such key has a difference above 0.
   **A row's noise** of a metric is its difference, and only a row that stands out in the metric has one.
 
@@ -1200,7 +1201,7 @@ For `record`:
 A machine that goes to sleep while a benchmark runs pauses it, and the benchmark shows a wider interval and no other sign.
 So `run` asks the system not to sleep while its commands run, and warns of a command that was paused all the same.
 Neither stops a command, changes what a command is given, or changes the status `run` exits with: each fault here is a warning.
-`noise` with no `ID` does both as `run` does, with one helper for all its runs, and ends in an error after a run that was paused ([Measuring the noise](#measuring-the-noise)).
+`noise` with no `ID` does both as `run` does, with one helper for all its runs, and ends in an error after a run that was paused; a records source's `command`, run as each run is collected, is kept awake but not looked at for a pause ([Measuring the noise](#measuring-the-noise)).
 No other command does either: `report`, `record`, `compare --baseline` and `noise` with `ID`s run a records source's command as before.
 
 **The helper.**
