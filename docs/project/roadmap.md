@@ -8,7 +8,7 @@ A finished task moves to [changelog.md](changelog.md) in the same commit as the 
 
 ## Planned
 
-None.
+- **An upgrade path for a project,** in the skill `add-benchmarks`: a page of what each version asks of a project set up before it, each item with a test of where it applies, and a second list of the skill's steps that does them with the user, where a project set up for an older version now has the changelog alone to go by.
 
 ## Proposed
 
