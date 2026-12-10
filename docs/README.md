@@ -3,6 +3,7 @@
 Status: **built**.
 
 - [The specification](spec.md): the settings, the formats and the command.
+- [Upgrading a project](upgrading.md): what a project set up for an older version changes, version by version.
 - [Workflow](dev/workflow.md): plans, the test-first cycle, and branches and commits.
 - [Conventions](dev/conventions.md): the conventions shared by the maintainer's projects.
 - [Exceptions](dev/exceptions.md): where this repository departs from the shared workflow and conventions.
