@@ -305,11 +305,18 @@ def test_each_tag_the_docs_name_is_the_version() -> None:
         text = (top / page).read_text(encoding="utf-8")
         tags = re.findall(r"perfhistory(?:@|/blob/|/)(v[0-9][0-9A-Za-z.]*)", text)
         assert tags == [tag] * count, page
-    # the versions that the upgrade's step 2 gives as examples
-    examples = {"v0.4.0", "0.4.0", "0.1.1"}
+    # the oldest version with a section of the upgrading page, which the upgrade's step 2 names
+    oldest = {"0.1.1"}
     text = (top / "skills/add-benchmarks/SKILL.md").read_text(encoding="utf-8")
     named = set(re.findall(r"v?[0-9]+\.[0-9]+\.[0-9]+", text))
-    assert named - examples == {tag, version("perfhistory")}
+    assert named - oldest == {tag, version("perfhistory")}
+    # a release adds its section to the upgrading page, as its newest
+    lines = (top / "docs/upgrading.md").read_text(encoding="utf-8").splitlines()
+    sections = [line for line in lines if line.startswith("### ")]
+    assert sections[:1] == [f"### {version('perfhistory')}"]
+    # the spec names the version it is of
+    lines = (top / "docs/spec.md").read_text(encoding="utf-8").splitlines()
+    assert f"This page says what version {version('perfhistory')} does, exactly." in lines
 
 
 def test_version(
