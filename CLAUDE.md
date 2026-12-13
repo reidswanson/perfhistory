@@ -57,6 +57,7 @@ What this repository adds:
 - `docs/project/decisions.md`: choices with significant alternatives, newest first.
 - `docs/upgrading.md`: what a project set up for an older version changes, version by version.
   The piece that sets a new version adds its section there, in the page's form: each Must and each May, or `No item:` with its reason.
+  A change to its "Moving to a newer version" is made in the skill's "Upgrading a project" too, where the two say the same, and a change to that list in the page.
 - `.claude/plans/`: plans, one directory each, laid out and edited as `docs/dev/workflow.md`, "Plans", says.
   A plan's `design.md` gives exact function signatures with their types, dataclass definitions, and each error's condition and message.
 

@@ -23,17 +23,21 @@ What a project that uses `perfhistory` changes when it moves to a newer version.
 3. **Do each Must that applies,** of every version up to the version installed, the oldest version first, whatever step 2 found: each item says how to tell whether it applies, and a project whose tags were moved by hand may have left one undone.
 4. **Run `perfhistory page --check`,** which writes nothing.
    An error of the settings is a Must that is not done yet.
-   Where a Must changed a source or its program, then run the benchmarks once, with `perfhistory run <id>`, under an id that is no entry's, and `perfhistory compare --baseline <id>`, which records nothing: where the source gives what it gave, each key of the latest entry has a row, and no warning names a key that only one of the two has.
+   Where a Must changed a source or its program, then run the benchmarks once, with `perfhistory run <id>`, under an id that is no entry's, and `perfhistory compare --baseline <id>`, which records nothing: where the source gives what it gave, each key of the latest entry has a row, and no warning names a key that only one of the two has, but for a benchmark that the project added or removed since that entry.
    Where the check says that the page or an image is stale, run `perfhistory page`: a page is what one version of `perfhistory` draws.
    Read the diff of the page against the page before the upgrade, whatever drew it: a Must's `perfhistory rename` fills the page as `perfhistory page` does.
    An upgrade records nothing, so a number that the page shows differently is a format that changed, or a fault.
-   `perfhistory page` removes no image, whether or not it ran, so one that the page no longer names is removed by hand: under the settings' `images`, and, where the settings name neither `images` nor `trends`, in the directory `trend` beside the page, where the default was before 0.2.0.
+   `perfhistory page` removes no image, whether or not it ran, so one that the page no longer names is removed by hand: under `images`, the settings' or by default the directory `images` beside the page, and, where the settings name neither `images` nor `trends`, in the directory `trend` beside it too, where the default was before 0.2.0.
    The page names an image by its path from the page, as `trend/<name>` before 0.2.0, and that path is what is looked for: the images drawn under `images` that replace the old ones have the same names.
 5. **Take or leave each May that applies,** of each version after the project's, up to the version installed, the oldest version first.
-   A May whose test is a warning of `perfhistory report --baseline <id>` is tested by a run, as the one of step 4, or as the last of a measuring of the noise: with no run, it is not tested.
+   A May whose test is a warning of `perfhistory report --baseline <id>` is tested by a run, as the one of step 4, or as the last of a measuring of the noise, which is then the first May done: with no run, it is not tested.
+   Where a May that changes a benchmark or a source is taken after this upgrade's measuring of the noise, measure the noise again when it is done: the noise measured before it is of the benchmarks as they were.
+   Where the measuring of the noise asks that an entry be recorded again, record one of the code as it now is, under an id that is no entry's, and replace none: an entry from before the upgrade keeps what it was measured from.
    A May that changes a benchmark or a source is a change of the project as any other, and records an entry where the project's rules ask for one, as where it adds a metric.
+   Where the project's conventions say how a thing is done that a May taken changes, as a noise worked out by hand, change them with it.
 6. **Change each version that step 2 found** to the version installed: a tag to its tag, the version with no `v` to the version, a commit to the commit of that tag, which `git ls-remote https://github.com/reidswanson/perfhistory 'refs/tags/<tag>^{}'` gives, and a link to that tag.
    A dated record, as an entry of the project's changelog or of its decisions, or of the page's History, keeps its text.
+   A line that installs or runs `perfhistory` from its repository with no tag, as `uvx --from git+https://github.com/reidswanson/perfhistory perfhistory page --check`, names no version for step 2 to find, and runs `main`: give it the version's tag.
 
 The skill `add-benchmarks` does these with the user, when asked to upgrade a project ([the specification](spec.md#the-skill)).
 
@@ -52,14 +56,14 @@ A version with no item asks nothing of a project.
 
 - **May: the conventions name the version.**
   Applies: where no line of the project's conventions names the tag it is set up for.
-  Do: add a line that names the version and its tag, as `v0.5.1`, and says that a newer version is taken up as this page says.
+  Do: add a line that names the version and its tag, as "`perfhistory` 0.4.0, at the tag `v0.4.0`", and says that a newer version is taken up as this page says.
   Step 2 above then finds it.
 
 ### 0.5.0
 
 - **May: the noise measured by `perfhistory noise`.**
   Applies: where the settings state no `noise`, or the page's "Machine" does not say that `perfhistory noise` measured the one they state.
-  Do: measure the noise as [Good measurements](../README.md#good-measurements) says, paste the lines it prints into the settings, in the place of every `noise` stated, and say under the page's "Machine" that `perfhistory noise` measured it.
+  Do: measure the noise as [Good measurements](../README.md#good-measurements) says, paste the lines it prints into the settings, in the place of every `noise` stated, and say under the page's "Machine", which is added where the page has none, that `perfhistory noise` measured it.
   It reads no history and records nothing.
 
 ### 0.4.0
@@ -109,6 +113,7 @@ A version with no item asks nothing of a project.
 - **May: what a time comes with.**
   Applies: where `perfhistory report --baseline <id>`, after a run, warns of a time with no interval, no `samples`, or fewer than ten ([the specification](spec.md#what-a-time-comes-with)).
   Do: give the harness its warm-up and its ten samples, as [Good measurements](../README.md#good-measurements) says; a time that can only be taken once gets a source with `min_samples = 1`.
+  A criterion source gives `samples` since this version, with no change to the project: no entry is recorded for it, and the next entry recorded has it.
 - **May: charts, and the explorer.**
   Applies: where the settings have no `[[chart]]` or no `explorer`; a question for the user: whether the project wants the one it lacks.
   Do: install the extra `perfhistory[charts]`, and add a `[[chart]]` or the setting `explorer`, as [Charts and the explorer](../README.md#charts-and-the-explorer) says.
