@@ -25,8 +25,10 @@ What a project that uses `perfhistory` changes when it moves to a newer version.
    An error of the settings is a Must that is not done yet.
    Where a Must changed a source or its program, then run the benchmarks once, with `perfhistory run <id>`, under an id that is no entry's, and `perfhistory compare --baseline <id>`, which records nothing: where the source gives what it gave, each key of the latest entry has a row, and no warning names a key that only one of the two has.
    Where the check says that the page or an image is stale, run `perfhistory page`: a page is what one version of `perfhistory` draws.
-   Read the diff: an upgrade records nothing, so a number that the page shows differently is a format that changed, or a fault.
-   `perfhistory page` removes no image, so one that the page no longer names is removed by hand: under the settings' `images`, and, where the settings name neither `images` nor `trends`, in the directory `trend` beside the page, where the default was before 0.2.0.
+   Read the diff of the page against the page before the upgrade, whatever drew it: a Must's `perfhistory rename` fills the page as `perfhistory page` does.
+   An upgrade records nothing, so a number that the page shows differently is a format that changed, or a fault.
+   `perfhistory page` removes no image, whether or not it ran, so one that the page no longer names is removed by hand: under the settings' `images`, and, where the settings name neither `images` nor `trends`, in the directory `trend` beside the page, where the default was before 0.2.0.
+   The page names an image by its path from the page, as `trend/<name>` before 0.2.0, and that path is what is looked for: the images drawn under `images` that replace the old ones have the same names.
 5. **Take or leave each May that applies,** of each version after the project's, up to the version installed, the oldest version first.
    A May whose test is a warning of `perfhistory report --baseline <id>` is tested by a run, as the one of step 4, or as the last of a measuring of the noise: with no run, it is not tested.
    A May that changes a benchmark or a source is a change of the project as any other, and records an entry where the project's rules ask for one, as where it adds a metric.
