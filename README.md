@@ -15,13 +15,13 @@ A project keeps its own benchmarks, in whatever harness suits its language.
 Once per machine:
 
 ```sh
-uv tool install git+https://github.com/reidswanson/perfhistory@v0.5.0
+uv tool install git+https://github.com/reidswanson/perfhistory@v0.5.1
 ```
 
 For a project with charts or the explorer, install it with the extra `perfhistory[charts]`, which adds matplotlib and plotly:
 
 ```sh
-uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.5.0"
+uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.5.1"
 ```
 
 To work on `perfhistory` itself, install it from a clone's top instead:
@@ -42,6 +42,13 @@ export PERFHISTORY_MACHINE=desktop
 ```
 
 Without it, or `record`'s `--machine`, an entry is recorded on `unnamed`.
+
+### Upgrading it
+
+Install the newer tag by the same line, which replaces the version installed; `uv tool upgrade` does not, since an install names its tag.
+A project set up for an older version then does what [Upgrading a project](docs/upgrading.md) says of each version since.
+The skill `add-benchmarks` does it with you, when asked to upgrade the project.
+The skill is the clone's: check out the same tag in the clone it is linked from before it is asked.
 
 ### Setting a project up
 
@@ -136,7 +143,7 @@ What no data shows, a warm-up and a steady machine, is the project's to give: th
 ### In a project's CI
 
 ```sh
-uvx --from git+https://github.com/reidswanson/perfhistory@v0.5.0 perfhistory page --check
+uvx --from git+https://github.com/reidswanson/perfhistory@v0.5.1 perfhistory page --check
 ```
 
 It names a tag, since a page is what one version of `perfhistory` draws.

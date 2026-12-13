@@ -1,6 +1,6 @@
 ---
 name: add-benchmarks
-description: Sets a project up to benchmark itself and to record the results over time with perfhistory, in a history file and in a page of its docs that shows them. Use when the user asks to add benchmarks to a project, to track a project's benchmark results, or to bring a project's existing benchmarks and results into perfhistory.
+description: Sets a project up to benchmark itself and to record the results over time with perfhistory, in a history file and in a page of its docs that shows them, and moves a project that is set up to a newer perfhistory. Use when the user asks to add benchmarks to a project, to track a project's benchmark results, to bring a project's existing benchmarks and results into perfhistory, or to upgrade a project that uses perfhistory to a newer version of it.
 ---
 
 # Add benchmarks
@@ -8,8 +8,11 @@ description: Sets a project up to benchmark itself and to record the results ove
 You are setting a project up so that its benchmarks are recorded over time with `perfhistory`, and shown in a page of its docs.
 `perfhistory` does what happens once a measurement exists; the project keeps its own benchmarks, and you write them with the user.
 
-The specification is `docs/spec.md` of <https://github.com/reidswanson/perfhistory>, at the tag the user installed, as <https://github.com/reidswanson/perfhistory/blob/v0.5.0/docs/spec.md>.
+The specification is `docs/spec.md` of <https://github.com/reidswanson/perfhistory>, at the tag the user installed, as <https://github.com/reidswanson/perfhistory/blob/v0.5.1/docs/spec.md>.
 Read the section a step names before you do the step, and take what `perfhistory` does from there, not from this page.
+
+A project that has a `perfhistory.toml` is set up already.
+When the user asks to upgrade such a project, to move it to a newer `perfhistory`, or to take up what a newer version added, do "Upgrading a project", at the end of this page, in the place of the steps below.
 
 Do these in order.
 Where a step says "ask", ask the user and wait for the answer.
@@ -35,7 +38,7 @@ Where a step says "ask", ask the user and wait for the answer.
 
    A project that has benchmarks keeps its harness, unless the user agrees to change it.
    The two programs are in the clone this skill is linked from, at `"$(readlink -f ~/.claude/skills/add-benchmarks)/../../examples"`.
-   When that directory does not hold them, as when the skill was copied rather than linked, take them from the tag, at `https://raw.githubusercontent.com/reidswanson/perfhistory/v0.5.0/examples/<name>`.
+   When that directory does not hold them, as when the skill was copied rather than linked, take them from the tag, at `https://raw.githubusercontent.com/reidswanson/perfhistory/v0.5.1/examples/<name>`.
    Each run's files, as a records source's file named by `{id}`, go in a directory that the project's `.gitignore` ignores, such as Rust's `target/`; add the directory to `.gitignore` when it is not.
    Neither pytest-benchmark nor hyperfine makes the directory of the file it writes, and a new clone has no directory that is ignored: where the project's build does not make it, as `cargo` makes `target/`, the first `[[run]]` is `mkdir -p` of it, as `command = "mkdir -p target"`, and it is not made by hand.
    What is committed is `perfhistory.toml`, the history, the page, the images and the artifacts.
@@ -145,6 +148,7 @@ Where a step says "ask", ask the user and wait for the answer.
    - A run in which `perfhistory run` warns that a command was paused is run again, and is not compared or recorded.
    - When the machine changes, an entry of the code as it is is recorded on it first, with `perfhistory run <id>` and `perfhistory record <id> "<the new machine>"`, so that no comparison holds the difference between the two machines, and the noise is measured again there, with `perfhistory noise`, as <https://github.com/reidswanson/perfhistory#good-measurements> says, or as step 8 says where a `run` command fails there.
    - A `[[table]]` added later, or a metric that a table's keys gain later, has no noise until it is measured: `perfhistory noise`, on the code that has it, as <https://github.com/reidswanson/perfhistory#good-measurements> says, prints its lines, which are pasted as step 8 says and written under the page's "Machine".
+   - The project is set up for `perfhistory` 0.5.1, which is installed at the tag `v0.5.1` by the line of <https://github.com/reidswanson/perfhistory#installing-it>; a newer version is taken up with the skill `add-benchmarks`, when asked to upgrade the project, or as <https://github.com/reidswanson/perfhistory/blob/main/docs/upgrading.md> says, and either changes this line and the tag of the CI's line.
 
    Show the user the lines you added.
    Then, where the project has CI, show the user a job for it that installs `uv`, as with `astral-sh/setup-uv`, and anything the blocks run, and then runs the line of the README named above, given no secret; ask, and add it to the project's CI when they agree.
@@ -161,3 +165,71 @@ Do not:
 - **Change a number of a history taken up from before,** but to convert its unit to the metric's, by a program the user agreed to.
 - **Name an entry `new`, `base`, `change` or `report`:** these are criterion's own names, and `perfhistory` refuses them ("The command").
   The first entry is `baseline`, unless a history from before has one of that id.
+
+## Upgrading a project
+
+You are moving a project that is set up to the version of `perfhistory` that this skill is of, 0.5.1.
+What each version asks of a project is `docs/upgrading.md` of the repository, at that tag: read it in the clone this skill is linked from, at `"$(readlink -f ~/.claude/skills/add-benchmarks)/../../docs/upgrading.md"`, and where that file is not there, as when the skill was copied rather than linked, at <https://github.com/reidswanson/perfhistory/blob/v0.5.1/docs/upgrading.md>.
+Read it first, and take each version's items from there, not from this page: its "Moving to a newer version" is what these steps do with the user.
+"Step 2 above" and the like name a step of the list this page opens with.
+
+Do these in order.
+Where a step says "ask", ask the user and wait for the answer.
+
+1. **Check the version installed:** run `perfhistory --version`.
+   Where it is not found, or prints a version below 0.5.1, show the user the install line of this version, `uv tool install git+https://github.com/reidswanson/perfhistory@v0.5.1`, or, where the project's `perfhistory.toml` has a `[[chart]]` or an `explorer`, `uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.5.1"`, tell them that the line replaces the version installed, and wait until `perfhistory --version` prints 0.5.1.
+   Where it prints a version above 0.5.1, this skill is older than the command: tell the user to bring the clone that the skill is linked from to that version's tag, and stop.
+   Where the project has a `[[chart]]` or an `explorer`, check that the extra is there, as step 1 above does.
+2. **Find the version the project was set up for,** wherever the project names a version of `perfhistory`: a tag, as `@v0.4.0`, in a line that installs or runs it, as its CI's `page --check` line, or in its conventions; the version with no `v`, beside the name, as "`perfhistory` 0.4.0"; a commit in such a line, as `perfhistory@edb4c61…`, whose version is the tag that `git ls-remote --tags https://github.com/reidswanson/perfhistory` lists it under, or, for a commit that is no tag's, the newest tag before it, which `git -C "$(readlink -f ~/.claude/skills/add-benchmarks)/../.." describe --tags --abbrev=0 <commit>` gives in the clone this skill is linked from; and a link into the repository at a tag, as one to `blob/v0.4.0/docs/spec.md`.
+   Where they name more than one version, take the oldest.
+   A dated record, as an entry of the project's changelog or of its decisions, or of the page's History, is read for the version only where nothing else names one, the newest version of those being then taken, and is not changed at step 8.
+   Where they name none, or a commit whose version neither gives, as where the skill was copied or its clone lacks the commit, ask the user; and where the user does not know, read the **May** items of every section of the page, from that of 0.1.1.
+   Where any version that the project names, a dated record's among them, is above 0.5.1, whatever the oldest is, the project is newer than this skill: tell the user to bring the clone that the skill is linked from, and the command, to that version, and stop.
+   Tell the user the two versions, or that the project names none.
+   Where they are the same, say so, and ask whether to read the **May** items of every section all the same, as where the project names no version, for one that the project left.
+3. **Read the project,** as step 2 above does: its `perfhistory.toml`, its page, its history's header, its CI, and the rules of `perfhistory` in its conventions.
+   Then list for the user, version by version, the oldest first, each item of the page that applies to the project, by the item's own `Applies:`, with what doing it would change: each **Must** of every section, whatever version step 2 found, and each **May** of the sections after that version.
+   Items that share a `Do:`, as those of the noise, are listed once, under the newest version.
+   An item whose test needs a run, as a warning that `report` prints, is listed as one to be seen at step 7.
+   An item whose `Do:` is a rule of the conventions is listed as one that step 9 does, and is not asked about.
+   List with them each other rule of step 9 above that the project's conventions lack, which step 9 adds too, so that the user has seen every one before step 4's question.
+   Every **Must** is done; ask which of the other **May** items the project takes, with each question that an `Applies:` has for the user.
+4. **Plan the work** as the project's own workflow says, if it has one, as step 5 above does: an upgrade is a change of the project, and is committed as its changes are.
+   Without one, tell the user the steps below and ask whether to go on.
+5. **Do each Must,** the oldest version first, as its item says, and show the user the diff of each.
+   A program that changes the history changes it with the user's agreement, and changes no value, no id and no date of it.
+   A **Must** records nothing, one that changes a source among them: tell the user that the entries recorded before keep what they hold, and that the next entry recorded has what the source now gives.
+   A `perfhistory rename` fills the page and writes the images as `perfhistory page` does, so the page it draws is read at step 6.
+   Then run `perfhistory page --check`, which writes nothing: an error of the settings is a **Must** that is not done yet, and is mended before anything else.
+   Where a **Must** changed a source or the program of one, ask the user whether to run the benchmarks once, to see that the source gives what it gave: `perfhistory run <id>`, under an id that is no entry's, as `try`, and then `perfhistory compare --baseline <id>`, which records nothing.
+   Each key of the latest entry then has a row, and no warning says that a key is only in one of the two, but for a benchmark that the project added or removed since that entry; a fault is mended in the source, and the run made again.
+   Where the user does not agree, tell them that the next run is the first of the source as it now is.
+6. **Fill the page:** where the check says that the page or an image is stale, run `perfhistory page`, since a page is what one version of `perfhistory` draws.
+   Show the user the diff of the page against the page as it was before the upgrade, whatever drew it, a rename of step 5 among them, and not the diff of `perfhistory page` alone.
+   An upgrade records nothing: where a number that the page shows changed, tell the user, with the diff, and go on only when they agree that it is a format that changed.
+   `perfhistory page` removes no image, whether or not it ran here: list the files under the settings' `images` that the page no longer names, and, where the settings name neither `images` nor `trends`, those of the directory `trend` beside the page, which the page's item of `trends` says was the default, and remove them where the user agrees.
+   The page names an image by its path from the page, as `trend/<name>`, and that path is what is looked for: the files under `images` that replace them have the same names.
+   `perfhistory page --check` then passes.
+7. **Do each May the user took,** the oldest version first, as its item says, by the step above that does the same for a new project: the measuring of the noise of step 8 above, the chart and its band of step 7 above, and the flags of a harness and its first `[[run]]` of step 4 above.
+   Where the page has no "Machine" for the noise to be written under, add the section as step 7 above adds it to a page that `init` kept.
+   Where step 3 listed an item to be seen by a run, see it first, by `perfhistory report --baseline <id>`, which writes nothing: of the run that step 5 made; or, where there is none and the user took the item of the noise, of the last run of its measuring, which is then the first **May** done; or, with neither, of a run that the user agrees to, `perfhistory run <id>`, under an id that is no entry's.
+   Where the report warns as the item says, ask whether the project takes the item, as step 3 asked of the others; where no run is made, tell the user that the item was not tested.
+   Where an item seen by the last run of the noise's measuring is then taken, measure the noise again once the item is done, and paste its lines in the place of the first: the noise measured before it is of the benchmarks as they were.
+   Where step 8 above says to run and record the baseline again, the upgrade records an entry of its own, under an id that is no entry's, and replaces none.
+   A change to a benchmark, a `[[run]]` or a source is read as the rules of step 9 above say, with `perfhistory run <id>` and `perfhistory compare --baseline <id>`, and records an entry where it moved the numbers, or where it added or removed a metric, as `samples`, whatever the marks; nothing else of an upgrade records one.
+8. **Change each version** that step 2 found to this one, the CI's line among them, but for a dated record's: a tag to `v0.5.1`, the version with no `v` to 0.5.1, a commit to that tag's commit, which `git ls-remote https://github.com/reidswanson/perfhistory 'refs/tags/v0.5.1^{}'` gives, and a link to the tag.
+   A line that installs or runs `perfhistory` from its repository with no tag, as a CI's `uvx --from git+https://github.com/reidswanson/perfhistory perfhistory page --check`, runs `main`: give it this version's tag, as step 1's lines have it, where the user agrees.
+   Show the user the lines.
+9. **Bring the project's rules to step 9's,** above: add each rule that the project's conventions lack, a **May**'s among them, as the rule of the version, without asking, since a project that this skill sets up has every one; and change each that says what step 9 above no longer does, as a noise worked out by hand.
+   Where the project has neither a `CLAUDE.md` nor a contributing page, ask the user where the rules go.
+   Keep the project's own wording where it says the same.
+   Show the user the lines you changed.
+   Where the project has CI and no job of it runs `perfhistory page --check`, show the user the job and ask, as step 9 above does.
+
+Do not:
+
+- **Change a value, an id or a date of the history.**
+  A **Must** renames a key or a metric there, and nothing else.
+- **Record an entry for the upgrade itself:** it moves no number.
+- **Do a May the user did not take,** but for a rule of the conventions, which step 9 adds.
+- **Leave a Must untested,** of any version up to 0.5.1: the project's version bounds the **May** items alone.

@@ -7,7 +7,7 @@ A project keeps its own benchmarks, in whatever harness suits its language.
 `perfhistory` reads what they produce, as the project's settings file, `perfhistory.toml`, tells it to; records it in the history under an id; and fills the page's tables from the history.
 What the settings can't say, a program of the project's own says, in any language: a program that prints records feeds the history, and a program that reads records and prints Markdown fills a block of the page.
 
-This page says what version 0.5.0 does, exactly.
+This page says what version 0.5.1 does, exactly.
 The terms it uses:
 
 - **A project:** a repository that uses `perfhistory`.
@@ -1443,8 +1443,8 @@ Next:
 
 ### The skill
 
-The repository's `skills/add-benchmarks/` is a Claude Code skill, `add-benchmarks`, used by linking its directory into `~/.claude/skills/`, for when a user asks to add benchmarks to a project, to track its benchmark results, or to bring its existing benchmarks and results into `perfhistory`.
-Its steps, in order:
+The repository's `skills/add-benchmarks/` is a Claude Code skill, `add-benchmarks`, used by linking its directory into `~/.claude/skills/`, for when a user asks to add benchmarks to a project, to track its benchmark results, to bring its existing benchmarks and results into `perfhistory`, or to upgrade a project that is set up to a newer `perfhistory`.
+Its steps for a project that is not set up, in order:
 
 1. It asks the user whether they want charts or the explorer, and checks that `perfhistory` is installed, with the extra `perfhistory[charts]` when they do.
 2. It reads the project.
@@ -1474,6 +1474,15 @@ Its steps, in order:
    In a project that takes pull requests, the maintainer records the entry after the merge, on the machine the history names.
    A change whose rows are each marked `(within noise)` moved nothing, a change with a row of neither mark moved the numbers, a change with a row marked `(intervals overlap)` and no row of neither mark is run again, under the same id, and moved the numbers only if the second run's `compare --baseline` has a row with neither mark, which is then the run recorded, and a change that adds or removes a benchmark, or a metric of one, records an entry whatever the marks, since `compare` has no row of what only one side has; the benchmarks are run with nothing else running; a run in which `run` warns that a command was paused is run again; and the noise is measured again, with `perfhistory noise`, when the machine changes, once an entry is recorded on the new one, and when a table, or a metric of one, is added.
    It adds too that `perfhistory page --check`, which compares no time and needs no extra, is run before a commit and in CI, in a job given no secret, since the check runs the project's blocks, and, with the user's agreement, adds the job to the project's CI where it has one.
+   It adds too the version the project is set up for, with its tag, and that a newer one is taken up with the skill or as [Upgrading a project](upgrading.md) says.
+
+For a project that is set up, one with a `perfhistory.toml`, the skill has a second list, "Upgrading a project", which does what [Upgrading a project](upgrading.md#moving-to-a-newer-version) says, with the user.
+It checks that the version installed is the skill's, shows the install line where it is older, and stops where it is newer; it finds the version the project was set up for, by a tag, a version with no `v`, a commit or a link that the project names, or asks, and stops where any version that the project names is newer than its own; and it lists each Must of that page that applies to the project, whatever that version, and each May of the versions since that does, by the item's own test, the oldest version first, with each rule of step 9 that the project's conventions lack.
+It plans the work as the project's own workflow says.
+It does each Must, recording nothing for it, and shows the diff of each; it runs `perfhistory page --check`, and, where a Must changed a source and the user agrees, runs the benchmarks once and compares the run with the latest entry, recording nothing; and it fills the page with `perfhistory page` where the check finds it stale, telling the user of a number that the page shows differently, and removes an image that the page no longer names where the user agrees.
+It reads an item whose test needs a run by `perfhistory report --baseline` of that run, of the last run of a measuring of the noise, or of a run that the user agrees to, and tells the user of one left untested.
+It does each May that the user takes, by the step above that does the same for a new project, and records an entry for one where step 9's rules ask for it; it changes each version that the project names, but for a dated record's, and gives the version's tag to a line that installs or runs `perfhistory` with none, where the user agrees; and it brings the rules of the project's conventions to step 9's, adding each that they lack, and, with the user's agreement, the job of `perfhistory page --check` to a CI that has none.
+It changes no value, id or date of the history, and records no entry for the upgrade itself.
 
 ## A worked example
 

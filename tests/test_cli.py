@@ -297,13 +297,19 @@ def paused(command: str, duration: str = "48 min") -> str:
 
 def test_each_tag_the_docs_name_is_the_version() -> None:
     # the README's installs and the skill's links name the release's tag, so that a release
-    # which changes `pyproject.toml` alone leaves none of them behind
+    # which changes `pyproject.toml` alone leaves none of them behind; the skill names the
+    # version with no `v` too, where its upgrade compares it with the version installed
     top = Path(__file__).parent.parent
     tag = f"v{version('perfhistory')}"
-    for page, count in (("README.md", 3), ("skills/add-benchmarks/SKILL.md", 2)):
+    for page, count in (("README.md", 3), ("skills/add-benchmarks/SKILL.md", 5)):
         text = (top / page).read_text(encoding="utf-8")
         tags = re.findall(r"perfhistory(?:@|/blob/|/)(v[0-9][0-9A-Za-z.]*)", text)
         assert tags == [tag] * count, page
+    # the versions that the upgrade's step 2 gives as examples
+    examples = {"v0.4.0", "0.4.0", "0.1.1"}
+    text = (top / "skills/add-benchmarks/SKILL.md").read_text(encoding="utf-8")
+    named = set(re.findall(r"v?[0-9]+\.[0-9]+\.[0-9]+", text))
+    assert named - examples == {tag, version("perfhistory")}
 
 
 def test_version(
