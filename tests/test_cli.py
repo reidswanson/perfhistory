@@ -297,13 +297,26 @@ def paused(command: str, duration: str = "48 min") -> str:
 
 def test_each_tag_the_docs_name_is_the_version() -> None:
     # the README's installs and the skill's links name the release's tag, so that a release
-    # which changes `pyproject.toml` alone leaves none of them behind
+    # which changes `pyproject.toml` alone leaves none of them behind; the skill names the
+    # version with no `v` too, where its upgrade compares it with the version installed
     top = Path(__file__).parent.parent
     tag = f"v{version('perfhistory')}"
-    for page, count in (("README.md", 3), ("skills/add-benchmarks/SKILL.md", 2)):
+    for page, count in (("README.md", 3), ("skills/add-benchmarks/SKILL.md", 5)):
         text = (top / page).read_text(encoding="utf-8")
         tags = re.findall(r"perfhistory(?:@|/blob/|/)(v[0-9][0-9A-Za-z.]*)", text)
         assert tags == [tag] * count, page
+    # the oldest version with a section of the upgrading page, which the upgrade's step 2 names
+    oldest = {"0.1.1"}
+    text = (top / "skills/add-benchmarks/SKILL.md").read_text(encoding="utf-8")
+    named = set(re.findall(r"v?[0-9]+\.[0-9]+\.[0-9]+", text))
+    assert named - oldest == {tag, version("perfhistory")}
+    # a release adds its section to the upgrading page, as its newest
+    lines = (top / "docs/upgrading.md").read_text(encoding="utf-8").splitlines()
+    sections = [line for line in lines if line.startswith("### ")]
+    assert sections[:1] == [f"### {version('perfhistory')}"]
+    # the spec names the version it is of
+    lines = (top / "docs/spec.md").read_text(encoding="utf-8").splitlines()
+    assert f"This page says what version {version('perfhistory')} does, exactly." in lines
 
 
 def test_version(
@@ -1304,7 +1317,7 @@ S_KEYS = ("a", "b", "c", "d")
 NONE_OF_S: dict[str, Triple | None] = dict.fromkeys(S_KEYS)
 
 # The ids of the runs of the form with no `ID`, three of them.
-NOISE_IDS = ("noise-1", "noise-2", "noise-3")
+NOISE_IDS = ("noise_1", "noise_2", "noise_3")
 
 # The `run` command of `R`, the project of the tests of `noise` with no `ID`: `S` with `bench.py`
 # as its one `run` command.
@@ -1764,8 +1777,8 @@ def test_noise_with_ids_reads_no_source_of_the_latest_run(
 # What the form with no `ID` prints of `MADE_RUNS`, first in `test_noise_makes_three_runs`.
 MADE_RUNS_OUT = printed("noise = { time_ns = 4 }", "no noise")
 
-# The runs of `test_noise_makes_three_runs`: `noise-2` and `noise-3` differ by 4%.
-MADE_RUNS = r_runs({"noise-2": {"a": [102, 101, 103]}, "noise-3": {"a": [99, 98, 100]}})
+# The runs of `test_noise_makes_three_runs`: `noise_2` and `noise_3` differ by 4%.
+MADE_RUNS = r_runs({"noise_2": {"a": [102, 101, 103]}, "noise_3": {"a": [99, 98, 100]}})
 
 
 @pytest.mark.usefixtures("no_helper_asked")
@@ -1776,7 +1789,7 @@ def test_noise_makes_three_runs(
     monkeypatch.chdir(tmp_path)
     project_r(tmp_path, MADE_RUNS)
     assert perfhistory(capfd, "noise", "--allow-sleep") == Output(0, MADE_RUNS_OUT, "")
-    assert [saved(tmp_path, "a", run_id) for run_id in (*NOISE_IDS, "noise-4")] == [
+    assert [saved(tmp_path, "a", run_id) for run_id in (*NOISE_IDS, "noise_4")] == [
         True,
         True,
         True,
@@ -1795,10 +1808,10 @@ def test_noise_runs_option(
     assert perfhistory(capfd, "noise", "--runs", "2", "--allow-sleep") == Output(
         0, printed("noise = { time_ns = 2 }", "no noise"), ""
     )
-    assert not saved(two_runs, "a", "noise-3")
+    assert not saved(two_runs, "a", "noise_3")
     # 99 against 110 is 12
     four_runs = tmp_path / "four"
-    project_r(four_runs, MADE_RUNS | r_runs({"noise-4": {"a": [110, 109, 111]}}, ("noise-4",)))
+    project_r(four_runs, MADE_RUNS | r_runs({"noise_4": {"a": [110, 109, 111]}}, ("noise_4",)))
     monkeypatch.chdir(four_runs)
     assert perfhistory(capfd, "noise", "--runs", "4", "--allow-sleep") == Output(
         0, printed("noise = { time_ns = 12 }", "no noise"), ""
@@ -1810,7 +1823,38 @@ def test_noise_runs_option(
     assert perfhistory(capfd, "noise", "--runs", "002", "--allow-sleep") == Output(
         0, printed("noise = { time_ns = 2 }", "no noise"), ""
     )
-    assert not saved(leading_zeros, "a", "noise-3")
+    assert not saved(leading_zeros, "a", "noise_3")
+
+
+# A run command that refuses its id, with status 2, where it holds any character but letters,
+# digits and `_`, as gungraun refuses such a baseline's name; and its `baseline.py`.
+BASELINE_RUN = 'command = "python3 baseline.py {id}"'
+BASELINE = """
+import re, sys
+sys.exit(0 if re.fullmatch(r"[A-Za-z0-9_]+", sys.argv[1]) else 2)
+"""
+
+
+@pytest.mark.usefixtures("no_helper_asked")
+def test_noise_ids_are_a_baseline_gungraun_takes(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a run command which refuses, as gungraun does, a baseline's name with any character but
+    # letters, digits and `_` takes every id of the runs, of one digit and of two; each case a
+    # root of its own, and the runs of `noise_4` and after at `USUAL`, so the noise is still 4%
+    later_ids = tuple(f"noise_{n}" for n in range(4, 13))
+    cases = [
+        ("three", MADE_RUNS, ()),
+        ("twelve", MADE_RUNS | r_runs({}, later_ids), ("--runs", "12")),
+    ]
+    for name, runs, options in cases:
+        root = tmp_path / name
+        project_r(root, runs, run=BASELINE_RUN + "\n\n[[run]]\n" + BENCH_RUN)
+        (root / "baseline.py").write_text(BASELINE, encoding="utf-8")
+        monkeypatch.chdir(root)
+        assert perfhistory(capfd, "noise", *options, "--allow-sleep") == Output(
+            0, MADE_RUNS_OUT, ""
+        ), name
 
 
 @pytest.mark.usefixtures("no_helper_asked")
@@ -1821,14 +1865,19 @@ def test_noise_collects_each_run_before_the_next(
     # give each the same
     monkeypatch.chdir(tmp_path)
     runs = r_runs(
-        {"noise-1": {"counts": 1000}, "noise-2": {"counts": 1010}, "noise-3": {"counts": 1000}}
+        {"noise_1": {"counts": 1000}, "noise_2": {"counts": 1010}, "noise_3": {"counts": 1000}}
     )
     project_r(tmp_path, runs, COUNTS_SOURCE)
     assert perfhistory(capfd, "noise", "--allow-sleep") == Output(
         0, printed("noise = { instructions = 1 }", "no noise"), ""
     )
     # with `ID`s, the source is not read
-    assert perfhistory(capfd, "noise", "noise-1", "noise-2") == Output(
+    assert perfhistory(capfd, "noise", "noise_1", "noise_2") == Output(
+        0, printed("no noise", "no noise"), latest_alone("target/counts.tsv")
+    )
+    # an id that gungraun would refuse is the user's to give: the command refuses none
+    write_runs(tmp_path, {"v0.1-a": {}, "v0.1-b": {}})
+    assert perfhistory(capfd, "noise", "v0.1-a", "v0.1-b") == Output(
         0, printed("no noise", "no noise"), latest_alone("target/counts.tsv")
     )
 
@@ -1836,31 +1885,31 @@ def test_noise_collects_each_run_before_the_next(
 @pytest.mark.parametrize(
     ("runs", "run", "clocks", "paused_id", "saved_ids", "stale_ids"),
     [
-        # `noise-1` has no result, which a run collected before the check would end in
+        # `noise_1` has no result, which a run collected before the check would end in
         (
-            MADE_RUNS | r_runs({"noise-1": NONE_OF_S}, ("noise-1",)),
+            MADE_RUNS | r_runs({"noise_1": NONE_OF_S}, ("noise_1",)),
             BENCH_RUN,
             PAUSED_CLOCKS[:2],
-            "noise-1",
+            "noise_1",
             (),
             (),
         ),
-        # `b` saved under `noise-3` before the command stays: its run is never made
+        # `b` saved under `noise_3` before the command stays: its run is never made
         (
             MADE_RUNS,
             BENCH_RUN,
             PAUSED_CLOCKS[2:] + PAUSED_CLOCKS[:2],
-            "noise-2",
-            ("noise-1", "noise-2"),
-            ("noise-3",),
+            "noise_2",
+            ("noise_1", "noise_2"),
+            ("noise_3",),
         ),
         # the run's first command paused and its second not: the run is paused all the same
         (
             MADE_RUNS,
             BENCH_RUN + '\n\n[[run]]\ncommand = "python3 -c pass"',
             PAUSED_CLOCKS,
-            "noise-1",
-            ("noise-1",),
+            "noise_1",
+            ("noise_1",),
             (),
         ),
     ],
@@ -1913,11 +1962,11 @@ def test_noise_ends_at_a_failing_run_command(
 def test_noise_with_no_run_command(
     tmp_path: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # without `--allow-sleep`, and no helper is looked for; what was saved under `noise-1` is not
+    # without `--allow-sleep`, and no helper is looked for; what was saved under `noise_1` is not
     # removed, the error coming before anything else
     monkeypatch.chdir(tmp_path)
     project_ids(tmp_path, {})
-    write_criterion_result(tmp_path, "a", "noise-1", *USUAL)
+    write_criterion_result(tmp_path, "a", "noise_1", *USUAL)
     before = files(tmp_path)
     assert perfhistory(capfd, "noise") == Output(
         1, "", "error: perfhistory.toml has no run command\n"
@@ -1940,12 +1989,12 @@ def test_noise_of_a_run_made_with_no_result(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     z = {"z": [100, 99, 101]}
-    runs = r_runs({"noise-1": z, "noise-2": dict.fromkeys(S_KEYS) | z})
+    runs = r_runs({"noise_1": z, "noise_2": dict.fromkeys(S_KEYS) | z})
     project_r(tmp_path, runs)
     assert perfhistory(capfd, "noise", "--allow-sleep") == Output(
-        1, "", "warning: skipped z: in no table\nerror: no result for the run noise-2\n"
+        1, "", "warning: skipped z: in no table\nerror: no result for the run noise_2\n"
     )
-    assert not saved(tmp_path, "a", "noise-3")
+    assert not saved(tmp_path, "a", "noise_3")
 
 
 @pytest.mark.usefixtures("no_helper_asked")
@@ -1953,21 +2002,21 @@ def test_noise_makes_runs_without_the_noise_stated(
     tmp_path: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # as `test_noise_does_not_read_the_noise_stated`, in the form that makes the runs; `d` is
-    # left out of `noise-2` and `c` of `noise-3`, so that the warnings name the runs made, in the
+    # left out of `noise_2` and `c` of `noise_3`, so that the warnings name the runs made, in the
     # order made
     monkeypatch.chdir(tmp_path)
     wider = {key: list(triple or ()) for key, triple in WIDER_THAN_STATED.items()}
     changes: dict[str, dict[str, Any]] = {run_id: dict(wider) for run_id in NOISE_IDS}
-    changes["noise-2"]["a"] = [110, 105, 115]
-    changes["noise-2"]["d"] = None
-    changes["noise-3"]["c"] = None
+    changes["noise_2"]["a"] = [110, 105, 115]
+    changes["noise_2"]["d"] = None
+    changes["noise_3"]["c"] = None
     project_r(tmp_path, r_runs(changes, usual=WIDE))
     assert perfhistory(capfd, "noise", "--allow-sleep") == Output(
         0,
         printed("noise = { time_ns = 10 }", "no noise"),
-        "warning: d has no result in noise-2\nwarning: c has no result in noise-3\n",
+        "warning: d has no result in noise_2\nwarning: c has no result in noise_3\n",
     )
-    assert perfhistory(capfd, "report", "--baseline", "noise-1").err == STATED_WARNINGS
+    assert perfhistory(capfd, "report", "--baseline", "noise_1").err == STATED_WARNINGS
 
 
 @pytest.mark.usefixtures("no_helper_asked")
@@ -2018,27 +2067,27 @@ def test_noise_removes_what_criterion_saved_under_a_runs_id(
     (tmp_path / "bench.py").write_text(BENCH_TWO_SOURCES, encoding="utf-8")
     # another id, and one that starts with the run's
     write_criterion_result(tmp_path, "b", "base", *USUAL)
-    write_criterion_result(tmp_path, "b", "noise-10", *USUAL)
+    write_criterion_result(tmp_path, "b", "noise_10", *USUAL)
     # a directory of the id inside another, which the removal of the first takes with it
-    write_criterion_result(tmp_path, "f", "noise-1", *USUAL)
-    write_criterion_result(tmp_path, "f/noise-1", "noise-1", *USUAL)
+    write_criterion_result(tmp_path, "f", "noise_1", *USUAL)
+    write_criterion_result(tmp_path, "f/noise_1", "noise_1", *USUAL)
     # what the second source saved under the id: `e`, which, left, is warned of
-    write_criterion_result(tmp_path, "e", "noise-1", *USUAL)
+    write_criterion_result(tmp_path, "e", "noise_1", *USUAL)
     (tmp_path / "target/other/e").mkdir(parents=True)
-    (tmp_path / "target/criterion/e/noise-1").rename(tmp_path / "target/other/e/noise-1")
+    (tmp_path / "target/criterion/e/noise_1").rename(tmp_path / "target/other/e/noise_1")
     # a `benchmark.json` below a directory of the id, which is not its parent
-    write_criterion_result(tmp_path, "g/noise-1", "new", *USUAL)
+    write_criterion_result(tmp_path, "g/noise_1", "new", *USUAL)
     # a directory of the id with no `benchmark.json`, and one outside the sources' paths
-    notes = tmp_path / "target/criterion/keep/noise-1/notes.txt"
+    notes = tmp_path / "target/criterion/keep/noise_1/notes.txt"
     notes.parent.mkdir(parents=True)
     notes.write_text("keep", encoding="utf-8")
-    outside = tmp_path / "target/noise-1/benchmark.json"
+    outside = tmp_path / "target/noise_1/benchmark.json"
     outside.parent.mkdir(parents=True)
     outside.write_text("{}", encoding="utf-8")
     kept = [
         tmp_path / "target/criterion/b/base/benchmark.json",
-        tmp_path / "target/criterion/b/noise-10/benchmark.json",
-        tmp_path / "target/criterion/g/noise-1/new/benchmark.json",
+        tmp_path / "target/criterion/b/noise_10/benchmark.json",
+        tmp_path / "target/criterion/g/noise_1/new/benchmark.json",
         notes,
         outside,
     ]
@@ -2046,12 +2095,12 @@ def test_noise_removes_what_criterion_saved_under_a_runs_id(
     assert perfhistory(capfd, "noise", "--allow-sleep") == Output(
         0, printed("no noise", "no noise"), ""
     )
-    assert not (tmp_path / "target/criterion/f/noise-1").exists()
-    assert not (tmp_path / "target/other/e/noise-1").exists()
+    assert not (tmp_path / "target/criterion/f/noise_1").exists()
+    assert not (tmp_path / "target/other/e/noise_1").exists()
     # a second time in the same root, from a directory below it: `bench.py` fails at a result
     # already there, and `b`, which no run makes now, would be read from the first time
     no_b: dict[str, dict[str, Any]] = {run_id: {"b": None} for run_id in NOISE_IDS}
-    write_runs_json(tmp_path, r_runs(no_b | {"noise-2": {"a": [102, 101, 103], "b": None}}))
+    write_runs_json(tmp_path, r_runs(no_b | {"noise_2": {"a": [102, 101, 103], "b": None}}))
     monkeypatch.chdir(tmp_path / "target")
     assert perfhistory(capfd, "noise", "--allow-sleep") == Output(
         0,
@@ -2068,9 +2117,9 @@ def test_noise_passes_on_what_the_run_commands_write(
     tmp_path: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # each run's two commands write `out` and `err`, before the lines that `noise` prints; the
-    # warning of collecting `noise-1` is printed when it is given, before `noise-2` is made
+    # warning of collecting `noise_1` is printed when it is given, before `noise_2` is made
     monkeypatch.chdir(tmp_path)
-    runs = MADE_RUNS | r_runs({"noise-1": {"z": [100, 99, 101]}}, ("noise-1",))
+    runs = MADE_RUNS | r_runs({"noise_1": {"z": [100, 99, 101]}}, ("noise_1",))
     project_r(tmp_path, runs, run=BENCH_RUN + "\n\n[[run]]\n" + TERMINAL_RUN)
     assert perfhistory(capfd, "noise", "--runs", "2", "--allow-sleep") == Output(
         0,
@@ -2085,8 +2134,8 @@ def test_noise_passes_on_what_the_run_commands_write(
         # `HELD_RUN` exits with 1, and the command with it, unless the helper has started and
         # not ended: one helper holds through every run
         (HELD_RUN, Output(0, MADE_RUNS_OUT, ""), NOISE_IDS),
-        # `noise-1`'s `bench.py` runs before its `FAILING_RUN`, and no run is made after it
-        (FAILING_RUN, Output(1, "", FAILING_ERROR), ("noise-1",)),
+        # `noise_1`'s `bench.py` runs before its `FAILING_RUN`, and no run is made after it
+        (FAILING_RUN, Output(1, "", FAILING_ERROR), ("noise_1",)),
     ],
     ids=["held", "failing"],
 )
@@ -2117,7 +2166,7 @@ def test_noise_clears_no_source_of_another_reader(
     # it holds no summary, which collecting warns of once for the three runs
     monkeypatch.chdir(tmp_path)
     project_r(tmp_path, MADE_RUNS, GUNGRAUN_SOURCE)
-    kept = tmp_path / "target/gungraun/x/noise-1/benchmark.json"
+    kept = tmp_path / "target/gungraun/x/noise_1/benchmark.json"
     kept.parent.mkdir(parents=True)
     kept.write_text("{}", encoding="utf-8")
     assert perfhistory(capfd, "noise", "--allow-sleep") == Output(
@@ -2152,14 +2201,14 @@ def test_noise_clears_a_criterion_source_after_one_not_cleared(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # docs/spec.md, "Measuring the noise": each criterion source is cleared, whatever comes
-    # before it; `e`, saved under `noise-1` in `target/criterion` and left, is warned of
+    # before it; `e`, saved under `noise_1` in `target/criterion` and left, is warned of
     monkeypatch.chdir(tmp_path)
     project_r(tmp_path, MADE_RUNS)
     change_settings(tmp_path, CRITERION_SOURCE, sources)
     (tmp_path / "bench.py").write_text(bench, encoding="utf-8")
-    write_criterion_result(tmp_path, "e", "noise-1", *USUAL)
+    write_criterion_result(tmp_path, "e", "noise_1", *USUAL)
     assert perfhistory(capfd, "noise", "--allow-sleep") == Output(0, MADE_RUNS_OUT, stderr)
-    assert not (tmp_path / "target/criterion/e/noise-1").exists()
+    assert not (tmp_path / "target/criterion/e/noise_1").exists()
 
 
 # rename

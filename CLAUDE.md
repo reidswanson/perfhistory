@@ -7,7 +7,7 @@ It is one Python package, `src/perfhistory/`, with the command `perfhistory`.
   Tests are written from it, not from the code.
 - `src/perfhistory/cli.py`: the command.
   The other modules are one part of the specification each, named in `docs/dev/testing.md`.
-- `skills/add-benchmarks/`: the Claude Code skill that sets a project up.
+- `skills/add-benchmarks/`: the Claude Code skill that sets a project up, and upgrades one that is.
 - `examples/`: programs that turn another harness's results into records, for a project to copy.
 - `scripts/check`: every check, in one script.
 - `.githooks/`: copies of the shared hooks, which `dev-workflow` writes: never edit them here.
@@ -55,6 +55,9 @@ What this repository adds:
 - `docs/project/roadmap.md`: planned and proposed tasks.
   Move a finished task to `docs/project/changelog.md` in the same commit as the work.
 - `docs/project/decisions.md`: choices with significant alternatives, newest first.
+- `docs/upgrading.md`: what a project set up for an older version changes, version by version.
+  The piece that sets a new version adds its section there, in the page's form: each Must and each May, or `No item:` with its reason.
+  A change to its "Moving to a newer version" is made in the skill's "Upgrading a project" too, where the two say the same, and a change to that list in the page.
 - `.claude/plans/`: plans, one directory each, laid out and edited as `docs/dev/workflow.md`, "Plans", says.
   A plan's `design.md` gives exact function signatures with their types, dataclass definitions, and each error's condition and message.
 

@@ -6,6 +6,35 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-13: the runs of `noise` are `noise_1` and after
+
+- **Decided:** `perfhistory noise`, with no `ID`, makes its runs under `noise_1` to `noise_{N}`, in the place of the `noise-1` and after of the decision of 2026-12-08, which stands in all else ([the specification](../spec.md#measuring-the-noise)).
+- **Why:** gungraun takes a baseline's name of letters, digits and `_` alone, so a project whose gungraun `[[run]]` saves its baseline by `{id}` failed at that command in every run of a measuring, on every machine.
+  The way for a failing command, runs by id, does not read gungraun's source, which holds its latest run alone, so such a project could measure no noise of its counts by any way the docs gave; a trial of the upgrade on a project found it.
+  `_` is the one separator that criterion and gungraun both take.
+  Turned down: an option that names the ids, which every gungraun project would have to know to give, for a fault of the default; and limiting every id that `record` takes to those characters, which would refuse histories that are valid today.
+- **Costs:** a line of a project that names a run of `noise` by its old id reads the last measuring before 0.5.1, with no error: the upgrading page's 0.5.1 has a Must for it.
+  What criterion saved under the old ids stays under `target/` until it is removed by hand.
+
+## 2026-12-10: a project is upgraded by a page of items, which the skill follows
+
+- **Decided:** [Upgrading a project](../upgrading.md) says what a project set up for an older version changes, version by version: each item a Must or a May, with a test of where it applies and what to do.
+  The skill `add-benchmarks` has a second list of steps, for a project that has a `perfhistory.toml`, which does what the page says, with the user.
+  The project's version is found by a tag, a version with no `v`, a commit or a link that the project names, as its CI's line does, and from now on by a line of its conventions that the skill writes.
+  It bounds the Mays alone: every Must is tested on every upgrade, and where a project names no version, every item's own test decides.
+  A dated record of the project keeps its text, and is read for the version only where nothing else names one.
+  A release adds its section to the page.
+- **Why:** a project set up for an older version had only the changelog to go by, which says what each version built and not what a project does about it, and the skill could only set a project up.
+  The items are a page and not part of the skill, since a project is upgraded by hand too, and the skill already takes what the command does from the specification and not from its own text: a release then adds a section, and the skill's steps stay.
+  They are not the changelog's entries, which are a record of what was built, in prose, and are not rewritten.
+  Each item has a test of the project's files, or of what the command prints, and a May may ask its user, since no file of a project states its version: a project that names none is upgraded by the tests alone.
+  A Must is tested whatever version is found, since a project whose tags were moved by hand names the newer one, and a Must left undone may give no error.
+  A dated record is not read beside the other lines, since it is never changed, and the oldest version found would then be the oldest the project ever had, at every upgrade.
+  The upgrade is a part of `add-benchmarks` and not a skill of its own, since each May is done by a step that the skill has for a new project, as its measuring of the noise, which a second skill would repeat.
+- **Costs:** a release has one more page to keep, and an item left out of it is not found by any check.
+  A project that names no tag and whose user does not know its version has every section read.
+  The version in a project's conventions is a line that a hand can leave stale; a setting that the command checks is proposed in the roadmap.
+
 ## 2026-12-08: `noise` makes the runs, or reads runs already made, compares them with each other, and prints the noise
 
 - **Decided:** `perfhistory noise` measures a project's noise, as [the specification](../spec.md#measuring-the-noise) says.

@@ -8,7 +8,7 @@ A finished task moves to [changelog.md](changelog.md) in the same commit as the 
 
 ## Planned
 
-- **An upgrade path for a project,** in the skill `add-benchmarks`: a page of what each version asks of a project set up before it, each item with a test of where it applies, and a second list of the skill's steps that does them with the user, where a project set up for an older version now has the changelog alone to go by.
+None.
 
 ## Proposed
 
@@ -36,3 +36,4 @@ A finished task moves to [changelog.md](changelog.md) in the same commit as the 
 - **A `warn` for each label of a chart's band,** where a chart's bands are of two meanings.
 - **`noise` writing `perfhistory.toml` itself,** where it prints the lines to paste.
 - **The check before a commit names a commit, not a tag:** the `uvx` line of the README's "In a project's CI", which the `add-benchmarks` skill has a project run before a commit too, names a tag, and `uv` fetches a tag's ref on every run, so the check needs the network each time and, with none, hangs and then fails; a line that names the tag's commit runs from `uv`'s cache, so the README and the skill would give that form for the check before a commit.
+- **A setting that names the version a project is set up for,** which the command checks against its own, where the version is now a line of the project's conventions.

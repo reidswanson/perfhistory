@@ -3,8 +3,16 @@
 Status: **record**.
 
 Finished tasks, newest first, under the version that has them.
-A change that leaves the command as it is has no version, and its line has only its date.
+A change that leaves the command as it is has no version, and its line has only its date, unless it changes the skill `add-benchmarks`, which reads the repository's pages at its own tag.
 
+- **0.5.1**, 2026-12-13: the skill `add-benchmarks` upgrades a project ([Upgrading a project](../upgrading.md)).
+  A new page, `docs/upgrading.md`, says what a project set up for an older version changes, version by version since 0.1.1: each Must, without which the project is refused or read wrongly, and each May, which it takes or leaves, each with a test of where it applies.
+  For a project that has a `perfhistory.toml`, the skill checks the version installed, finds the version the project was set up for by a tag, a version with no `v`, a commit or a link that it names, does each Must that applies, fills the page as the newer version draws it, does each May of the versions since that the user takes, changes each version the project names, and brings the rules of its conventions to the skill's.
+  A project set up by the skill now names its version in its conventions.
+  The README says how a newer version is installed.
+  `perfhistory noise` makes its runs under the ids `noise_1` to `noise_{N}`, where they were `noise-1` and after, which gungraun refuses as a baseline's name: a project whose gungraun `[[run]]` saves its baseline by `{id}` failed in every run, and can now measure its noise.
+  **Breaking:** a script or a page of a project that names `noise-1` or a later one as a run of `perfhistory noise` writes it with `_`, or reads the last measuring before this version, with no error.
+  Nothing else of the command changes.
 - 2026-12-09: The checks are run by `scripts/check`, which the shared hooks in `.githooks/` run before a commit or a push to any branch but a piece branch, once a clone has run `git config core.hooksPath .githooks`; CI is one job that runs the same script, while the repository is public.
 - **0.5.0**, 2026-12-09: `perfhistory noise` measures the noise ([the specification](../spec.md#measuring-the-noise)).
   `perfhistory noise` runs the benchmarks three times, or `--runs N` times, as `perfhistory run` runs them, under the ids `noise-1` to `noise-{N}`, collects each run before the next starts, compares every two of them, and prints each table's `noise`, for pasting into `perfhistory.toml`: for each metric, the largest difference among the table's keys, the least whole percent at which `compare` would mark the change `(within noise)`.

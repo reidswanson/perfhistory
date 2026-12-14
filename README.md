@@ -15,13 +15,13 @@ A project keeps its own benchmarks, in whatever harness suits its language.
 Once per machine:
 
 ```sh
-uv tool install git+https://github.com/reidswanson/perfhistory@v0.5.0
+uv tool install git+https://github.com/reidswanson/perfhistory@v0.5.1
 ```
 
 For a project with charts or the explorer, install it with the extra `perfhistory[charts]`, which adds matplotlib and plotly:
 
 ```sh
-uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.5.0"
+uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.5.1"
 ```
 
 To work on `perfhistory` itself, install it from a clone's top instead:
@@ -42,6 +42,13 @@ export PERFHISTORY_MACHINE=desktop
 ```
 
 Without it, or `record`'s `--machine`, an entry is recorded on `unnamed`.
+
+### Upgrading it
+
+Install the newer tag by the same line, which replaces the version installed; `uv tool upgrade` does not, since an install names its tag.
+A project set up for an older version then does what [Upgrading a project](docs/upgrading.md) says of each version since.
+The skill `add-benchmarks` does it with you, when asked to upgrade the project.
+The skill is the clone's: check out the same tag in the clone it is linked from before it is asked.
 
 ### Setting a project up
 
@@ -116,10 +123,10 @@ A source's `min_samples` says how many samples it asks for, and `min_samples = 1
 
 A project's `noise` states how far two runs of the same code differ on its machine, in percent for each metric, as `noise = { time_ns = 3 }`: for every key at the top of `perfhistory.toml`, for a table's keys in its `[[table]]`, and for one row's in the row.
 A key's noise is its row's, or else its table's, or else the top one, metric by metric, since a build timed ten times and a loop timed a million differ by different amounts.
-`perfhistory noise` measures it ([Measuring the noise](docs/spec.md#measuring-the-noise)): on a machine left alone, it runs the benchmarks three times, under the ids `noise-1` to `noise-3`, or as many times as `--runs` says, compares every two of the runs, and prints each table's `noise`: for each metric, a time or not, the largest difference among the table's keys, in whole percent.
+`perfhistory noise` measures it ([Measuring the noise](docs/spec.md#measuring-the-noise)): on a machine left alone, it runs the benchmarks three times, under the ids `noise_1` to `noise_3`, or as many times as `--runs` says, compares every two of the runs, and prints each table's `noise`: for each metric, a time or not, the largest difference among the table's keys, in whole percent.
 Before each run it removes what criterion saved before under the run's id, so that a benchmark that no longer runs is not read from an earlier measuring.
 A run that was paused ends it in an error, and it is run again.
-Where the benchmarks are too long to run three times at one sitting, run each by itself, as `perfhistory run night-2026-12-08` and `perfhistory run night-2026-12-09`, and `perfhistory noise night-2026-12-08 night-2026-12-09` measures from those; it does not read a source that holds its latest run alone, as gungraun's counts and a records source whose path or command has no `{id}` are, and warns of each.
+Where the benchmarks are too long to run three times at one sitting, run each by itself, as `perfhistory run night_20261208` and `perfhistory run night_20261209`, and `perfhistory noise night_20261208 night_20261209` measures from those; it does not read a source that holds its latest run alone, as gungraun's counts and a records source whose path or command has no `{id}` are, and warns of each.
 Criterion's files of an id from before that its run did not save again are read as that run's, so each id a measuring names is one that no run but its own was saved under, as these, with the day in them, are.
 That is also the way on a machine where a `run` command fails, as gungraun's does with no `valgrind`: `perfhistory noise` by itself ends in that command's error, and each `perfhistory run` saves what the commands before it measured.
 Paste each table's line into its `[[table]]`, and a row's into its row, and remove every other `noise`, the top level's too, but for one of a metric that was not read: a metric that differed in none of a table's keys has no noise there, which is right, since its runs do not differ, and a noise from before that the measuring does not give again would stay its keys'.
@@ -136,7 +143,7 @@ What no data shows, a warm-up and a steady machine, is the project's to give: th
 ### In a project's CI
 
 ```sh
-uvx --from git+https://github.com/reidswanson/perfhistory@v0.5.0 perfhistory page --check
+uvx --from git+https://github.com/reidswanson/perfhistory@v0.5.1 perfhistory page --check
 ```
 
 It names a tag, since a page is what one version of `perfhistory` draws.
