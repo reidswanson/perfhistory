@@ -5,6 +5,11 @@ Status: **record**.
 Finished tasks, newest first, under the version that has them.
 A change that leaves the command as it is has no version, and its line has only its date, unless it changes the skill `add-benchmarks`, which reads the repository's pages at its own tag.
 
+- **0.5.2**, 2026-12-13: the skill's upgrade is made on the history's machine.
+  "Upgrading a project" takes the upgrade to be made on the machine that the history's latest entry names, and asks nothing of the machine: in 0.5.1 it asked whether this was that machine, and on another, whether it replaced the history's, and on one that did, recorded its first entry and measured its noise itself.
+  It still records an entry under the history's name, with `--machine` where `PERFHISTORY_MACHINE` does not give it.
+  [Upgrading a project](../upgrading.md) says the same in its step 5, and its section of 0.5.2 has no item.
+  Nothing of the command changes.
 - **0.5.1**, 2026-12-13: the skill `add-benchmarks` upgrades a project ([Upgrading a project](../upgrading.md)).
   A new page, `docs/upgrading.md`, says what a project set up for an older version changes, version by version since 0.1.1: each Must, without which the project is refused or read wrongly, and each May, which it takes or leaves, each with a test of where it applies.
   For a project that has a `perfhistory.toml`, the skill checks the version installed, finds the version the project was set up for by a tag, a version with no `v`, a commit or a link that it names, does each Must that applies, fills the page as the newer version draws it, does each May of the versions since that the user takes, changes each version the project names, and brings the rules of its conventions to the skill's.

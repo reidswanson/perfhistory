@@ -34,12 +34,7 @@ What a project that uses `perfhistory` changes when it moves to a newer version.
    Where a May that changes a benchmark or a source is taken after this upgrade's measuring of the noise, measure the noise again when it is done: the noise measured before it is of the benchmarks as they were.
    Where the measuring of the noise asks that an entry be recorded again, record one of the code as it now is, under an id that is no entry's, and replace none: an entry from before the upgrade keeps what it was measured from.
    A May that changes a benchmark or a source is a change of the project as any other, and records an entry where the project's rules ask for one, as where it adds a metric.
-   Where this is the machine that the history's latest entry names, and `PERFHISTORY_MACHINE` names another, or names none and the history's name is not `unnamed`, an entry recorded here is recorded with `--machine` and the history's name, so that it is not drawn as another machine's.
-   Where `PERFHISTORY_MACHINE` names none and the history's name is `unnamed`, the two agree whatever the machine, so whether this is the machine the history was measured on is judged, not read: where it is, nothing is renamed, and where it is not, the sentences below of another machine apply.
-   Where this is another machine, it either replaces the history's, so that the project's entries are recorded on it from now on, or is a passing one, as a laptop or a contributor's: on a passing one, leave each May that changes a benchmark, a `[[run]]` or a source, or that measures the noise, to be taken on the history's machine, and record and measure nothing here.
-   Where this machine replaces the history's, before the first May done that can record an entry, one taken after its report among them, record one of the code as it is first, under an id that is no entry's, so that no comparison holds the change of machine with a May's, and measure the noise again once it is recorded, as [Good measurements](../README.md#good-measurements) says, before a May's comparison.
-   That entry, and each entry recorded here after it, is recorded under a name of this machine, by `--machine` or `PERFHISTORY_MACHINE`.
-   That measuring is the May of the noise measured by `perfhistory noise`, taken whether or not the project would take it, and is written under the page's "Machine" as that item's `Do:` says.
+   An upgrade is made on the machine that the history's latest entry names, and this page says nothing of one made on another: where `PERFHISTORY_MACHINE` names that machine otherwise, or names none and the history's name is not `unnamed`, an entry recorded here is recorded with `--machine` and the history's name, so that it is not drawn as another machine's.
    Where a text of the project, a rule of its conventions or a sentence of its docs or its settings' comments, says how a thing is done or what it does that a May taken changes, as a noise worked out by hand or a band that warns on both sides, change it with it.
 6. **Change each version that step 2 found** to the version installed: a tag to its tag, the version with no `v` to the version, a commit to the commit of that tag, which `git ls-remote https://github.com/reidswanson/perfhistory 'refs/tags/<tag>^{}'` gives, and a link to that tag.
    A dated record, as an entry of the project's changelog or of its decisions, or of the page's History, keeps its text.
@@ -57,6 +52,10 @@ An item is of one of two kinds:
 
 Each item says where it **applies**, by a test of the project's files, by what the command prints or, for a May, by a question for its user, and what to **do**.
 A version with no item asks nothing of a project.
+
+### 0.5.2
+
+No item: the skill's own steps changed, which take the upgrade to be made on the history's machine, and nothing that a project holds.
 
 ### 0.5.1
 

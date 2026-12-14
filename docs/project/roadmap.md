@@ -37,3 +37,4 @@ None.
 - **`noise` writing `perfhistory.toml` itself,** where it prints the lines to paste.
 - **The check before a commit names a commit, not a tag:** the `uvx` line of the README's "In a project's CI", which the `add-benchmarks` skill has a project run before a commit too, names a tag, and `uv` fetches a tag's ref on every run, so the check needs the network each time and, with none, hangs and then fails; a line that names the tag's commit runs from `uv`'s cache, so the README and the skill would give that form for the check before a commit.
 - **A setting that names the version a project is set up for,** which the command checks against its own, where the version is now a line of the project's conventions.
+- **An upgrade on a machine that is not the history's,** which the skill `add-benchmarks` and the upgrading page take not to happen, since a project's benchmarks are now run on its history's machine alone.

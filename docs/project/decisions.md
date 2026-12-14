@@ -6,6 +6,17 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-13: an upgrade is made on the history's machine
+
+- **Decided:** the skill's "Upgrading a project", and the upgrading page's steps, take an upgrade to be made on the machine that the history's latest entry names, and say nothing of one made on another ([Upgrading a project](../upgrading.md#moving-to-a-newer-version)).
+  The skill reads that machine's name beside `PERFHISTORY_MACHINE` and asks nothing of the machine: an entry that the upgrade records is recorded under the history's name, with `--machine` where the variable does not give it, and a variable that names the machine otherwise is set to that name, or kept, with a rule of `--machine` in the project's conventions, as the user says.
+- **Why:** a project's benchmarks cannot now be run on a machine other than its history's, so an upgrade on another machine does not happen, and text for it could be neither tried nor used.
+  An entry recorded under another name is drawn as another machine's, so the history's name is given where the variable differs; the variable is kept where the user says so, since every project recorded from that shell reads it, and their histories may hold its name.
+  Turned down: what 0.5.1 did, which asked whether this is the history's machine, and on another whether it replaces the history's or is a passing one, and on one that replaces it recorded its first entry and measured its noise inside the upgrade; it took three exceptions to "an upgrade records nothing" and a noise measured whether or not the user took its item, every review of it found a fault, and no project could follow it.
+  Turned down too: leaving the Mays that need a run on another machine to the history's, which is less text for a case that still does not happen.
+- **Costs:** a user who does upgrade on another machine is told only that the skill takes this to be the history's machine: where they do not stop it, an entry it records there is under the history's name where `--machine` gives it, with no warning from `record`, and the skill offers to set the variable to that name or to add a rule of it to the conventions.
+  An upgrade on another machine is proposed in the roadmap, for when the benchmarks can be run on one.
+
 ## 2026-12-13: the runs of `noise` are `noise_1` and after
 
 - **Decided:** `perfhistory noise`, with no `ID`, makes its runs under `noise_1` to `noise_{N}`, in the place of the `noise-1` and after of the decision of 2026-12-08, which stands in all else ([the specification](../spec.md#measuring-the-noise)).
