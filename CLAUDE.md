@@ -16,13 +16,13 @@ It is one Python package, `src/perfhistory/`, with the command `perfhistory`.
 
 Run from the repository's top; `uv` makes the environment from `uv.lock`.
 
-- Test: `PYTHONWARNDEFAULTENCODING=1 uv run pytest`, which makes an `open` that names no encoding fail its test, as `scripts/check` does
+- Test: `PYTHONWARNDEFAULTENCODING=1 uv run pytest -n auto`, which runs the tests on every core, as `-n auto` asks of `pytest-xdist`, and makes an `open` that names no encoding fail its test, as `scripts/check` does
 - Format: `uv run ruff format .`
 - Lint: `uv run ruff check .`
 - Types: `uv run ty check --error-on-warning` (ty 0.0.112, pinned in `pyproject.toml`)
 - Markdown: `uv run rumdl check .` to lint, `uv run rumdl fmt .` to fix (rumdl 0.3.0, pinned in `pyproject.toml`)
 - The command, from the working tree: `uv run perfhistory`
-- Every check, as the hooks run them: `scripts/check`
+- Every check, as CI and a commit to `main` run them: `scripts/check`; those of a commit to a feature branch: `scripts/check standard`; those of the docs: `scripts/check docs`
 
 ## Conventions
 
@@ -40,7 +40,7 @@ What this repository adds:
 - Python lines are at most 100 columns.
 - `rumdl` is pinned in `pyproject.toml` and run as `uv run rumdl`, so it is not installed with `cargo`.
 - Every file the command writes has `\n` line endings, as the repository's own files have, and is UTF-8, named so at each `open`.
-- `scripts/check` checks that `uv.lock` matches `pyproject.toml`, runs the five checks (the format check, the lint, the types, the tests and the Markdown check), and runs the tests again on Python 3.11, the oldest supported; the shared hooks in `.githooks/` run it before a commit or a push (`git config core.hooksPath .githooks`, once per clone), and CI (`.github/workflows/ci.yml`) runs it while the repository is public.
+- `scripts/check` checks that `uv.lock` matches `pyproject.toml`, runs the five checks (the format check, the lint, the types, the tests and the Markdown check), and runs the tests again on Python 3.11, the oldest supported, at the level `full`, which a commit to `main` runs and one to a feature branch does not; the shared hooks in `.githooks/` run it before a commit or a push (`git config core.hooksPath .githooks`, once per clone), and CI (`.github/workflows/ci.yml`) runs it while the repository is public.
 - A code comment cites a page by its path and a section's name, as in `docs/spec.md, "Records"`.
 - Readable code comes first: nothing here is a hot path.
 

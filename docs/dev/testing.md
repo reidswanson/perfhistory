@@ -4,7 +4,7 @@ Status: **built**.
 
 ## Where tests live
 
-`tests/test_<module>.py` tests `src/perfhistory/<module>.py`; `PYTHONWARNDEFAULTENCODING=1 uv run pytest` runs them all.
+`tests/test_<module>.py` tests `src/perfhistory/<module>.py`; `PYTHONWARNDEFAULTENCODING=1 uv run pytest -n auto` runs them all, in parallel, a process for each core (`pytest-xdist`), so a test depends on no other test and writes only under its own temporary directory; without `-n auto` they run in one process, as mutmut runs them.
 The variable makes Python raise `EncodingWarning` at an `open` that names no encoding, and `filterwarnings = ["error"]` makes that warning fail the test: every file the command writes is UTF-8, named so at each `open`, and a locale whose encoding is UTF-8 would otherwise hide one that is not named.
 `scripts/check` sets it on both of its runs of the tests.
 

@@ -5,6 +5,8 @@ Status: **record**.
 Finished tasks, newest first, under the version that has them.
 A change that leaves the command as it is has no version, and its line has only its date, unless it changes the skill `add-benchmarks`, which reads the repository's pages at its own tag.
 
+- 2026-12-14: Each check has a level, `docs`, `standard` or `full`: the shared hooks run `scripts/check standard` before a commit to a feature branch and the full set before one to `main`, skip a tree that has passed, which `scripts/check` now records too, and run only the checks of the docs for a commit that changes only files of the docs.
+  The tests run in parallel, a process for each core: `scripts/check` gives pytest `-n auto`, with `pytest-xdist` a new dev dependency.
 - **0.5.2**, 2026-12-13: the skill's upgrade is made on the history's machine.
   "Upgrading a project" takes the upgrade to be made on the machine that the history's latest entry names, and asks nothing of the machine: in 0.5.1 it asked whether this was that machine, and on another, whether it replaced the history's, and on one that did, recorded its first entry and measured its noise itself.
   It still records an entry under the history's name, with `--machine` where `PERFHISTORY_MACHINE` does not give it.

@@ -2,3 +2,14 @@
 # user's `core.autocrlf`: tests read files of this repository and assert byte offsets.
 # https://git-scm.com/docs/gitattributes#_text
 * text=auto eol=lf
+
+# The files of the docs, which no check of the level standard or full reads, so that a commit
+# that changes only these runs only the checks of the docs (docs/dev/conventions.md, "Checks").
+/*.md checks=docs
+/.claude/*.md checks=docs
+/docs/**/*.md checks=docs
+
+# Read by a check above the level docs:
+/README.md -checks
+/docs/spec.md -checks
+/docs/upgrading.md -checks

@@ -1,0 +1,163 @@
+#!/bin/sh
+# A copy of the shared hook check-lib at f8b74ad4bb4e: never edit it here
+# The shared runner of the checks: scripts/check and the hooks pre-commit and pre-push source it,
+# and sync.py copies it with the hooks. Sourced, it only defines functions.
+#
+# Each check has a level, docs, standard or full, and a run at a level runs each check of that
+# level or below. A tree that passed at standard or full is recorded in that level's ledger, one
+# tree id per line: .git/checked-trees for full, and .git/checked-trees-standard for standard.
+# The shell has no local variables, so every variable set here starts checks_, and takes no
+# name of a caller's.
+
+# Prints the rank of the level, 0 for docs, 1 for standard and 2 for full, or fails for a word
+# that is not a level.
+checks_rank() {
+	case $1 in
+	docs) echo 0 ;;
+	standard) echo 1 ;;
+	full) echo 2 ;;
+	*) return 1 ;;
+	esac
+}
+
+# Prints the id of the index's tree if the work tree is clean, with no change that is not
+# staged and no untracked file that is not ignored, and prints nothing otherwise, as outside a
+# repository.
+checks_clean_tree() {
+	git diff --quiet 2>/dev/null || return 1
+	checks_untracked=$(git ls-files --others --exclude-standard 2>/dev/null) || return 1
+	[ -z "$checks_untracked" ] || return 1
+	git write-tree 2>/dev/null
+}
+
+# Prints the path of the level's ledger, or fails for docs, which has none, or outside a
+# repository.
+checks_ledger() {
+	case $1 in
+	full) git rev-parse --git-path checked-trees 2>/dev/null ;;
+	standard) git rev-parse --git-path checked-trees-standard 2>/dev/null ;;
+	*) return 1 ;;
+	esac
+}
+
+# Succeeds if one line of the level's ledger is the tree's id exactly. A ledger that is not a
+# file that can be read is empty.
+checks_in_ledger() {
+	checks_file=$(checks_ledger "$2") || return 1
+	grep -qxF -e "$1" "$checks_file" 2>/dev/null
+}
+
+# Sets the level of the run, docs, standard or full, or full with no argument, and notes the
+# tree of a clean work tree. Exits 2, having run nothing, on any other argument or more than one.
+checks_begin() {
+	case $#:${1-} in
+	0:) checks_level=full ;;
+	1:docs | 1:standard | 1:full) checks_level=$1 ;;
+	*)
+		echo "scripts/check takes one argument, docs, standard or full, or none" >&2
+		exit 2
+		;;
+	esac
+	checks_failures=
+	checks_tree=$(checks_clean_tree)
+}
+
+# Runs a command when its level is at most the run's, and notes it among the failures if it fails.
+# Exits 2 on a line with fewer than two words or a first word that is not a level, and otherwise
+# returns 0, whatever its command did, so that every check runs.
+check() {
+	if [ "$#" -lt 2 ]; then
+		echo "scripts/check: check takes a level and a command" >&2
+		exit 2
+	fi
+	if ! checks_line_rank=$(checks_rank "$1"); then
+		printf 'scripts/check: %s is not a level: docs, standard or full\n' "$1" >&2
+		exit 2
+	fi
+	if [ "$checks_line_rank" -gt "$(checks_rank "$checks_level")" ]; then
+		return 0
+	fi
+	shift
+	printf '==> %s\n' "$*"
+	"$@" || checks_failures="$checks_failures$*
+"
+	return 0
+}
+
+# Reports the run's failures, or records its tree and reports that the checks passed. Always
+# exits: 1 after a failure, 0 otherwise.
+checks_end() {
+	if [ -n "$checks_failures" ]; then
+		printf 'checks failed:\n%s' "$checks_failures" >&2
+		exit 1
+	fi
+	if [ "$checks_level" != docs ] && [ -n "$checks_tree" ] &&
+		[ "$(checks_clean_tree)" = "$checks_tree" ]; then
+		ledger_record "$checks_tree" "$checks_level"
+	fi
+	printf 'checks passed (%s)\n' "$checks_level"
+	exit 0
+}
+
+# Succeeds if the tree has passed the level.
+ledger_has() {
+	case $2 in
+	full) checks_in_ledger "$1" full ;;
+	standard) checks_in_ledger "$1" standard || checks_in_ledger "$1" full ;;
+	*) return 1 ;;
+	esac
+}
+
+# Prints the level of the tree, full or standard, or nothing.
+ledger_level() {
+	if checks_in_ledger "$1" full; then
+		echo full
+	elif checks_in_ledger "$1" standard; then
+		echo standard
+	fi
+}
+
+# Records the tree at the level, standard or full. An append that fails is silent: the tree is
+# at worst checked again.
+ledger_record() {
+	if ledger_has "$1" "$2"; then
+		return 0
+	fi
+	checks_file=$(checks_ledger "$2") || return 0
+	{ printf '%s\n' "$1" >>"$checks_file"; } 2>/dev/null
+	return 0
+}
+
+# Succeeds if the change from the base to the tree is a change of the docs alone: every path
+# that differs between them has the attribute checks=docs, and none is a file named
+# .gitattributes, at the top or at any depth, whatever marks it, since a nested one could mark,
+# in the commit that changes it, a file that a test reads. Each command is run with
+# GIT_LITERAL_PATHSPECS=0, for it alone, so that its pathspec keeps its magic where the
+# environment sets the variable, which would otherwise make it succeed for any change.
+# Git reads the attributes from the work tree and the index, or in their place from the tree
+# that the setting attr.tree names, and from the clone's .git/info/attributes and the user's and
+# the system's attributes files, and never from the two trees it is given, so a caller gives only
+# a tree that the work tree and the index hold, from the top of the work tree. An attributes file
+# that neither tree holds, and attr.tree, are the clone's and the user's to keep free of the
+# attribute checks.
+checks_docs_only() {
+	GIT_LITERAL_PATHSPECS=0 git diff-tree --quiet -r "$1" "$2" -- \
+		':(exclude,attr:checks=docs)' >/dev/null 2>&1 &&
+		GIT_LITERAL_PATHSPECS=0 git diff-tree --quiet -r "$1" "$2" -- \
+			':(glob)**/.gitattributes' >/dev/null 2>&1
+}
+
+# Sets checks_run, the level to run at, and checks_record, the level to record the tree at: each
+# to the target, or docs and the base's level when the base is not empty, has a level whose rank
+# is at least the target's, and the change from it to the tree is of the docs alone.
+checks_choose() {
+	checks_run=$1
+	checks_record=$1
+	[ -n "$2" ] || return 0
+	checks_base_level=$(ledger_level "$2")
+	[ -n "$checks_base_level" ] || return 0
+	[ "$(checks_rank "$checks_base_level")" -ge "$(checks_rank "$1")" ] || return 0
+	checks_docs_only "$2" "$3" || return 0
+	checks_run=docs
+	checks_record=$checks_base_level
+}

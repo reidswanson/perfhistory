@@ -1,6 +1,6 @@
 # Conventions
 
-<!-- A copy of the shared page conventions.md at 0b27e4c7770e: never edit it here -->
+<!-- A copy of the shared page conventions.md at a203de27f5c3: never edit it here -->
 
 Status: **built**.
 
@@ -23,22 +23,34 @@ Where this repository departs from the page, [exceptions.md](exceptions.md) says
 
 ### Checks
 
-- The repository's checks, which its `CLAUDE.md` lists, pass with warnings as errors on every commit that reaches a feature branch or `main`.
+- The repository's checks, which its `CLAUDE.md` lists, pass with warnings as errors on every commit that reaches a feature branch or `main`: those of the level `standard` on a feature branch, and every one, the level `full`, on `main`.
   The section for the repository's language, below, says what they are at least.
-- One script runs them all: `scripts/check`, a POSIX shell script that takes no arguments and may be run from anywhere in the repository.
-  It runs every check, whether or not one before it failed, and prints `==> <command>` before each.
-  It ends with `checks passed` and the status 0 when every check passed, and otherwise with `checks failed:` and each failed command on a line of its own, on standard error, and the status 1.
-- Git's hooks run the script: the repository commits copies of the shared hooks `pre-commit`, `pre-merge-commit` and `pre-push` in `.githooks/`, and each clone turns them on once with `git config core.hooksPath .githooks`.
-  - Before a commit on any branch but a piece branch ([workflow.md](workflow.md#branches-and-commits)), the first two refuse a tree with a change that is not staged or with a file that is not tracked or ignored, so that the checks see what is committed, and then run the script and refuse the commit if it fails.
+- Each check has a level, the lowest at which it runs, and a run at a level runs every check of that level and below:
+  - `docs`, the lowest: a check that reads a file of the docs, whatever else it reads, such as the Markdown check, a format check that reads the code blocks of a Markdown file, as `ruff format --check` reads those of Python, a check of links from docs to code, or a test that reads every page.
+  - `standard`: a check that reads no file of the docs, such as the lint, the types and the tests, and a format check that reads no Markdown, as `cargo fmt --check`.
+  - `full`, the highest: a check that repeats a `standard` one in another setting and seldom finds more, such as the tests on the oldest version supported, a build on the MSRV or for another platform, or a slow suite that the tests leave out.
+- One script runs them: `scripts/check`, a POSIX shell script that may be run from anywhere in the repository.
+  It takes the level as its one argument, `docs`, `standard` or `full`, and runs at `full` with none.
+  It holds one line per check, `check <level> <command> <arguments>`, in the order of the repository's `CLAUDE.md`, between `checks_begin "$@"` and `checks_end`, and takes the rest from `check-lib`, the shared runner beside the shared hooks, which it sources.
+  It runs every check of its level, whether or not one before it failed, and prints `==> <command>` before each.
+  It ends with `checks passed (<level>)` and the status 0 when every check passed, and otherwise with `checks failed:` and each failed command on a line of its own, on standard error, and the status 1.
+- The files of the docs are those that `.gitattributes` gives the attribute `checks=docs`, as `/docs/**/*.md checks=docs`.
+  A file has it only where no check of the level `standard` or `full`, nor a build that one makes, reads it, its name or whether it exists: a page that a test or the code includes, a golden file, and a README that a package's metadata names are not files of the docs.
+  No `.gitattributes`, at any depth, has it, nor `scripts/check`, and a commit that changes a `.gitattributes` is never a change of the docs alone, whatever marks that file.
+  A repository that gives it to no file has no change of the docs alone.
+- A clone keeps each tree that passed, by level: `.git/checked-trees` holds the trees that passed at `full`, and `.git/checked-trees-standard` those that passed at `standard`, and a linked worktree has ledgers of its own.
+  `scripts/check` records the tree it ran on when it passed at `standard` or `full` with nothing in the work tree that differs from the index and no untracked file, before its run and after, so that a tree checked by hand is not checked again by a hook.
+- Git's hooks run the script: the repository commits copies of the shared hooks `pre-commit`, `pre-merge-commit` and `pre-push`, and of `check-lib`, in `.githooks/`, and each clone turns them on once with `git config core.hooksPath .githooks`.
+  - Before a commit on any branch but a piece branch ([workflow.md](workflow.md#branches-and-commits)), the first two refuse a tree with a change that is not staged or with a file that is not tracked or ignored, so that the checks see what is committed, and then, unless the tree has passed the branch's level already, run the script at that level, `full` on `main` and `standard` on any other branch, and refuse the commit if it fails.
     `.gitignore` has `.claude/plans/`, so that a plan is never such a file.
-  - `pre-push` refuses to push to such a branch a commit whose files have not passed the checks in this work tree, and runs them itself when the commit is `HEAD` and nothing in the work tree or the index differs from it.
-  - A clone keeps each tree that passed in `.git/checked-trees`, and a linked worktree in a ledger of its own, so that no tree that passed is checked again in that work tree.
+  - A commit that changes only files of the docs, from a `HEAD` whose tree passed the branch's level, runs the script at `docs`, and its tree then counts as passing the level that `HEAD`'s passed.
+  - `pre-push` refuses to push to such a branch a commit whose tree has not passed the branch's level in this work tree, and runs the script itself when the commit is `HEAD` and nothing in the work tree or the index differs from it, at `docs` where the commit changes only files of the docs from a parent whose tree passed that level.
   - A commit on a piece branch, or on no branch, is not checked, since a step's commit need not pass.
   - Git runs no hook for a fast-forward merge, a rebase, a cherry-pick or a revert, nor when `git reset` or `git branch -f` moves a branch.
-    A commit that one of these puts on a branch that is checked is refused by `pre-push` where the repository has a remote, and whoever makes one runs `scripts/check` by hand first.
+    A commit that one of these puts on a branch that is checked is refused by `pre-push` where the repository has a remote, and whoever makes one runs `scripts/check` by hand first, at the branch's level.
   - `--no-verify` skips the hooks, and is used only where the user says so.
-  - A repository may keep hooks of its own in `.githooks/`, each under a name that no shared hook has, as `post-commit`, and each named in its `CLAUDE.md`.
-    A shared hook is never replaced or edited: a repository that needs more of one has the shared hook changed, for every repository.
+  - A repository may keep hooks of its own in `.githooks/`, each under a name that no shared file there has, as `post-commit`, and each named in its `CLAUDE.md`.
+    A shared hook, or `check-lib`, is never replaced or edited: a repository that needs more of one has the shared file changed, for every repository.
 - Where the repository has CI, it runs the checks only while the repository is public, when GitHub's standard runners are free: its workflow, `.github/workflows/ci.yml`, has one job, which sets up the tools the checks need and runs `scripts/check`, under `if: ${{ !github.event.repository.private }}`.
   A private repository therefore spends no minutes and has its hooks as its only gate, and making it public turns its CI on.
 - A repository whose checks ran otherwise before it followed this rule is brought to it by a task on its roadmap.

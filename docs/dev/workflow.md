@@ -1,6 +1,6 @@
 # Workflow
 
-<!-- A copy of the shared page workflow.md at 0b27e4c7770e: never edit it here -->
+<!-- A copy of the shared page workflow.md at 663d24fba6ec: never edit it here -->
 
 Status: **built**.
 
@@ -216,11 +216,13 @@ The plan has already fixed what the piece builds: `design.md` its signatures, an
     If the piece's code or tests change after the gate has run, the gate runs again before step 14.
 14. **Approval of the implementation** (the user): the user approves the implementation, or asks for another round of review and revision.
     The piece is now Impl approved.
-15. **The finish** (any tier): the piece's records are written, and the commands of its "Verification" and the repository's checks are run, with their results in the piece file.
+15. **The finish** (any tier): the piece's records are written and staged, and the commands of its "Verification" and the repository's checks are run on that tree, with their results in the piece file.
     The piece is Done when the user says so, and is then squashed, as [Branches and commits](#branches-and-commits) says.
 
 The rules of the cycle:
 
+- **The checks of a piece are those of the level of the branch it is squashed into** ([the conventions](conventions.md#checks)): a feature branch's for a plan of more than one piece, and `main`'s for a plan of one.
+  Wherever this section says that the checks pass or are run, it means at that level.
 - **Tests come from the specification, the docs and the rules**, or from a brute-force reference, never from the implementation.
 - **The implementer changes no test and no stub's signature.**
   If one looks wrong, it stops and reports; a frontier session or the user decides whether the test or the specification changes, and the change is made and logged as [Editing a plan](#editing-a-plan) says.
@@ -259,6 +261,7 @@ Each piece's reviews saw one piece; this one sees what the pieces add up to.
 
 1. **Reviews of the plan,** each in a session of its own, once every piece is Done and squashed into the feature branch: as many as the user wants, by a model of any tier, the last by a frontier model.
    Each reads `README.md`, `design.md` and the feature branch's whole change against `main`, and writes its [findings](#findings) to the plan's `review.md`.
+   The first of them, and the first after a piece that a review added, also runs the repository's checks at the level of `main` ([the conventions](conventions.md#checks)) on the feature branch's tip, with a clean work tree, and a check that fails is a finding.
 2. **The user decides each finding:** to fix, or declined with its reason, marked in `review.md`.
 3. **Each fix is a new numbered piece**, built with [the cycle for a piece](#the-cycle-for-a-piece).
 4. **The user decides whether the review is repeated,** which the severity of its fixes informs; the last review is a frontier one, and the plan is finished once the user says its review is closed.
@@ -344,7 +347,7 @@ The `test-checklist` skill holds the checklist for all of this: a session that w
   These commits need not pass the tests.
   Their messages name the piece and the step, as [Commit messages](#commit-messages) says.
 - **A finished piece is squashed into the feature branch** (`git merge --squash`, then one commit whose message describes the piece), once it is Done.
-  That commit passes every check, and holds the records the piece moved: its changelog entry, its decisions, and its benchmark entry where the repository keeps benchmarks.
+  That commit passes the checks at the level of its branch, which the finish ran on its tree, and holds the records the piece moved: its changelog entry, its decisions, and its benchmark entry where the repository keeps benchmarks.
   Its branch is then deleted (`git branch -D`), and the next piece starts from the feature branch's tip, never from an old piece branch.
 - **A finished plan is merged into `main` with `git merge --no-ff`**, never squashed, so `git log --first-parent main` shows one line per plan and the commits under it are one per piece.
   A plan is merged once it has its `Finished:` line ([Plans](#plans)).

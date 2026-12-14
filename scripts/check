@@ -1,30 +1,17 @@
 #!/bin/sh
-# Runs every check of the repository, whether or not one before it failed, and fails if any did
-# (conventions.md, "Checks").
+# Runs the repository's checks at a level, docs, standard or full, by the shared runner
+# .githooks/check-lib (conventions.md, "Checks").
 
-if [ "$#" -ne 0 ]; then
-    echo "scripts/check takes no arguments" >&2
-    exit 2
-fi
 cd "$(dirname "$0")/.." || exit 2
+. ./.githooks/check-lib
+checks_begin "$@"
 
-failed=""
-check() {
-    echo "==> $*"
-    "$@" || failed="$failed
-$*"
-}
+check standard uv lock --check
+check docs uv run ruff format --check .
+check standard uv run ruff check .
+check standard uv run ty check --error-on-warning
+check standard env PYTHONWARNDEFAULTENCODING=1 uv run pytest -n auto
+check docs uv run rumdl check .
+check full env PYTHONWARNDEFAULTENCODING=1 uv run --isolated --python 3.11 pytest -n auto
 
-check uv lock --check
-check uv run ruff format --check .
-check uv run ruff check .
-check uv run ty check --error-on-warning
-check env PYTHONWARNDEFAULTENCODING=1 uv run pytest
-check uv run rumdl check .
-check env PYTHONWARNDEFAULTENCODING=1 uv run --isolated --python 3.11 pytest
-
-if [ -n "$failed" ]; then
-    echo "checks failed:$failed" >&2
-    exit 1
-fi
-echo "checks passed"
+checks_end
