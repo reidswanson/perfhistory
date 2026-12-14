@@ -34,7 +34,13 @@ What a project that uses `perfhistory` changes when it moves to a newer version.
    Where a May that changes a benchmark or a source is taken after this upgrade's measuring of the noise, measure the noise again when it is done: the noise measured before it is of the benchmarks as they were.
    Where the measuring of the noise asks that an entry be recorded again, record one of the code as it now is, under an id that is no entry's, and replace none: an entry from before the upgrade keeps what it was measured from.
    A May that changes a benchmark or a source is a change of the project as any other, and records an entry where the project's rules ask for one, as where it adds a metric.
-   Where the project's conventions say how a thing is done that a May taken changes, as a noise worked out by hand, change them with it.
+   Where this is the machine that the history's latest entry names, and `PERFHISTORY_MACHINE` names another, or names none and the history's name is not `unnamed`, an entry recorded here is recorded with `--machine` and the history's name, so that it is not drawn as another machine's.
+   Where `PERFHISTORY_MACHINE` names none and the history's name is `unnamed`, the two agree whatever the machine, so whether this is the machine the history was measured on is judged, not read: where it is, nothing is renamed, and where it is not, the sentences below of another machine apply.
+   Where this is another machine, it either replaces the history's, so that the project's entries are recorded on it from now on, or is a passing one, as a laptop or a contributor's: on a passing one, leave each May that changes a benchmark, a `[[run]]` or a source, or that measures the noise, to be taken on the history's machine, and record and measure nothing here.
+   Where this machine replaces the history's, before the first May done that can record an entry, one taken after its report among them, record one of the code as it is first, under an id that is no entry's, so that no comparison holds the change of machine with a May's, and measure the noise again once it is recorded, as [Good measurements](../README.md#good-measurements) says, before a May's comparison.
+   That entry, and each entry recorded here after it, is recorded under a name of this machine, by `--machine` or `PERFHISTORY_MACHINE`.
+   That measuring is the May of the noise measured by `perfhistory noise`, taken whether or not the project would take it, and is written under the page's "Machine" as that item's `Do:` says.
+   Where a text of the project, a rule of its conventions or a sentence of its docs or its settings' comments, says how a thing is done or what it does that a May taken changes, as a noise worked out by hand or a band that warns on both sides, change it with it.
 6. **Change each version that step 2 found** to the version installed: a tag to its tag, the version with no `v` to the version, a commit to the commit of that tag, which `git ls-remote https://github.com/reidswanson/perfhistory 'refs/tags/<tag>^{}'` gives, and a link to that tag.
    A dated record, as an entry of the project's changelog or of its decisions, or of the page's History, keeps its text.
    A line that installs or runs `perfhistory` from its repository with no tag, as `uvx --from git+https://github.com/reidswanson/perfhistory perfhistory page --check`, names no version for step 2 to find, and runs `main`: give it the version's tag.
@@ -65,8 +71,8 @@ A version with no item asks nothing of a project.
   Applies: where a `[[run]]` of `perfhistory.toml` gives `{id}` to gungraun's `--save-baseline`, and the project's conventions do not say that the id of `perfhistory run <id>` then holds only letters, digits and `_`.
   Do: add it to their rule of `perfhistory run <id>`: gungraun takes a baseline's name of those characters alone, and refuses any other, as the `-` and `.` of an id such as `v0.2.0` ([the specification](spec.md#the-history)).
 - **May: the conventions name the version.**
-  Applies: where no line of the project's conventions names the tag it is set up for.
-  Do: add a line that names the version and its tag, as "`perfhistory` 0.4.0, at the tag `v0.4.0`", and says that a newer version is taken up as this page says.
+  Applies: where no line of the project's conventions names the tag it is set up for and says how a newer version is taken up.
+  Do: add a line that names the version and its tag, as "`perfhistory` 0.4.0, at the tag `v0.4.0`", and says that a newer version is taken up as this page says; where a line names the version or its tag, give it what it lacks of the two and of that clause.
   Step 2 above then finds it.
 
 ### 0.5.0
@@ -82,8 +88,8 @@ A version with no item asks nothing of a project.
   Applies: where the settings state a `noise` at the top level.
   Do: the item of 0.5.0, which prints a `noise` for each table and takes the top level's away.
 - **May: the side of a chart's band that warns.**
-  Applies: where a `[[chart]]` has a `band` and no `warn`; a question for the user: whether its band is a value to stay under, a budget, or to stay over, a floor.
-  Do: give it `warn = "above"` for a budget, or `warn = "below"` for a floor ([the specification](spec.md#the-rules)).
+  Applies: where a `[[chart]]` has a `band` and no `warn`; a question for the user: whether its band is a value to stay under, a budget, a value to stay over, a floor, or a range to stay in.
+  Do: give it `warn = "above"` for a budget, or `warn = "below"` for a floor ([the specification](spec.md#the-rules)), and no `warn` for a range, which then warns on either side, as before.
   `warn` changes nothing that is drawn.
 
 ### 0.3.1
