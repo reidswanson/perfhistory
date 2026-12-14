@@ -54,6 +54,16 @@ A version with no item asks nothing of a project.
 
 ### 0.5.1
 
+- **Must: the runs of `perfhistory noise` are `noise_1` and after.**
+  Applies: where a file of the project, as a script or a page of its docs, names `noise-1`, `noise-2` or a later one as a run that `perfhistory noise` makes, as a `perfhistory report --baseline noise-3`.
+  Do: write the id with `_`, as `noise_3`.
+  What criterion saved under the old ids is of no run that is made now, so such a line would read the last measuring before this version, with no error; those files are removed by hand where they are not wanted.
+- **May: the noise of every source.**
+  Applies: where the page's "Machine" says that the noise was measured from runs made by `perfhistory run`, by `perfhistory noise` with their ids; a question for the user: whether that was because a `run` command refused the id `noise-1`, as gungraun's does with `--save-baseline={id}`.
+  Do: measure the noise again with `perfhistory noise`, with no `ID`, as the item of 0.5.0 says, which now measures a source that holds its latest run alone too, and write under the page's "Machine" that it measured it.
+- **May: the conventions say which ids gungraun takes.**
+  Applies: where a `[[run]]` of `perfhistory.toml` gives `{id}` to gungraun's `--save-baseline`, and the project's conventions do not say that the id of `perfhistory run <id>` then holds only letters, digits and `_`.
+  Do: add it to their rule of `perfhistory run <id>`: gungraun takes a baseline's name of those characters alone, and refuses any other, as the `-` and `.` of an id such as `v0.2.0` ([the specification](spec.md#the-history)).
 - **May: the conventions name the version.**
   Applies: where no line of the project's conventions names the tag it is set up for.
   Do: add a line that names the version and its tag, as "`perfhistory` 0.4.0, at the tag `v0.4.0`", and says that a newer version is taken up as this page says.

@@ -31,6 +31,7 @@ Where a step says "ask", ask the user and wait for the answer.
 4. **Choose the harness** for the language, and tell the user why:
    - **Rust:** criterion for times.
      Add gungraun for instruction and cache-miss counts where `valgrind` is there, run with `--save-summary=json` by a `[[run]]` after criterion's: `perfhistory run` stops at the first command that fails, so a machine without `valgrind` still has its times.
+     gungraun takes a baseline's name of letters, digits and `_` alone, so where its `[[run]]` saves one by `{id}`, each id the project runs under is of those, as `perfhistory noise`'s are.
      For memory, an example that prints records.
    - **Python:** pytest-benchmark, with a copy of `examples/pytest_benchmark_records.py` as a records source's command.
    - **A whole command's time:** hyperfine, with a copy of `examples/hyperfine_records.py`.
@@ -116,9 +117,9 @@ Where a step says "ask", ask the user and wait for the answer.
    Then `perfhistory record baseline "The baseline"`, with `--machine` and the name if the variable is not set in your shell yet.
    Describe that machine under its name where the page says what the entries were measured on.
    If the page has the template's line `Status: **planned**: the first entry is not yet recorded.`, change it as the project's docs write a page's status, or remove it where they have none.
-   Then measure the noise, how far two runs of the same code differ here ("Measuring the noise"): ask the user to leave the machine alone, and run `perfhistory noise`, which runs the benchmarks three times, under the ids `noise-1` to `noise-3`, compares every two of the three runs, and writes nothing to the settings.
+   Then measure the noise, how far two runs of the same code differ here ("Measuring the noise"): ask the user to leave the machine alone, and run `perfhistory noise`, which runs the benchmarks three times, under the ids `noise_1` to `noise_3`, compares every two of the three runs, and writes nothing to the settings.
    Where it ends in the error of a run that was paused, run it again.
-   Where it ends in the error of a `run` command that fails on this machine, as gungraun's with no `valgrind`, make the runs with `perfhistory run noise-20261208T1405-1` and `perfhistory run noise-20261208T1405-2`, with the date and time the measuring starts in the place of `20261208T1405`, each of which saves what the commands before the failing one measured, and run `perfhistory noise noise-20261208T1405-1 noise-20261208T1405-2`, which does not read a source that holds its latest run alone and warns of each: a `noise` stated for its metrics stays.
+   Where it ends in the error of a `run` command that fails on this machine, as gungraun's with no `valgrind`, make the runs with `perfhistory run noise_20261208T1405_1` and `perfhistory run noise_20261208T1405_2`, with the date and time the measuring starts in the place of `20261208T1405`, each of which saves what the commands before the failing one measured, and run `perfhistory noise noise_20261208T1405_1 noise_20261208T1405_2`, which does not read a source that holds its latest run alone and warns of each: a `noise` stated for its metrics stays.
    Criterion's files of an id from before that its run did not save again are read as that run's, so each id a measuring names is one that no run but its own was saved under, as these, with the time in them, are, even on a measuring again the same day.
    Paste each table's `noise` line that it prints into that `[[table]]`, and a row's into that row, and write no `noise` at the top level ("The rules").
    On a measuring again, first remove each `noise` that an earlier one wrote, a row's among them, but for those that this step says stay: the lines printed are the whole of what the runs measured.
@@ -129,13 +130,13 @@ Where a step says "ask", ask the user and wait for the answer.
    Where it warns that a row stands out, tell the user, with the warning.
    The user says whether the row keeps the `noise` of its own that was printed, or the benchmark is looked into as one that is not steady, or, where the row is a benchmark as its table's others are and stood out by chance, its line is left out and its percent is written as the table's.
    Where it warns of an interval wider than the noise measured, which it does once for each row, tell the user, and mend it by the benchmark, with more samples, or, if the user agrees, cover it: write the percent that the warning says the interval reaches as the `noise` of the metric in the row of the key that the warning names, or in its table where the table has no rows, or, where most of a table's rows are warned of, write the largest of their percents as the table's.
-   Then run `perfhistory report --baseline` with the last id the measuring named (`noise-3` after `perfhistory noise` by itself), which writes nothing, and tell the user if it still warns of an interval wider than a noise.
+   Then run `perfhistory report --baseline` with the last id the measuring named (`noise_3` after `perfhistory noise` by itself), which writes nothing, and tell the user if it still warns of an interval wider than a noise.
    A benchmark mended here is not what the entry and the noise were measured from: run and record again, under its own id, the entry, which replaces it, here with `perfhistory run baseline` and `perfhistory record baseline "The baseline"`, and measure the noise again, in the same form.
    A noise above 5%, a table's or a row's, is told to the user, with what steadies a machine: nothing else running, mains power, and the CPU's frequency held; the user says whether to keep the number, or to mend the machine, and then run and record the baseline again, as above, and measure the noise again, since an entry of the machine before its mend would put the mend's change in the next comparison.
    Write each table's noise kept, and each row's, under the page's "Machine", with how it was measured.
    Show the user the page.
 9. **Add the rules** to the project's conventions, where its `CLAUDE.md` or contributing page keeps them:
-   - Before a change is committed, `perfhistory run <id>` and then `perfhistory compare --baseline <id>` say whether it moved the numbers, `<id>` being the id it would be recorded as, any id that is no entry's, as `try` is when none is in mind yet.
+   - Before a change is committed, `perfhistory run <id>` and then `perfhistory compare --baseline <id>` say whether it moved the numbers, `<id>` being the id it would be recorded as, any id that is no entry's, as `try` is when none is in mind yet; where a `[[run]]` gives it to gungraun's `--save-baseline`, it holds only letters, digits and `_`, which gungraun takes as a baseline's name.
    - A change whose rows are each marked `(within noise)` moved nothing, and records no entry for its numbers.
    - A change with a row of neither mark moved the numbers.
      A change with a row marked `(intervals overlap)` and no row of neither mark is run again, under the same id, and moved the numbers only if the second run's `compare --baseline` has a row with neither mark, which is then the run recorded.

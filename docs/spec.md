@@ -533,6 +533,7 @@ Each is read as [Records](#records) reads a field, and a metric that is read kee
 
 - **An entry's id** matches `[A-Za-z0-9][A-Za-z0-9._-]*`, so that `v0.2.0` is one, and is none of `new`, `base`, `change` and `report`, which are criterion's own directories beside a baseline's.
   `new` is its latest run, and `base` is where a run with no `--save-baseline` is saved, so the next plain `cargo bench` would replace what an entry of that id was measured from; `change` and `report` hold its comparison and its pages, which a baseline of that name would be written among.
+  Where a `run` command gives `{id}` to gungraun's `--save-baseline`, a run's id holds only the letters `A` to `Z` and `a` to `z`, the digits and `_`: gungraun refuses any other character, and the command fails.
 - **Its date** is `YYYY-MM-DD HH:MM`, local time.
 - **Its machine** is a text that is not empty, with no line break.
 - **Its text,** under the column `entry`, is a line that says what changed.
@@ -980,7 +981,8 @@ The command prints both, the warnings and the table.
 It reads no history and records nothing, and writes no file of its own: what is written is what the harnesses save; with no `ID` it also removes, before each run, what criterion saved before under the run's id.
 It has two forms.
 
-**With no `ID`,** it makes the runs itself: `--runs N` of them, three without the option, under the ids `noise-1` to `noise-{N}`.
+**With no `ID`,** it makes the runs itself: `--runs N` of them, three without the option, under the ids `noise_1` to `noise_{N}`.
+Each holds only letters, digits and `_`, which gungraun takes as a baseline's name ([The history](#the-history)).
 Before a run's first command, it removes, under the `path` of each criterion source, each directory named as the run's id that holds a file `benchmark.json`, with all it holds: what criterion's reader would read for the run ([The readers](#the-readers)).
 Criterion saves a run only for the benchmarks that run, so a benchmark's files of the id from before, as those of one behind a feature that is now off, would otherwise be read as this run's.
 Nothing else is removed, and what a harness saves again under the id replaces what it saved before.

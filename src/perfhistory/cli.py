@@ -575,7 +575,8 @@ def _noise(root: str | None, ids: Sequence[str], runs: int, allow_sleep: bool) -
     else:
         if not settings.runs:
             raise PerfhistoryError(f"{SETTINGS} has no run command")
-        run_ids = [f"noise-{n}" for n in range(1, runs + 1)]
+        # docs/spec.md, "Measuring the noise": ids that gungraun takes as a baseline's name
+        run_ids = [f"noise_{n}" for n in range(1, runs + 1)]
         # docs/spec.md, "Measuring the noise": one helper for all the runs
         with _kept_awake(allow_sleep):
             for run_id in run_ids:

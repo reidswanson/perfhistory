@@ -6,6 +6,16 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-13: the runs of `noise` are `noise_1` and after
+
+- **Decided:** `perfhistory noise`, with no `ID`, makes its runs under `noise_1` to `noise_{N}`, in the place of the `noise-1` and after of the decision of 2026-12-08, which stands in all else ([the specification](../spec.md#measuring-the-noise)).
+- **Why:** gungraun takes a baseline's name of letters, digits and `_` alone, so a project whose gungraun `[[run]]` saves its baseline by `{id}` failed at that command in every run of a measuring, on every machine.
+  The way for a failing command, runs by id, does not read gungraun's source, which holds its latest run alone, so such a project could measure no noise of its counts by any way the docs gave; a trial of the upgrade on a project found it.
+  `_` is the one separator that criterion and gungraun both take.
+  Turned down: an option that names the ids, which every gungraun project would have to know to give, for a fault of the default; and limiting every id that `record` takes to those characters, which would refuse histories that are valid today.
+- **Costs:** a line of a project that names a run of `noise` by its old id reads the last measuring before 0.5.1, with no error: the upgrading page's 0.5.1 has a Must for it.
+  What criterion saved under the old ids stays under `target/` until it is removed by hand.
+
 ## 2026-12-10: a project is upgraded by a page of items, which the skill follows
 
 - **Decided:** [Upgrading a project](../upgrading.md) says what a project set up for an older version changes, version by version: each item a Must or a May, with a test of where it applies and what to do.
