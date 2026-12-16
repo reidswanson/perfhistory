@@ -1,4 +1,7 @@
-"""A command of the settings, run (`docs/spec.md`, "The readers", "Blocks" and "The command")."""
+"""A command of the settings, or git, run.
+
+(`docs/spec.md`, "The readers", "Blocks", "The command" and "Whether a run is needed".)
+"""
 
 import subprocess
 from collections.abc import Mapping, Sequence

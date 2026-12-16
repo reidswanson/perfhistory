@@ -27,8 +27,11 @@ from support import (
     changed,
     edit_json,
     files,
+    git,
+    git_repository,
     helper,
     without_matplotlib,
+    work_files,
     write_criterion_result,
 )
 
@@ -55,6 +58,7 @@ COMMANDS = (
     "page",
     "compare",
     "noise",
+    "needed",
     "rename",
     "explorer",
 )
@@ -423,6 +427,7 @@ COMMANDS_WITH_A_ROOT = [
     ["compare", "--baseline", "other"],
     ["noise", "first", "second"],
     ["noise"],
+    ["needed", "--since", "main"],
     ["rename", "query/t4/small", "query/t4/x"],
     ["explorer"],
 ]
@@ -436,6 +441,7 @@ COMMAND_IDS = [
     "compare-run",
     "noise-ids",
     "noise",
+    "needed",
     "rename",
     "explorer",
 ]
@@ -2274,6 +2280,169 @@ def test_noise_clears_a_criterion_source_after_one_not_cleared(
     write_criterion_result(tmp_path, "e", "noise_1", *USUAL)
     assert perfhistory(capfd, "noise", "--allow-sleep") == Output(0, MADE_RUNS_OUT, stderr)
     assert not (tmp_path / "target/criterion/e/noise_1").exists()
+
+
+# needed (docs/spec.md, "Whether a run is needed", and "The command")
+
+
+def needed_project(sample: Path) -> Path:
+    """The sample made a repository, with lists in its settings and a file `lib/core/a`.
+
+    `lib/` can't move the benchmarks but for `lib/core/`, and `docs/` can't either.
+    """
+    change_settings(
+        sample,
+        'images = "docs/trend"\n',
+        'images = "docs/trend"\nunaffected = ["docs/**", "lib/**"]\naffected = ["lib/core/**"]\n',
+    )
+    (sample / "lib/core").mkdir(parents=True)
+    (sample / "lib/core/a").write_text("a\n", encoding="utf-8")
+    return git_repository(sample.parent, sample.name)
+
+
+def change_docs(root: Path) -> None:
+    """Changes the page, a file under `docs/`, on disk."""
+    with open(root / PAGE, "a", encoding="utf-8") as page:
+        page.write("More.\n")
+
+
+def change_src(root: Path) -> None:
+    """Writes `src/a`, a file that neither list names, not tracked."""
+    (root / "src").mkdir()
+    (root / "src/a").write_text("a\n", encoding="utf-8")
+
+
+NOT_NEEDED = Output(
+    0, "the benchmarks are not needed: of the files changed, 0 of 1 may move them\n", ""
+)
+NEEDED = Output(
+    0, "the benchmarks are needed: of the files changed, 1 of 2 may move them\n  src/a\n", ""
+)
+
+
+def test_needed_not(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = needed_project(sample)
+    monkeypatch.chdir(root)
+    change_docs(root)
+    assert perfhistory(capsys, "needed", "--since", "main") == NOT_NEEDED
+
+
+def test_needed_of_nothing_changed(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the `REF` the user gave, which is not `main`, and not the commit it names
+    root = needed_project(sample)
+    monkeypatch.chdir(root)
+    assert perfhistory(capsys, "needed", "--since", "HEAD") == Output(
+        0, "the benchmarks are not needed: no file changed since HEAD\n", ""
+    )
+
+
+def test_needed(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = needed_project(sample)
+    monkeypatch.chdir(root)
+    change_docs(root)
+    change_src(root)
+    assert perfhistory(capsys, "needed", "--since", "main") == NEEDED
+
+
+@pytest.mark.parametrize(
+    ("change", "since", "stdout"),
+    [
+        (change_docs, "main", "the benchmarks are needed: a pattern of affected matches no file\n"),
+        (
+            change_src,
+            "main",
+            "the benchmarks are needed: of the files changed, 1 of 1 may move them\n  src/a\n",
+        ),
+        (None, "HEAD", "the benchmarks are not needed: no file changed since HEAD\n"),
+    ],
+    ids=["docs", "src", "nothing"],
+)
+def test_needed_warns_of_a_stale_pattern(
+    change: Callable[[Path], None] | None,
+    since: str,
+    stdout: str,
+    sample: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # docs/spec.md, "Whether a run is needed": the warning comes whatever line is printed then
+    root = needed_project(sample)
+    monkeypatch.chdir(root)
+    # a second stale pattern, in the commit of the rename, so that the settings are not among
+    # the files changed: each is warned of, on a line of its own, in the settings' order
+    git(root, "mv", "lib/core", "lib/heart")
+    change_settings(root, 'affected = ["lib/core/**"]', 'affected = ["lib/core/**", "gone/**"]')
+    git(root, "commit", "--quiet", "--all", "--message", "rename")
+    if change is not None:
+        change(root)
+    assert perfhistory(capsys, "needed", "--since", since) == Output(
+        0,
+        stdout,
+        "warning: affected[0] matches no file: lib/core/**\n"
+        "warning: affected[1] matches no file: gone/**\n",
+    )
+
+
+def test_needed_writes_nothing_reads_no_history_and_runs_no_command(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a history that `load_history` would refuse, committed, and the sample's `[[run]]` command,
+    # which writes `ran-{id}`
+    (sample / HISTORY).write_text("not a history", encoding="utf-8")
+    root = needed_project(sample)
+    monkeypatch.chdir(root)
+    change_docs(root)
+    change_src(root)
+    before = work_files(root)
+    assert perfhistory(capsys, "needed", "--since", "main") == NEEDED
+    assert work_files(root) == before
+
+
+def test_needed_usage(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # docs/spec.md, "The command": `--since` is required, and its absence is `argparse`'s own
+    # usage error. Passes at the stub, whose parser is the command's: kept so that a default for
+    # `--since` is found
+    root = needed_project(sample)
+    monkeypatch.chdir(root)
+    usage_error(perfhistory(capsys, "needed"), "the following arguments are required: --since")
+
+
+def test_needed_error(
+    sample: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = needed_project(sample)
+    monkeypatch.chdir(root)
+    change_docs(root)
+    assert perfhistory(capsys, "needed", "--since", "nope") == Output(
+        1, "", "error: git has no commit nope\n"
+    )
+
+
+def test_needed_from_below_the_root_and_with_root(
+    sample: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = needed_project(sample)
+    change_docs(root)
+    change_src(root)
+    monkeypatch.chdir(root / "docs")
+    assert perfhistory(capsys, "needed", "--since", "main") == NEEDED
+    # from outside the repository, the root given relative and absolute
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    for given in ("../sample", str(root)):
+        assert perfhistory(capsys, "--root", given, "needed", "--since", "main") == NEEDED, given
 
 
 # rename

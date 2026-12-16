@@ -36,6 +36,7 @@ from perfhistory.history import (
     with_entry,
 )
 from perfhistory.init import init, page_problem
+from perfhistory.needed import answer, answer_text, read_changes, stale_warnings
 from perfhistory.noise import measure, noise_text
 from perfhistory.page import check_page, fill_page
 from perfhistory.settings import (
@@ -158,6 +159,16 @@ def _parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParse
         "--allow-sleep", action="store_true", help="do not ask the system to stay awake"
     )
 
+    needed = subparsers.add_parser(
+        "needed", help="say whether the files changed may move the benchmarks"
+    )
+    needed.add_argument(
+        "--since",
+        metavar="REF",
+        required=True,
+        help="the commit, branch or tag that the work started from",
+    )
+
     rename = subparsers.add_parser("rename", help="rename a key in the history")
     rename.add_argument("old", metavar="OLD", help="the key's name in the history")
     rename.add_argument("new", metavar="NEW", help="its new name")
@@ -174,6 +185,7 @@ def _parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParse
         "page": page,
         "compare": compare,
         "noise": noise,
+        "needed": needed,
         "rename": rename,
         "explorer": explorer_parser,
     }
@@ -312,6 +324,8 @@ def _dispatch(args: argparse.Namespace) -> None:
         _compare(root, args.a, args.b, args.baseline)
     elif command == "noise":
         _noise(root, args.ids, args.runs, args.allow_sleep)
+    elif command == "needed":
+        _needed(root, args.since)
     elif command == "rename":
         _rename(root, args.old, args.new)
     else:
@@ -606,6 +620,19 @@ def _collect_run(
     if not results:
         raise PerfhistoryError(f"no result for the run {run_id}")
     return results
+
+
+def _needed(root: str | None, since: str) -> None:
+    """`needed --since REF`: prints whether the files changed since `since` may move the benchmarks.
+
+    It warns of each stale pattern of `affected` first (docs/spec.md, "Whether a run is needed").
+    """
+    directory = _find_root(root)
+    settings = load_settings(directory)
+    result = answer(settings, read_changes(directory, since))
+    for warning in stale_warnings(settings, result):
+        _warn(warning)
+    print(answer_text(result, since), end="")
 
 
 def _rename(root: str | None, old: str, new: str) -> None:

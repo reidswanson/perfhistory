@@ -28,7 +28,7 @@ The variable makes Python raise `EncodingWarning` at an `open` that names no enc
 | `explorer` | the explorer's data and its page, written with plotly |
 | `cli` | the command: its arguments, what it prints and its exit status |
 | `init` | the files a new project is given |
-| `commands` | a command of the settings, run, and its failure worded |
+| `commands` | a command of the settings, or git, run, and its failure worded |
 | `awake` | the system asked not to sleep while a run's commands run, and a paused command found by two clocks |
 
 The programs of `examples/` are tested by `tests/test_examples.py`, each run as a command on a file of `tests/examples/`.
