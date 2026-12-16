@@ -5769,15 +5769,6 @@ def test_witness_order(text: str, problem: str) -> None:
     assert str(error.value) == f"perfhistory.toml: {problem}"
 
 
-@pytest.mark.parametrize("key", ["unaffected", "affected"])
-def test_the_lists_are_not_known_yet(key: str) -> None:
-    # docs/spec.md, "The errors": a key that is not known. Passes at the stub: kept so that the
-    # two lists are not taken into the keys known with `witness`, before they are read
-    with pytest.raises(PerfhistoryError) as error:
-        read_settings(changed(S, (S_TOP, f'{S_TOP}{key} = ["docs/**"]\n')))
-    assert str(error.value) == f"perfhistory.toml: unknown key {key}"
-
-
 @pytest.mark.parametrize(
     ("text", "problem"),
     [
@@ -5807,3 +5798,184 @@ def test_without_noise_keeps_the_witness() -> None:
     assert got.witness == (("time_ns", "instructions"),)
     page = 'page = "docs/benchmarks.md"\n'
     assert got == read_settings(changed(S_NO_NOISE, (page, page + line)))
+
+
+# The top level's `unaffected` and `affected` (docs/spec.md, "The settings", "The rules" and "The
+# errors"), written after the top level's noise of `S`.
+
+
+def with_lines(*lines: str) -> str:
+    """`S` with each of `lines`, each a line of TOML, after its top level's noise."""
+    return changed(S, (S_TOP, S_TOP + "".join(f"{line}\n" for line in lines)))
+
+
+# Path patterns that load, each with its TOML: every wildcard of the page, and the texts that a
+# path's rule of "below the root" would refuse but a pattern's does not, `..` and `\` among them,
+# and a `..` after the first part, which `posixpath.normpath` would take out.
+PATTERNS_THAT_LOAD: list[tuple[str, str]] = [
+    ("**", '"**"'),
+    ("**/*.md", '"**/*.md"'),
+    ("docs/**", '"docs/**"'),
+    ("a/**/b", '"a/**/b"'),
+    ("a/**/**", '"a/**/**"'),
+    ("*", '"*"'),
+    ("a*b?", '"a*b?"'),
+    ("[a]", '"[a]"'),
+    ("../x/**", '"../x/**"'),
+    ("..", '".."'),
+    ("a/../b", '"a/../b"'),
+    ("a/..", '"a/.."'),
+    (".github/**", '".github/**"'),
+    ("a b", '"a b"'),
+    ("a\\b", '"a\\\\b"'),
+    ("...", '"..."'),
+    ("ü", '"ü"'),
+]
+
+# Each case: its id, the text, and its `unaffected` and `affected` as they load.
+LISTS_LOAD: list[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = [
+    # Passes at the stub, and is kept for an implementation that requires the keys.
+    ("neither", S, (), ()),
+    ("unaffected empty alone", with_lines("unaffected = []"), (), ()),
+    # an empty `unaffected` allows `affected`
+    (
+        "affected beside an empty unaffected",
+        with_lines("unaffected = []", 'affected = ["a"]'),
+        (),
+        ("a",),
+    ),
+    # an empty `affected` loads too
+    ("affected empty", with_lines('unaffected = ["a"]', "affected = []"), ("a",), ()),
+    # the file's order, which is not alphabetical, and a pattern written twice kept twice
+    (
+        "both, in the file's order",
+        with_lines('unaffected = ["src/**", "docs/**", "src/**"]', 'affected = ["z", "b/**", "a"]'),
+        ("src/**", "docs/**", "src/**"),
+        ("z", "b/**", "a"),
+    ),
+    (
+        "every pattern, as unaffected",
+        with_lines(f"unaffected = [{', '.join(written for _, written in PATTERNS_THAT_LOAD)}]"),
+        tuple(pattern for pattern, _ in PATTERNS_THAT_LOAD),
+        (),
+    ),
+    (
+        "every pattern, as affected",
+        with_lines(
+            "unaffected = []",
+            f"affected = [{', '.join(written for _, written in PATTERNS_THAT_LOAD)}]",
+        ),
+        (),
+        tuple(pattern for pattern, _ in PATTERNS_THAT_LOAD),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "unaffected", "affected"),
+    [case[1:] for case in LISTS_LOAD],
+    ids=[case[0] for case in LISTS_LOAD],
+)
+def test_the_lists_load(text: str, unaffected: tuple[str, ...], affected: tuple[str, ...]) -> None:
+    loaded = read_settings(text)
+    assert (loaded.unaffected, loaded.affected) == (unaffected, affected)
+
+
+UNAFFECTED_LIST = "unaffected must be a list of path patterns"
+AFFECTED_LIST = "affected must be a list of path patterns"
+
+# Values that are no list of path patterns, each as written in TOML, with its id.
+NOT_PATTERNS: list[tuple[str, str]] = [
+    ("a text", '"docs"'),
+    ("a table", "{}"),
+    ("a number", "[1]"),
+    ("a text and a number", '["a", 1]'),
+    ("the empty text", '[""]'),
+    ("a leading slash", '["/a"]'),
+    ("a trailing slash", '["a/"]'),
+    ("an empty part", '["a//b"]'),
+    ("a dot", '["."]'),
+    ("a dot first", '["./a"]'),
+    ("a dot inside", '["a/./b"]'),
+    ("a dot last", '["a/."]'),
+    ("two stars after a letter", '["a**"]'),
+    ("two stars before a letter", '["**a"]'),
+    ("two stars inside a part", '["a/b**/c"]'),
+    ("three stars", '["***"]'),
+    # the second alone at fault, so that the first pattern alone is not checked
+    ("the second at fault", '["a", "b/"]'),
+]
+
+# Each case: its id, the text, and the problem after "perfhistory.toml: ". `affected` is given
+# beside an empty `unaffected`, so that it is allowed.
+LISTS_ERRORS: list[tuple[str, str, str]] = [
+    *(
+        (f"unaffected, {name}", with_lines(f"unaffected = {value}"), UNAFFECTED_LIST)
+        for name, value in NOT_PATTERNS
+    ),
+    *(
+        (f"affected, {name}", with_lines("unaffected = []", f"affected = {value}"), AFFECTED_LIST)
+        for name, value in NOT_PATTERNS
+    ),
+    ("affected alone", with_lines('affected = ["a"]'), "affected is not allowed here"),
+    # an empty `affected` is not allowed alone either
+    ("affected empty alone", with_lines("affected = []"), "affected is not allowed here"),
+    # its being a list of path patterns before its being allowed
+    ("affected alone and no list", with_lines('affected = [""]'), AFFECTED_LIST),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [case[1:] for case in LISTS_ERRORS],
+    ids=[case[0] for case in LISTS_ERRORS],
+)
+def test_the_lists_errors(text: str, problem: str) -> None:
+    with pytest.raises(PerfhistoryError) as error:
+        read_settings(text)
+    assert str(error.value) == f"perfhistory.toml: {problem}"
+
+
+# Each case: its id, the text with two faults, written in the file in the order opposite to that
+# of their checks, and the problem of the one reported (docs/spec.md, "The errors": `unaffected`
+# after `witness`, `affected` after `unaffected`, and both before the runs, its being allowed
+# among them).
+LISTS_ORDER: list[tuple[str, str, str]] = [
+    # Passes at the stub, which checks the witness as before: kept so that `unaffected` is not
+    # checked before it
+    ("the witness before unaffected", with_lines("unaffected = 3", "witness = 3"), WITNESS_TABLE),
+    ("unaffected before affected", with_lines("affected = 3", "unaffected = 3"), UNAFFECTED_LIST),
+    # the run written as an inline list of tables, so that it comes before `affected` in the file
+    (
+        "affected before a run",
+        with_lines("unaffected = []", "run = [{}]", "affected = 3"),
+        AFFECTED_LIST,
+    ),
+    (
+        "affected not allowed before a run",
+        with_lines("run = [{}]", 'affected = ["a"]'),
+        "affected is not allowed here",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [case[1:] for case in LISTS_ORDER],
+    ids=[case[0] for case in LISTS_ORDER],
+)
+def test_the_lists_order(text: str, problem: str) -> None:
+    with pytest.raises(PerfhistoryError) as error:
+        read_settings(text)
+    assert str(error.value) == f"perfhistory.toml: {problem}"
+
+
+def test_without_noise_keeps_the_lists() -> None:
+    # docs/spec.md, "Measuring the noise": the noise alone is left out
+    lines = ('unaffected = ["docs/**", "lib/**"]', 'affected = ["lib/core/**"]')
+    got = without_noise(read_settings(with_lines(*lines)))
+    assert (got.unaffected, got.affected) == (("docs/**", "lib/**"), ("lib/core/**",))
+    page = 'page = "docs/benchmarks.md"\n'
+    assert got == read_settings(
+        changed(S_NO_NOISE, (page, page + "".join(f"{x}\n" for x in lines)))
+    )

@@ -1393,7 +1393,7 @@ So `init` never writes a `perfhistory.toml` that does not load.
 A path of the two that is there and is not a file, such as a directory, is the error `{path} is not a file`, found before anything is written: `perfhistory.toml` first, and then the page.
 
 `templates/perfhistory.toml` is the example of [The settings](#the-settings) with its `page` the text `{page}`, which `init` replaces, and no `history` and no `images`, so that both are beside the page.
-`explorer`, `noise`, the second run, the two sources after the first, the chart, the block and the artifact are there as comments: the comments of `explorer` and `noise` are the template's own, and the chart's has its `id`, `table` and `metric` alone.
+`explorer`, `noise`, `witness`, `unaffected`, `affected`, the second run, the two sources after the first, the chart, the block and the artifact are there as comments: the comments of `explorer`, `noise`, `witness`, `unaffected` and `affected` are the template's own, and the chart's has its `id`, `table` and `metric` alone.
 `min_samples` is a comment in the criterion source, the one a new project runs, and the gungraun source, a comment, lacks the line that the example has there.
 The table has no `over`, no `noise` and one row with no `{}` and no `noise`, and the chart's comment has no `warn`.
 With its `{page}` replaced, it loads without error:
@@ -1405,6 +1405,9 @@ With its `{page}` replaced, it loads without error:
 page = "{page}"  # required
 # explorer = "target/benchmarks/index.html"   # written by perfhistory explorer; not committed
 # noise = { time_ns = 3 }       # how far a metric differs between two runs of the same code, in percent; default none
+# witness = { time_ns = "instructions" }   # compare marks a time that moved where its count of instructions did not; default none
+# unaffected = ["docs/**"]      # the files that can't move the benchmarks, for perfhistory needed; default none
+# affected = ["docs/inputs/**"] # the files of unaffected that can; default none
 
 [[run]]                       # any number
 command = "cargo bench --bench search -- --save-baseline {id}"

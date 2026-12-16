@@ -186,6 +186,8 @@ class Settings:
     noise: tuple[tuple[str, float], ...] = ()
     # each metric's name and its witness's, in the file's order; () without `witness`
     witness: tuple[tuple[str, str], ...] = ()
+    unaffected: tuple[str, ...] = ()  # the path patterns, in the file's order
+    affected: tuple[str, ...] = ()
 
 
 # The TOML keys of each part, in the order of the example of docs/spec.md, "The settings".
@@ -196,6 +198,8 @@ TOP_KEYS = (
     "explorer",
     "noise",
     "witness",
+    "unaffected",
+    "affected",
     "run",
     "source",
     "table",
@@ -281,6 +285,11 @@ def read_settings(text: str) -> Settings:
     explorer = _path(data, "", "explorer")
     noise = _noise(data, "")
     witness = _witness(data)
+    unaffected = _patterns(data, "unaffected")
+    affected = _patterns(data, "affected")
+    # an `unaffected` that is an empty list allows it (docs/spec.md, "The settings", "The rules")
+    if "affected" in data and "unaffected" not in data:
+        _not_allowed("affected")
     folder = posixpath.dirname(page)
 
     runs = tuple(_run(run, f"run[{i}]") for i, run in enumerate(_tables(data, "", "run")))
@@ -325,6 +334,8 @@ def read_settings(text: str) -> Settings:
         explorer=explorer,
         noise=noise,
         witness=witness,
+        unaffected=unaffected,
+        affected=affected,
     )
 
 
@@ -572,6 +583,32 @@ def _witness(data: Data) -> tuple[tuple[str, str], ...]:
             _must(where, "another metric")
         witness.append((name, given))
     return tuple(witness)
+
+
+def _patterns(data: Data, key: str) -> tuple[str, ...]:
+    """The path patterns of the top level's `key`, in the file's order, or () without it.
+
+    docs/spec.md, "The settings".
+    """
+    if key not in data:
+        return ()
+    value = data[key]
+    if not isinstance(value, list) or not all(_is_pattern(pattern) for pattern in value):
+        _must(key, "a list of path patterns")
+    return tuple(value)
+
+
+def _is_pattern(value: object) -> bool:
+    """Whether `value` is a path pattern.
+
+    That is a text of parts with `/` between them, none empty or `.`, in which `**` stands only as
+    a whole part (docs/spec.md, "The settings", "The rules").
+    """
+    if not isinstance(value, str):
+        return False
+    return all(
+        part not in ("", ".") and ("**" not in part or part == "**") for part in value.split("/")
+    )
 
 
 def _source(data: Data, where: str) -> Source:
