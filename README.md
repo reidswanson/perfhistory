@@ -15,13 +15,13 @@ A project keeps its own benchmarks, in whatever harness suits its language.
 Once per machine:
 
 ```sh
-uv tool install git+https://github.com/reidswanson/perfhistory@v0.5.2
+uv tool install git+https://github.com/reidswanson/perfhistory@v0.6.0
 ```
 
 For a project with charts or the explorer, install it with the extra `perfhistory[charts]`, which adds matplotlib and plotly:
 
 ```sh
-uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.5.2"
+uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.6.0"
 ```
 
 To work on `perfhistory` itself, install it from a clone's top instead:
@@ -74,6 +74,10 @@ For another harness, a program prints records: `examples/` has two, for hyperfin
 
 ### Day to day
 
+- `perfhistory needed --since main`: may the change have moved the numbers at all?
+  It compares the files changed since the branch left `main` with the settings' `unaffected` and `affected`, and says whether the benchmarks are needed, running none of them.
+  On `main` itself it sees only what is not committed: after a merge, `--since` names the commit that `main` was at before it.
+  It needs git 2.30 or later.
 - `perfhistory run <id>`: runs the benchmarks, and saves them under the id, which is no entry's yet: the id the change would be recorded as, or `try` when none is in mind.
   It asks the system not to sleep while they run, and warns of a command that was paused, whose run is one to run again, under the same id ([Keeping a run awake](docs/spec.md#keeping-a-run-awake)); `--allow-sleep` asks nothing, as on a machine in CI.
 - `perfhistory compare --baseline <id>`: has the change moved the numbers?
@@ -130,6 +134,7 @@ Where the benchmarks are too long to run three times at one sitting, run each by
 Criterion's files of an id from before that its run did not save again are read as that run's, so each id a measuring names is one that no run but its own was saved under, as these, with the day in them, are.
 That is also the way on a machine where a `run` command fails, as gungraun's does with no `valgrind`: `perfhistory noise` by itself ends in that command's error, and each `perfhistory run` saves what the commands before it measured.
 Paste each table's line into its `[[table]]`, and a row's into its row, and remove every other `noise`, the top level's too, but for one of a metric that was not read: a metric that differed in none of a table's keys has no noise there, which is right, since its runs do not differ, and a noise from before that the measuring does not give again would stay its keys'.
+Where the settings have a `witness`, and a table's line gives the metric that vouches no noise, add one by hand, as `instructions = 1`, after each measuring: builds move a count a little even where runs do not ([Fewer runs and entries](#fewer-runs-and-entries)).
 A table printed with `not measured` had no result to compare, as when its benchmarks did not run here: its `noise` stays, and its rows'.
 In a table that was measured, a key that no run has a result of is warned of, and a `noise` that its row states stays too where no other key of the row was compared.
 Where three rows or more of a table changed, and one by more than twice each of the others, `noise` prints that row a `noise` of its own, takes the table's from the other rows, and warns of the row: a benchmark to look into, or a line to paste into the row.
@@ -140,10 +145,27 @@ Measure the noise again when the machine changes, and when a `[[table]]`, or a m
 A machine that sleeps in the middle of a run pauses a benchmark, so `run` asks it not to, and warns of a command over which the wall clock moved 5 seconds or more further than the monotonic one.
 What no data shows, a warm-up and a steady machine, is the project's to give: the skill `add-benchmarks` gives each harness its flags, and the page's "Machine" says how a run is kept steady.
 
+### Fewer runs and entries
+
+A change of a parser's comments need not run the benchmarks of its tables, and a benchmark that a new build moved is no news of the code.
+Three settings at the top of `perfhistory.toml` keep both out of the history:
+
+- **`unaffected`** lists the files that can't move the benchmarks, as `["docs/**", "parser/**"]`, and **`affected`** those of them that can after all, as `["parser/tables/**"]`.
+  `perfhistory needed --since main` checks the files changed against the two lists ([Whether a run is needed](docs/spec.md#whether-a-run-is-needed)).
+  A file that neither names counts, so a list that is behind costs a run; and where a directory that `affected` names is renamed, `needed` warns, and asks for a run at any change until the list is mended.
+- **`witness`** names, for a metric, the one that vouches for its change, as `{ time_ns = "instructions" }`.
+  Two builds of the same code differ by more than two runs of one, which is all that a `noise` measures; a count of instructions hardly differs between them.
+  `compare` marks a time that moved where its count stayed within its noise `(instructions steady)` ([Comparing](docs/spec.md#comparing)).
+  The count needs a noise for that: where `perfhistory noise` prints none for it, write `instructions = 1` in the table's `noise`.
+
+Neither is proof: a file that was listed wrongly is passed over, and code can be slower with no more instructions.
+So run the benchmarks once at the end of each plan, or before each release, whatever `needed` says.
+A row marked steady, then or at any change, records an entry only where a change of what the benchmarks time or read, or of how they are run, explains it ([the skill's step 9](skills/add-benchmarks/SKILL.md) has the whole rule).
+
 ### In a project's CI
 
 ```sh
-uvx --from git+https://github.com/reidswanson/perfhistory@v0.5.2 perfhistory page --check
+uvx --from git+https://github.com/reidswanson/perfhistory@v0.6.0 perfhistory page --check
 ```
 
 It names a tag, since a page is what one version of `perfhistory` draws.
