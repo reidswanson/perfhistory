@@ -184,6 +184,8 @@ class Settings:
     explorer: str | None = None  # the explorer's file, as given, or None
     # each metric's name and its noise, in the file's order
     noise: tuple[tuple[str, float], ...] = ()
+    # each metric's name and its witness's, in the file's order; () without `witness`
+    witness: tuple[tuple[str, str], ...] = ()
 
 
 # The TOML keys of each part, in the order of the example of docs/spec.md, "The settings".
@@ -193,6 +195,7 @@ TOP_KEYS = (
     "images",
     "explorer",
     "noise",
+    "witness",
     "run",
     "source",
     "table",
@@ -277,6 +280,7 @@ def read_settings(text: str) -> Settings:
     images = _path(data, "", "images", is_file=False)
     explorer = _path(data, "", "explorer")
     noise = _noise(data, "")
+    witness = _witness(data)
     folder = posixpath.dirname(page)
 
     runs = tuple(_run(run, f"run[{i}]") for i, run in enumerate(_tables(data, "", "run")))
@@ -320,6 +324,7 @@ def read_settings(text: str) -> Settings:
         charts=charts,
         explorer=explorer,
         noise=noise,
+        witness=witness,
     )
 
 
@@ -545,6 +550,28 @@ def _noise(data: Data, where: str) -> tuple[tuple[str, float], ...]:
             _must(f'{here}["{name}"]', "a number above 0")
         noise.append((name, number))
     return tuple(noise)
+
+
+def _witness(data: Data) -> tuple[tuple[str, str], ...]:
+    """The top level's `witness`: each metric's name with its witness's, in the file's order, or ().
+
+    The checks are those of docs/spec.md, "The errors", in its order: both of one name's before
+    the next name's.
+    """
+    here = _at("", "witness")
+    value = data.get("witness", {})
+    if not isinstance(value, dict):
+        _must(here, "a table of a metric for each metric")
+    witness = []
+    for name, given in value.items():
+        # the name as TOML gives it (docs/spec.md, "The errors")
+        where = f'{here}["{name}"]'
+        if not isinstance(given, str) or given == "":
+            _must(where, "a text that is not empty")
+        if given == name:
+            _must(where, "another metric")
+        witness.append((name, given))
+    return tuple(witness)
 
 
 def _source(data: Data, where: str) -> Source:

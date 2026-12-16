@@ -1282,6 +1282,71 @@ def test_compare_gives_a_key_in_no_row_the_top_levels_noise(
     )
 
 
+def project_witness(root: Path) -> None:
+    """Writes a project of one key, `k`, whose settings give `time_ns` the witness `instructions`.
+
+    The top level gives `time_ns` a noise of 5% and the table gives `instructions` 1%. Its history
+    has `k`'s `time_ns` and `instructions` at 100 and 1,000 in `one` and at 120 and 1,005 in
+    `two`, and its run gives them 144, between 143 and 145 of 100 samples, and 1,010.
+    """
+    (root / "perfhistory.toml").write_text(
+        'page = "docs/benchmarks.md"\n'
+        "noise = { time_ns = 5 }\n"
+        'witness = { time_ns = "instructions" }\n'
+        "\n"
+        "[[source]]\n"
+        'reader = "records"\n'
+        'path = "target/records.tsv"\n'
+        "\n"
+        "[[table]]\n"
+        'id = "ops"\n'
+        'labels = ["Op"]\n'
+        'columns = [{ head = "Time", metric = "time_ns" }]\n'
+        'rows = [{ key = "k", label = ["k"] }]\n'
+        "noise = { instructions = 1 }\n",
+        encoding="utf-8",
+    )
+    (root / "docs").mkdir()
+    (root / HISTORY).write_text(
+        "id,date,machine,entry,section,key,metric,value,low,high\n"
+        "one,2026-11-27 10:00,box,Entry one,ops,k,time_ns,100,,\n"
+        "one,2026-11-27 10:00,box,Entry one,ops,k,instructions,1000,,\n"
+        "two,2026-11-28 10:00,box,Entry two,ops,k,time_ns,120,,\n"
+        "two,2026-11-28 10:00,box,Entry two,ops,k,instructions,1005,,\n",
+        encoding="utf-8",
+    )
+    (root / "target").mkdir()
+    (root / "target/records.tsv").write_text(
+        "k\ttime_ns\t144\t143\t145\nk\tsamples\t100\nk\tinstructions\t1010\n", encoding="utf-8"
+    )
+
+
+def test_compare_marks_a_steady_witness(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # docs/spec.md, "Comparing": the settings' witness, and the table's noise of it, between two
+    # entries and between the latest entry and a run; a change of 20% of the time is past its 5%,
+    # and the count's of 0.5% is within its 1%
+    monkeypatch.chdir(tmp_path)
+    project_witness(tmp_path)
+    assert perfhistory(capsys, "compare", "one", "two") == Output(
+        0,
+        "| Key | Metric | one | two | Change |\n"
+        "|---|---|---:|---:|---:|\n"
+        "| `k` | time_ns | 100 ns | 120 ns | +20.0% (instructions steady) |\n"
+        "| `k` | instructions | 1,000 | 1,005 | +0.5% (within noise) |\n",
+        "",
+    )
+    assert perfhistory(capsys, "compare", "--baseline", "run") == Output(
+        0,
+        "| Key | Metric | two | run | Change |\n"
+        "|---|---|---:|---:|---:|\n"
+        "| `k` | time_ns | 120 ns | 144 ns | +20.0% (instructions steady) |\n"
+        "| `k` | instructions | 1,005 | 1,010 | +0.5% (within noise) |\n",
+        "",
+    )
+
+
 def test_report_warns_of_each_keys_noise(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -531,7 +531,12 @@ def _compare(root: str | None, a: str | None, b: str | None, baseline: str | Non
         for result in one.results:
             if result.key not in keys:
                 _warn(f"{result.key} is only in {one.id}")
-    print(compare(entry_a, entry_b, dict(settings.noise), key_noise(settings)), end="")
+    print(
+        compare(
+            entry_a, entry_b, dict(settings.noise), key_noise(settings), dict(settings.witness)
+        ),
+        end="",
+    )
 
 
 def _noise(root: str | None, ids: Sequence[str], runs: int, allow_sleep: bool) -> None:
