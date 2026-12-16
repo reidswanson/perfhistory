@@ -6,6 +6,20 @@ Choices where there were significant alternatives, newest first.
 Each records what was decided and why, so it isn't reopened by accident.
 Open work is in [roadmap.md](roadmap.md).
 
+## 2026-12-16: a run only when the files ask for one, and a change its witness does not bear out
+
+- **Decided:** a project names for a metric its `witness`, as `instructions` for `time_ns`, and `compare` marks a change past its noise whose witness stayed within its own `(instructions steady)` ([Comparing](../spec.md#comparing)).
+  `perfhistory needed --since REF` says, by the settings' lists `unaffected` and `affected`, whether the files changed may move the benchmarks ([Whether a run is needed](../spec.md#whether-a-run-is-needed)).
+  What records an entry stays the project's rule, which the skill writes, with one run at the end of each plan whatever `needed` says, at which a row marked steady is looked into.
+- **Why:** a noise is measured from runs of one build, and two builds of the same code differ by more: in one project five entries in a row recorded a change where nothing measured had changed, times by 6 to 59% and a count of cache misses by 6.8%, while no count of instructions moved by more than 0.25%.
+  Each was run and recorded for nothing, and the charts filled with them.
+  A file that neither list names counts, and a pattern of `affected` that matches no file makes a run needed, so that a list gone stale costs a run and is not a change passed over.
+  Turned down: a witness that must be equal, since the counts moved a little at each of the five; a noise measured across builds, which would hide a real change of 5 to 10%; a run of the counts alone, whose numbers may be divided by an `elements` that only the timed run gives; finding the files by an analysis of the code, as by the build, by coverage or by a call graph, which counts each one that the benchmarks link, run in their setup or may reach, whether or not it affects what is measured, and needs support for each language; and recording an entry for each build, so that the next change is not charged with its shift, since the next build has a shift of its own.
+- **Costs:** a change slower by less than the witness's noise in instructions, or slower with no more of them, is marked and not recorded, unless the run at the end of a plan finds a change that explains it.
+  A project states a noise for its witness by hand where the measuring gives none.
+  A key with no count has no witness, and its changes are read as before.
+  A list is the project's to keep: a file that comes to matter under a pattern of `unaffected` is passed over where no pattern of `affected` goes stale.
+
 ## 2026-12-13: an upgrade is made on the history's machine
 
 - **Decided:** the skill's "Upgrading a project", and the upgrading page's steps, take an upgrade to be made on the machine that the history's latest entry names, and say nothing of one made on another ([Upgrading a project](../upgrading.md#moving-to-a-newer-version)).
