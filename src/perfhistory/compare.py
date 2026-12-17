@@ -29,6 +29,9 @@ def compare(
     # docs/spec.md, "Comparing": in the order of B's rows
     for result in b.results:
         old_metrics = before.get(result.key, {})
+        # docs/spec.md, "Comparing": a key in `key_noise` has its mapping there whole, and never
+        # reads `noise`
+        noises = key_noise.get(result.key, noise)
         for name, new in result.metrics.items():
             # docs/spec.md, "Comparing": no row for `samples`, which differs at each run
             if name == "samples":
@@ -50,40 +53,25 @@ def compare(
                     y,
                     old,
                     new,
-                    _noise(result.key, name, noise, key_noise),
-                    _steady(
-                        result.key, name, old_metrics, result.metrics, noise, key_noise, witness
-                    ),
+                    noises.get(name),
+                    _steady(name, old_metrics, result.metrics, noises, witness),
                 ),
             ]
             lines.append(f"| {' | '.join(cells)} |\n")
     return "".join(lines)
 
 
-def _noise(
-    key: str, name: str, noise: Mapping[str, float], key_noise: Mapping[str, Mapping[str, float]]
-) -> float | None:
-    """The noise of `key` for the metric `name`, or None (docs/spec.md, "Comparing").
-
-    A key in `key_noise` has its mapping there whole, and never reads `noise`.
-    """
-    if key in key_noise:
-        return key_noise[key].get(name)
-    return noise.get(name)
-
-
 def _steady(
-    key: str,
     name: str,
     old_metrics: Mapping[str, Metric],
     new_metrics: Mapping[str, Metric],
-    noise: Mapping[str, float],
-    key_noise: Mapping[str, Mapping[str, float]],
+    noises: Mapping[str, float],
     witness: Mapping[str, str],
 ) -> str | None:
-    """The name of the metric `name`'s witness when it is steady for `key`, or None.
+    """The name of the metric `name`'s witness when it is steady for the key, or None.
 
-    `old_metrics` and `new_metrics` are the key's metrics in the first entry and the second.
+    `old_metrics` and `new_metrics` are the key's metrics in the first entry and the second, and
+    `noises` its noise for each metric that has one.
     docs/spec.md, "Comparing": the key has a number for the witness in both entries,
     and the two are the same number, or their change is within the key's noise for the witness.
     """
@@ -98,7 +86,7 @@ def _steady(
     if isinstance(x, str) or isinstance(y, str):
         return None
     # the same number, compared as the numbers are, and not as floats
-    if x == y or _within(x, y, _noise(key, other, noise, key_noise)):
+    if x == y or _within(x, y, noises.get(other)):
         return other
     return None
 

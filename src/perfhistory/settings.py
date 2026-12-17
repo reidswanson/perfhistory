@@ -569,14 +569,13 @@ def _witness(data: Data) -> tuple[tuple[str, str], ...]:
     The checks are those of docs/spec.md, "The errors", in its order: both of one name's before
     the next name's.
     """
-    here = _at("", "witness")
     value = data.get("witness", {})
     if not isinstance(value, dict):
-        _must(here, "a table of a metric for each metric")
+        _must("witness", "a table of a metric for each metric")
     witness = []
     for name, given in value.items():
         # the name as TOML gives it (docs/spec.md, "The errors")
-        where = f'{here}["{name}"]'
+        where = f'witness["{name}"]'
         if not isinstance(given, str) or given == "":
             _must(where, "a text that is not empty")
         if given == name:
