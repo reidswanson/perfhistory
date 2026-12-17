@@ -5551,3 +5551,431 @@ LATEST_ALONE: list[tuple[str, bool]] = [
 def test_holds_latest_alone(source: str, expected: bool) -> None:
     (loaded,) = read_settings(settings_of_source(source)).sources
     assert holds_latest_alone(loaded) is expected
+
+
+# The top level's `witness` (docs/spec.md, "The settings", "The rules" and "The errors"), written
+# after the top level's noise of `S`.
+
+
+def with_witness(value: str) -> str:
+    """`S` with `witness = {value}` after its top level's noise."""
+    return changed(S, (S_TOP, f"{S_TOP}witness = {value}\n"))
+
+
+# Each case: its id, the text, and its `witness` as it loads.
+WITNESS_LOADS: list[tuple[str, str, tuple[tuple[str, str], ...]]] = [
+    # Passes at the stub, and is kept for an implementation that requires the key.
+    ("none", S, ()),
+    # a table with no name is as none
+    ("empty", with_witness("{}"), ()),
+    ("one", with_witness('{ time_ns = "instructions" }'), (("time_ns", "instructions"),)),
+    # the file's order, which is not the names' order
+    (
+        "three",
+        with_witness('{ time_ns = "instructions", "ll misses" = "instructions", a = "time_ns" }'),
+        (("time_ns", "instructions"), ("ll misses", "instructions"), ("a", "time_ns")),
+    ),
+    # a name is any text, the empty text too
+    ("an empty name", with_witness('{ "" = "x" }'), (("", "x"),)),
+    # a text of spaces alone is not empty
+    ("a witness of a space", with_witness('{ time_ns = " " }'), (("time_ns", " "),)),
+    # each the other's witness, a near miss of a metric's own name
+    ("each other's", with_witness('{ a = "b", b = "a" }'), (("a", "b"), ("b", "a"))),
+    # the names compared with their case
+    ("another case", with_witness('{ time_ns = "Time_ns" }'), (("time_ns", "Time_ns"),)),
+    # a name is any text, with the characters that a key or a cell's text refuses: a `|`, a `*`
+    # and a tab, which TOML writes `\t`
+    ("a bar and a star", with_witness('{ "a|b" = "c*d" }'), (("a|b", "c*d"),)),
+    ("a tab", with_witness('{ "a\\tb" = "c" }'), (("a\tb", "c"),)),
+    # a table of its own after the last part of the file
+    (
+        "a table at the end",
+        S + '\n[witness]\ntime_ns = "instructions"\n',
+        (("time_ns", "instructions"),),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [case[1:] for case in WITNESS_LOADS],
+    ids=[case[0] for case in WITNESS_LOADS],
+)
+def test_witness_loads(text: str, expected: tuple[tuple[str, str], ...]) -> None:
+    assert read_settings(text).witness == expected
+
+
+WITNESS_TABLE = "witness must be a table of a metric for each metric"
+WITNESS_TEXT = 'witness["time_ns"] must be a text that is not empty'
+
+# Each case: its id, the value of `witness`, and the problem after "perfhistory.toml: ".
+WITNESS_ERRORS: list[tuple[str, str, str]] = [
+    ("a text", '"instructions"', WITNESS_TABLE),
+    ("a list", '["instructions"]', WITNESS_TABLE),
+    ("a number", "{ time_ns = 3 }", WITNESS_TEXT),
+    ("a boolean", "{ time_ns = true }", WITNESS_TEXT),
+    ("a float", "{ time_ns = 1.5 }", WITNESS_TEXT),
+    ("a table", '{ time_ns = { a = "b" } }', WITNESS_TEXT),
+    ("a date", "{ time_ns = 1979-05-27 }", WITNESS_TEXT),
+    # a local time, which is no date in Python
+    ("a time", "{ time_ns = 07:32:00 }", WITNESS_TEXT),
+    ("a list of a text", '{ time_ns = ["instructions"] }', WITNESS_TEXT),
+    ("the empty text", '{ time_ns = "" }', WITNESS_TEXT),
+    ("its own name", '{ time_ns = "time_ns" }', 'witness["time_ns"] must be another metric'),
+    # empty, and the metric's own name: the first of the two checks
+    ("empty and its own name", '{ "" = "" }', 'witness[""] must be a text that is not empty'),
+    # the first name at fault in the file's order, which is not the names' order: in theirs, `b`
+    # is the first at fault
+    (
+        "the first of two names at fault",
+        '{ c = 3, b = "b", a = "c" }',
+        'witness["c"] must be a text that is not empty',
+    ),
+    # both checks of a name before the next name's: checked in two passes, the texts first, `b`
+    # would be reported
+    (
+        "a name's own before the next's text",
+        '{ c = "c", b = 3 }',
+        'witness["c"] must be another metric',
+    ),
+    # the name as it is written, with neither its `"` escaped nor its letter that is not ASCII
+    ("a name with a quote", "{ 'a\"b' = 3 }", 'witness["a"b"] must be a text that is not empty'),
+    ("a name not in ASCII", '{ "é" = "é" }', 'witness["é"] must be another metric'),
+]
+
+
+@pytest.mark.parametrize(
+    ("value", "problem"),
+    [case[1:] for case in WITNESS_ERRORS],
+    ids=[case[0] for case in WITNESS_ERRORS],
+)
+def test_witness_errors(value: str, problem: str) -> None:
+    with pytest.raises(PerfhistoryError) as error:
+        read_settings(with_witness(value))
+    assert str(error.value) == f"perfhistory.toml: {problem}"
+
+
+def toml_string(text: str) -> str:
+    """`text` as a TOML basic string, each `"`, `\\` and control character written `\\uXXXX`."""
+    escaped = "".join(
+        f"\\u{ord(c):04X}" if c in '"\\' or ord(c) < 0x20 or ord(c) == 0x7F else c for c in text
+    )
+    return f'"{escaped}"'
+
+
+# A value of each kind TOML has but a text, as written in TOML.
+TOML_NOT_TEXTS = [
+    "3",
+    "-7",
+    "1.5",
+    "true",
+    "false",
+    "1979-05-27T07:32:00Z",
+    "1979-05-27T07:32:00",
+    "1979-05-27",
+    "07:32:00",
+    '["instructions"]',
+    "[]",
+    '{ a = "b" }',
+    "{}",
+]
+
+# The names of a witness: texts of any characters, short so that they meet each other.
+WITNESS_NAMES = st.text(st.characters(codec="utf-8"), max_size=3)
+
+
+@st.composite
+def witness_pairs(draw: st.DrawFn) -> list[tuple[str, str | None, str]]:
+    """Up to five pairs of a distinct name and its value, each with its value's TOML.
+
+    The value is the text itself, or None for a value of a kind that is not a text. A table is
+    drawn either to load, each of its values a text that is not empty and not its name, or with
+    each value of any of the kinds, so that a table that loads is drawn often.
+    """
+    names = draw(st.lists(WITNESS_NAMES, max_size=5, unique=True))
+    loads = draw(st.booleans())
+    pairs: list[tuple[str, str | None, str]] = []
+    for name in names:
+        if loads:
+            value = draw(a_witness_of(name, names))
+            pairs.append((name, value, toml_string(value)))
+            continue
+        kind = draw(st.sampled_from(["empty", "own", "text", "other"]))
+        if kind == "other":
+            pairs.append((name, None, draw(st.sampled_from(TOML_NOT_TEXTS))))
+            continue
+        if kind == "empty":
+            value = ""
+        elif kind == "own":
+            value = name
+        else:
+            # any text: another name of the table, so that names meet, or one of its own
+            value = draw(st.sampled_from(names) | WITNESS_NAMES)
+        pairs.append((name, value, toml_string(value)))
+    return pairs
+
+
+def a_witness_of(name: str, names: list[str]) -> st.SearchStrategy[str]:
+    """A text that is not empty and not `name`: another of `names`, so that names meet, or one of
+    its own."""
+    texts = WITNESS_NAMES.filter(lambda text: text not in ("", name))
+    others = [other for other in names if other not in ("", name)]
+    return st.sampled_from(others) | texts if others else texts
+
+
+@settings(max_examples=500, deadline=None)
+@given(pairs=witness_pairs())
+def test_witness_loads_as_a_model_reads_it(pairs: list[tuple[str, str | None, str]]) -> None:
+    # docs/spec.md, "The rules" and "The errors": a witness is a text that is not empty, and not
+    # the metric's own name; each name is checked in the file's order, its being a text that is not
+    # empty and then its being another metric, and the first at fault is reported, the name as it
+    # is written
+    table = ", ".join(f"{toml_string(name)} = {written}" for name, _, written in pairs)
+    text = with_witness(f"{{ {table} }}" if pairs else "{}")
+    problem = None
+    for name, value, _ in pairs:
+        if not value:
+            problem = f'witness["{name}"] must be a text that is not empty'
+        elif value == name:
+            problem = f'witness["{name}"] must be another metric'
+        if problem is not None:
+            break
+    if problem is None:
+        assert read_settings(text).witness == tuple((name, value) for name, value, _ in pairs)
+    else:
+        with pytest.raises(PerfhistoryError) as error:
+            read_settings(text)
+        assert str(error.value) == f"perfhistory.toml: {problem}"
+
+
+# Each case: its id, the text with two faults, and the problem of the one reported (docs/spec.md,
+# "The errors": `witness` after the top level's `noise` and before the runs).
+WITNESS_ORDER: list[tuple[str, str, str]] = [
+    # the noise, though written after the witness. Passes at the stub, which checks the noise
+    # as before: kept so that the witness is not checked before it
+    ("the noise before the witness", changed(S, (S_TOP, "witness = 3\nnoise = 3\n")), NOISE_TABLE),
+    ("the witness before a run", with_witness("3") + "\n[[run]]\n", WITNESS_TABLE),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [case[1:] for case in WITNESS_ORDER],
+    ids=[case[0] for case in WITNESS_ORDER],
+)
+def test_witness_order(text: str, problem: str) -> None:
+    with pytest.raises(PerfhistoryError) as error:
+        read_settings(text)
+    assert str(error.value) == f"perfhistory.toml: {problem}"
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        (
+            changed(S, (S_FAST_ID, S_FAST_ID + 'witness = { time_ns = "instructions" }\n')),
+            "unknown key table[0].witness",
+        ),
+        (
+            changed(S, (S_ROW_A, '{ key = "a", label = ["a"], witness = { time_ns = "b" } }')),
+            "unknown key table[0].rows[0].witness",
+        ),
+    ],
+    ids=["a table's", "a row's"],
+)
+def test_witness_is_of_the_top_level_alone(text: str, problem: str) -> None:
+    # docs/spec.md, "The settings": `witness` is a key of the top level, and of no table or row.
+    # Passes at the stub: kept so that `witness` is not known wherever `noise` is
+    with pytest.raises(PerfhistoryError) as error:
+        read_settings(text)
+    assert str(error.value) == f"perfhistory.toml: {problem}"
+
+
+def test_without_noise_keeps_the_witness() -> None:
+    # docs/spec.md, "Measuring the noise": the noise alone is left out
+    line = 'witness = { time_ns = "instructions" }\n'
+    got = without_noise(read_settings(with_witness('{ time_ns = "instructions" }')))
+    assert got.witness == (("time_ns", "instructions"),)
+    page = 'page = "docs/benchmarks.md"\n'
+    assert got == read_settings(changed(S_NO_NOISE, (page, page + line)))
+
+
+# The top level's `unaffected` and `affected` (docs/spec.md, "The settings", "The rules" and "The
+# errors"), written after the top level's noise of `S`.
+
+
+def with_lines(*lines: str) -> str:
+    """`S` with each of `lines`, each a line of TOML, after its top level's noise."""
+    return changed(S, (S_TOP, S_TOP + "".join(f"{line}\n" for line in lines)))
+
+
+# Path patterns that load, each with its TOML: every wildcard of the page, and the texts that a
+# path's rule of "below the root" would refuse but a pattern's does not, `..` and `\` among them,
+# and a `..` after the first part, which `posixpath.normpath` would take out.
+PATTERNS_THAT_LOAD: list[tuple[str, str]] = [
+    ("**", '"**"'),
+    ("**/*.md", '"**/*.md"'),
+    ("docs/**", '"docs/**"'),
+    ("a/**/b", '"a/**/b"'),
+    ("a/**/**", '"a/**/**"'),
+    ("*", '"*"'),
+    ("a*b?", '"a*b?"'),
+    ("[a]", '"[a]"'),
+    ("../x/**", '"../x/**"'),
+    ("..", '".."'),
+    ("a/../b", '"a/../b"'),
+    ("a/..", '"a/.."'),
+    (".github/**", '".github/**"'),
+    ("a b", '"a b"'),
+    ("a\\b", '"a\\\\b"'),
+    ("...", '"..."'),
+    ("ü", '"ü"'),
+]
+
+# Each case: its id, the text, and its `unaffected` and `affected` as they load.
+LISTS_LOAD: list[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = [
+    # Passes at the stub, and is kept for an implementation that requires the keys.
+    ("neither", S, (), ()),
+    ("unaffected empty alone", with_lines("unaffected = []"), (), ()),
+    # an empty `unaffected` allows `affected`
+    (
+        "affected beside an empty unaffected",
+        with_lines("unaffected = []", 'affected = ["a"]'),
+        (),
+        ("a",),
+    ),
+    # an empty `affected` loads too
+    ("affected empty", with_lines('unaffected = ["a"]', "affected = []"), ("a",), ()),
+    # the file's order, which is not alphabetical, and a pattern written twice kept twice
+    (
+        "both, in the file's order",
+        with_lines('unaffected = ["src/**", "docs/**", "src/**"]', 'affected = ["z", "b/**", "a"]'),
+        ("src/**", "docs/**", "src/**"),
+        ("z", "b/**", "a"),
+    ),
+    (
+        "every pattern, as unaffected",
+        with_lines(f"unaffected = [{', '.join(written for _, written in PATTERNS_THAT_LOAD)}]"),
+        tuple(pattern for pattern, _ in PATTERNS_THAT_LOAD),
+        (),
+    ),
+    (
+        "every pattern, as affected",
+        with_lines(
+            "unaffected = []",
+            f"affected = [{', '.join(written for _, written in PATTERNS_THAT_LOAD)}]",
+        ),
+        (),
+        tuple(pattern for pattern, _ in PATTERNS_THAT_LOAD),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "unaffected", "affected"),
+    [case[1:] for case in LISTS_LOAD],
+    ids=[case[0] for case in LISTS_LOAD],
+)
+def test_the_lists_load(text: str, unaffected: tuple[str, ...], affected: tuple[str, ...]) -> None:
+    loaded = read_settings(text)
+    assert (loaded.unaffected, loaded.affected) == (unaffected, affected)
+
+
+UNAFFECTED_LIST = "unaffected must be a list of path patterns"
+AFFECTED_LIST = "affected must be a list of path patterns"
+
+# Values that are no list of path patterns, each as written in TOML, with its id.
+NOT_PATTERNS: list[tuple[str, str]] = [
+    ("a text", '"docs"'),
+    ("a table", "{}"),
+    ("a number", "[1]"),
+    ("a text and a number", '["a", 1]'),
+    ("the empty text", '[""]'),
+    ("a leading slash", '["/a"]'),
+    ("a trailing slash", '["a/"]'),
+    ("an empty part", '["a//b"]'),
+    ("a dot", '["."]'),
+    ("a dot first", '["./a"]'),
+    ("a dot inside", '["a/./b"]'),
+    ("a dot last", '["a/."]'),
+    ("two stars after a letter", '["a**"]'),
+    ("two stars before a letter", '["**a"]'),
+    ("two stars inside a part", '["a/b**/c"]'),
+    ("three stars", '["***"]'),
+    # the second alone at fault, so that the first pattern alone is not checked
+    ("the second at fault", '["a", "b/"]'),
+]
+
+# Each case: its id, the text, and the problem after "perfhistory.toml: ". `affected` is given
+# beside an empty `unaffected`, so that it is allowed.
+LISTS_ERRORS: list[tuple[str, str, str]] = [
+    *(
+        (f"unaffected, {name}", with_lines(f"unaffected = {value}"), UNAFFECTED_LIST)
+        for name, value in NOT_PATTERNS
+    ),
+    *(
+        (f"affected, {name}", with_lines("unaffected = []", f"affected = {value}"), AFFECTED_LIST)
+        for name, value in NOT_PATTERNS
+    ),
+    ("affected alone", with_lines('affected = ["a"]'), "affected is not allowed here"),
+    # an empty `affected` is not allowed alone either
+    ("affected empty alone", with_lines("affected = []"), "affected is not allowed here"),
+    # its being a list of path patterns before its being allowed
+    ("affected alone and no list", with_lines('affected = [""]'), AFFECTED_LIST),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [case[1:] for case in LISTS_ERRORS],
+    ids=[case[0] for case in LISTS_ERRORS],
+)
+def test_the_lists_errors(text: str, problem: str) -> None:
+    with pytest.raises(PerfhistoryError) as error:
+        read_settings(text)
+    assert str(error.value) == f"perfhistory.toml: {problem}"
+
+
+# Each case: its id, the text with two faults, written in the file in the order opposite to that
+# of their checks, and the problem of the one reported (docs/spec.md, "The errors": `unaffected`
+# after `witness`, `affected` after `unaffected`, and both before the runs, its being allowed
+# among them).
+LISTS_ORDER: list[tuple[str, str, str]] = [
+    # Passes at the stub, which checks the witness as before: kept so that `unaffected` is not
+    # checked before it
+    ("the witness before unaffected", with_lines("unaffected = 3", "witness = 3"), WITNESS_TABLE),
+    ("unaffected before affected", with_lines("affected = 3", "unaffected = 3"), UNAFFECTED_LIST),
+    # the run written as an inline list of tables, so that it comes before `affected` in the file
+    (
+        "affected before a run",
+        with_lines("unaffected = []", "run = [{}]", "affected = 3"),
+        AFFECTED_LIST,
+    ),
+    (
+        "affected not allowed before a run",
+        with_lines("run = [{}]", 'affected = ["a"]'),
+        "affected is not allowed here",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [case[1:] for case in LISTS_ORDER],
+    ids=[case[0] for case in LISTS_ORDER],
+)
+def test_the_lists_order(text: str, problem: str) -> None:
+    with pytest.raises(PerfhistoryError) as error:
+        read_settings(text)
+    assert str(error.value) == f"perfhistory.toml: {problem}"
+
+
+def test_without_noise_keeps_the_lists() -> None:
+    # docs/spec.md, "Measuring the noise": the noise alone is left out
+    lines = ('unaffected = ["docs/**", "lib/**"]', 'affected = ["lib/core/**"]')
+    got = without_noise(read_settings(with_lines(*lines)))
+    assert (got.unaffected, got.affected) == (("docs/**", "lib/**"), ("lib/core/**",))
+    page = 'page = "docs/benchmarks.md"\n'
+    assert got == read_settings(
+        changed(S_NO_NOISE, (page, page + "".join(f"{x}\n" for x in lines)))
+    )

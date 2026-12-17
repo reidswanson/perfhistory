@@ -19,6 +19,7 @@ The variable makes Python raise `EncodingWarning` at an `open` that names no enc
 | `history` | the history file, written and read; the artifacts; a file written beside itself, and a run's results as the history would give them |
 | `compare` | the table of what changed between two entries |
 | `noise` | the noise measured from runs, and its text |
+| `needed` | whether the files changed may move the benchmarks: the path patterns, the answer and its text, and the files that git says changed |
 | `tables` | a table's text from results |
 | `page` | the page's regions, filled; a block's command |
 | `trend` | a trend image, and which are written where |
@@ -27,7 +28,7 @@ The variable makes Python raise `EncodingWarning` at an `open` that names no enc
 | `explorer` | the explorer's data and its page, written with plotly |
 | `cli` | the command: its arguments, what it prints and its exit status |
 | `init` | the files a new project is given |
-| `commands` | a command of the settings, run, and its failure worded |
+| `commands` | a command of the settings, or git, run, and its failure worded |
 | `awake` | the system asked not to sleep while a run's commands run, and a paused command found by two clocks |
 
 The programs of `examples/` are tested by `tests/test_examples.py`, each run as a command on a file of `tests/examples/`.

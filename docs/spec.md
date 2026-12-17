@@ -7,7 +7,7 @@ A project keeps its own benchmarks, in whatever harness suits its language.
 `perfhistory` reads what they produce, as the project's settings file, `perfhistory.toml`, tells it to; records it in the history under an id; and fills the page's tables from the history.
 What the settings can't say, a program of the project's own says, in any language: a program that prints records feeds the history, and a program that reads records and prints Markdown fills a block of the page.
 
-This page says what version 0.5.2 does, exactly.
+This page says what version 0.6.0 does, exactly.
 The terms it uses:
 
 - **A project:** a repository that uses `perfhistory`.
@@ -83,6 +83,9 @@ history = "docs/dev/benchmarks/history.csv"  # default: history.csv beside the p
 images = "docs/dev/benchmarks/images"        # default: the directory images beside the page
 explorer = "target/benchmarks/index.html"    # default: none
 noise = { time_ns = 3 }                      # default: none; how far a metric of any key differs between two runs of the same code, in percent
+witness = { time_ns = "instructions" }       # default: none; for a metric, the metric of the same key that vouches for its change
+unaffected = ["docs/**", "parser/**"]        # default: none; the files that can't move the benchmarks
+affected = ["parser/tables/**"]              # default: none; the files of unaffected that can
 
 [[run]]                       # any number
 command = "cargo bench --bench search -- --save-baseline {id}"
@@ -263,6 +266,12 @@ Each is checked when the file is loaded.
   So a row that states `time_ns` alone keeps its table's noise for every other metric.
   A key's row is the row that stands for it, and its table that row's, or, in a pivot table with no rows, the table whose column stands for it: no two rows of the file stand for one key.
   A key that no table of the file stands for, as an older entry's may be, has the top level's noise alone.
+- `witness` is a TOML table that gives a metric's name to a metric's name: for a metric, its **witness**, the metric of the same key that says whether a change of the first is one of the code measured, as a count of instructions does of a time ([Comparing](#comparing)).
+  A witness is a text that is not empty, and not the metric's own name.
+  A name is any text, and one that no metric has changes nothing; a table with no name is as none.
+- `unaffected` and `affected` are each a list of **path patterns**, which may be empty ([Whether a run is needed](#whether-a-run-is-needed)).
+  `affected` is given only beside `unaffected`.
+  A path pattern is a text of parts with `/` between them, none of which is empty or `.`, so that it neither starts nor ends with a `/`; and `**` stands in it only as a whole part.
 - Nothing in the file has a TOML key that [The settings](#the-settings) does not name: the top level, and each run, source, table, column, row, chart, block and artifact.
 
 ### The errors
@@ -310,6 +319,11 @@ Each is `perfhistory.toml: {problem}`, where `{where}` names the place as `table
 | a chart's `warn` without a `band` | `{where} is not allowed here` |
 | a `noise` that is no table, the top level's, a table's or a row's | `{where} must be a table of a number for each metric` |
 | a noise that is no number above 0 | `{where}["{metric}"] must be a number above 0`, the name as it is written, between `["` and `"]` |
+| a `witness` that is no table | `{where} must be a table of a metric for each metric` |
+| a witness that is no text, or is empty | `{where}["{metric}"] must be a text that is not empty`, the name as it is written, between `["` and `"]` |
+| a witness that is the metric's own name | `{where}["{metric}"] must be another metric` |
+| an `unaffected` or an `affected` that is no list of path patterns | `{where} must be a list of path patterns` |
+| an `affected` without `unaffected` | `{where} is not allowed here` |
 | a source's `min_samples` that is no integer above 0 | `{where} must be a whole number above 0` |
 | a key in two rows | `the key {key} is in two rows` |
 | two keys of one slug | `the keys {key} and {other} share the trend image name {slug}`, the two in the order their rows are shown in |
@@ -327,12 +341,14 @@ A TOML key of a chart whose fault has a row of its own in the table above report
 A chart's `id` is as a table's, so `id = 1` is `chart[0].id must be a text`.
 
 A place of [The rules](#the-rules) is named `perfhistory.toml`, `page`, `history`, `artifact[0].to`, counting from 0, `explorer` or `images`.
-`{what}` is, by the kind of value: `a text`, `a text that is not empty`, `true or false`, `a list of texts`, `a list of texts that are not empty`, `a list of tables`, `a list of pairs of texts`, `a regular expression`, `a replacement its expression takes`, `one of {values}` with the values in the order this page lists them and `, ` between them (the readers as the example's comment gives them, the formats as [Formats](#formats) gives them, and the units as [The rules](#the-rules) gives them), `letters a to z, digits and _`, `letters, digits and _`, `a command`, `a key with no tab and no line break`, `a key with no "*"`, `a key with "{}" once`, `a key with no "{}"`, `a key with "{row}" once`, `a key with no "{row}"`, `a list of {n} texts`, `a template of {function}, {id}, {group} and {module}`, `a text with no "|"`, `a list of texts with no "|"`, `a list of texts with no "|" and no backtick`, `a text with no tab and no line break`, `a list of texts with no tab and no line break`, `a list of texts with no "*"`, `a path below the root`, `a key with a letter or a digit`, `a table's id`, `a list of one to three texts that are not empty`, `metrics of one unit`, `one of entries, over`, `one of rows, columns, over, metrics`, `one of linear, log`, `one of outside, above, below, none`, `a whole number above 0`, `two numbers, the first not the greater`, `two numbers above 0`, `a table of a number for each metric`, `a number above 0`.
+`{what}` is, by the kind of value: `a text`, `a text that is not empty`, `true or false`, `a list of texts`, `a list of texts that are not empty`, `a list of tables`, `a list of pairs of texts`, `a regular expression`, `a replacement its expression takes`, `one of {values}` with the values in the order this page lists them and `, ` between them (the readers as the example's comment gives them, the formats as [Formats](#formats) gives them, and the units as [The rules](#the-rules) gives them), `letters a to z, digits and _`, `letters, digits and _`, `a command`, `a key with no tab and no line break`, `a key with no "*"`, `a key with "{}" once`, `a key with no "{}"`, `a key with "{row}" once`, `a key with no "{row}"`, `a list of {n} texts`, `a template of {function}, {id}, {group} and {module}`, `a text with no "|"`, `a list of texts with no "|"`, `a list of texts with no "|" and no backtick`, `a text with no tab and no line break`, `a list of texts with no tab and no line break`, `a list of texts with no "*"`, `a path below the root`, `a key with a letter or a digit`, `a table's id`, `a list of one to three texts that are not empty`, `metrics of one unit`, `one of entries, over`, `one of rows, columns, over, metrics`, `one of linear, log`, `one of outside, above, below, none`, `a whole number above 0`, `two numbers, the first not the greater`, `two numbers above 0`, `a table of a number for each metric`, `a number above 0`, `a table of a metric for each metric`, `another metric`, `a list of path patterns`.
 Of two faults in one value, the one this list names first is reported.
 The first error found is the one reported, the parts checked in the order of the example of [The settings](#the-settings), whatever their order in the file.
 In each part of the file (the top level, and each run, source, table, column, row, chart, block and artifact), a TOML key that is not known is looked for before anything else of that part, and the first of them in the file's order is the one reported.
 A `trends` at the top level is looked for as a TOML key that is not known is, and reported if it is the first of them in the file's order.
 `noise` is checked after `explorer` and before the runs: its being a table, and then each name's number, in the file's order.
+`witness` is checked after the top level's `noise`: its being a table, and then each name's witness, in the file's order, its being a text that is not empty and then its being another metric.
+`unaffected` is checked after `witness`, and `affected` after `unaffected`: its being a list of path patterns, and then its being allowed.
 A row's `noise` is checked after its `label`, and a table's `noise` after its rows: its being a table, and then each name's number, in the file's order.
 A source's `min_samples` is checked after its `per_element` and before its `command`.
 
@@ -953,12 +969,17 @@ A newer matplotlib that draws the same model otherwise raises nothing: the image
 - The cells: the key as a `code` cell shows a value ([Formats](#formats)); the metric, each `|` of its name written `\|`; `A`'s value and `B`'s, each in the metric's default format; and the change.
 - The change is `(b / a - 1) * 100` to one decimal with its sign, and `%`: `-10.7%`, `+3.0%`; `0.0%`, with no sign, when it rounds to that; the empty text when `a` is 0, or when the change is too large for a `float`, as from 1 to `1e307`.
   The change has one mark at most.
+  A change that is the empty text has no mark.
   When the change is not the empty text, its key has a noise for the metric ([The rules](#the-rules)), and `abs(b - a) * 100 <= noise * abs(a)`, a space and `(within noise)` follow the change: it is no larger than two runs of the same code differ by.
   The comparison is made in Python's `float`s, after both values are scaled by the power of two that brings the larger in magnitude to between 0.5 and 1, the exponent that `math.frexp` gives, so that neither side overflows to `inf`, and no value within `2.0 ** 1021` of the larger falls below the least normal `float`; the scaling is exact for the larger, and changes no mark, since a smaller value that it makes inexact is below a rounding of the larger: a change of exactly the noise in its decimals is within it only when the two sides are equal in `float`s, as 100 to 103 at a noise of 3 is, and 57 to 58.881 at 3.3 is not.
+  Otherwise, when the metric has a witness ([The rules](#the-rules)), and the witness is **steady**, a space and `({witness} steady)` follow it, as `+6.9% (instructions steady)`, each `|` of the witness's name written `\|`.
+  A witness is steady when the key has a number for it in both entries, and the two are the same number, or their change is within the key's noise for the witness, by the comparison above; so a witness for which the key has no noise is steady only when it is the same number.
   Otherwise, when both have intervals and they overlap (`a.low <= b.high` and `b.low <= a.high`), a space and `(intervals overlap)` follow it.
-  The noise is that of the settings as they are when `compare` runs, whichever entries it compares.
+  The noise and the witness are those of the settings as they are when `compare` runs, whichever entries it compares.
   A key's row and table are those of the settings then too, so a key that no table stands for any more has the top level's noise.
-  A harness's interval is of one run, and two runs differ by more than it says, so `(within noise)` is the stronger of the two marks, and a change with neither is one to believe.
+  A harness's interval is of one run, and two runs differ by more than it says, so `(within noise)` is a stronger mark than `(intervals overlap)`, and a change with no mark is one to believe.
+  A noise is measured from runs of one build, and two builds of the same code may differ by more, as where a change elsewhere in a program moves the code measured to another place in memory.
+  So `({witness} steady)` says that the metric moved and its witness did not, and no more: most often the build moved it, but a slower memory access or a branch guessed wrong more often moves a time with no change to the count of instructions.
 
 ```markdown
 | Key | Metric | {A} | {B} | Change |
@@ -1050,6 +1071,8 @@ With `ID`s, a `noise` stated for a metric of a source that was not read stays, s
 So does every `noise` that a table printed with `not measured` states, its rows' among them.
 And so does the `noise` that a row states, where no key of it has a value of one metric in two runs or more: nothing of the row was compared.
 Each key's noise is then no smaller than its difference.
+Where a metric is a witness ([The rules](#the-rules)), and the line of a table whose keys have it gives it no noise, as where a count did not differ between the runs, the project adds one by hand, as `instructions = 1`, the least that `noise` prints, after each measuring.
+Without it, the least change of the witness between two builds would leave the witness not steady, and its own row with no mark.
 
 After the warnings of collecting, the command warns, in this order:
 
@@ -1080,6 +1103,55 @@ After the warnings of collecting, the command warns, in this order:
 So a noise is measured from the runs alone: before a first entry is recorded, on a new machine, or for a table just added.
 With `ID`s, a run that an entry was recorded from is a run as any other, while the harness still has what it saved under its id.
 The runs must be of the same code: `noise` can't tell a change of the code from a difference between two runs.
+
+## Whether a run is needed
+
+`needed` says whether the files changed since a commit may move the benchmarks, by the settings' `unaffected` and `affected`.
+It runs no benchmark, reads no history and writes no file of the project; git may refresh its own index.
+
+- **The files changed** are those that differ, as they are on disk, from the merge base of the commit `REF` and `HEAD`, the commit where the work since `REF` began: each file that was changed, added or removed since, whether or not it is committed or staged, a file that was renamed under both its names; and each file that git neither tracks nor ignores.
+  So what `REF`'s branch gained since is not among them; and where `HEAD` is `REF` itself, as on `main` with a `REF` of `main`, once a branch is merged too, only what is not committed is.
+- **A directory that is one path:** a submodule, and a repository inside this one that git does not track, are each one path, their directory's, as `vendor/x`, and none of their files has a path of its own.
+  A submodule has changed when its commit has, or when a file in it is changed or not tracked.
+  So the pattern `vendor/x` names it, and `vendor/x/**` matches nothing of it.
+- **A path** is a file's path from the root, with `/` between its parts: a file of the repository that is outside the root, where the root is not the repository's top, has a path that starts with `../`, as `../parser/lib.rs`.
+  A byte of a name that is not UTF-8 is written as Python's `backslashreplace` writes it.
+- **A path pattern matches** a path when its parts match the path's, all of them, in order.
+  A part `**` matches any number of parts, none included, but as the last part it matches one or more: `docs/**` matches every file below `docs`, at any depth, and `**/*.md` every file whose name ends with `.md`.
+  In any other part, `*` matches any number of characters, none included, and `?` one character; every other character matches itself, `[` and `\` among them.
+  Case counts, and a name that starts with `.` is as any other.
+  So is a part that is `..`: `**/*.md` matches `../README.md`, and `**` every file of the repository.
+- **A changed file may move the benchmarks** unless a pattern of `unaffected` matches it and none of `affected` does.
+  So a file that neither names counts, and with no `unaffected` every file does.
+- **A pattern of `affected` is stale** when it matches no file that is on disk and that git tracks or does not ignore, as after its directory was renamed.
+  The files it was written for may then be under `unaffected` alone, and their changes would be passed over, so the benchmarks are needed for any change until it is mended.
+  A stale pattern of `unaffected` is not looked for: what it named counts again.
+
+It warns of each stale pattern, in the settings' order: `affected[{i}] matches no file: {pattern}`, counting from 0.
+Then it prints the first of these that holds:
+
+| When | The output |
+|---|---|
+| no file changed | `the benchmarks are not needed: no file changed since {REF}` |
+| `n` files, one or more, of the `m` changed may move the benchmarks | `the benchmarks are needed: of the files changed, {n} of {m} may move them`, and then each of the `n` paths after two spaces, with a line break after it, sorted; a line break in a path is printed as it is |
+| a pattern of `affected` is stale | `the benchmarks are needed: a pattern of affected matches no file` |
+| otherwise | `the benchmarks are not needed: of the files changed, 0 of {m} may move them` |
+
+It exits 0 with either answer: the status says whether it could tell, and the first line says what.
+
+The answer is as good as the lists, and says nothing of what git does not see: an input that `.gitignore` ignores, a file that git was told to take as unchanged, by `git update-index` with `--assume-unchanged` or `--skip-worktree`, a newer compiler, or another machine.
+
+It runs `git`, in the root and then in the repository's top, and git's own messages go to standard error.
+It needs git 2.30 or later, the first whose `rev-parse` takes `--end-of-options`, which keeps a `REF` such as `-x` from being read as an option; an older git may refuse every `REF`.
+Git's environment is the command's own without `GIT_DIR`, `GIT_WORK_TREE` and `GIT_PREFIX`, so that the repository is found from the root: a hook in a linked worktree has a `GIT_DIR`, with which git takes the directory it runs in for the repository's top.
+Its errors, the first of them that holds:
+
+| Condition | The error |
+|---|---|
+| `git` can't be started, or the root is in no work tree | `the command git rev-parse --show-toplevel failed: {cause}` or `the command git rev-parse --show-prefix failed: {cause}`, by the command that failed ([The readers](#the-readers)) |
+| `REF` names no commit | `git has no commit {REF}` |
+| `REF` and `HEAD` have no commit in common, or `HEAD` names none | `git has no commit that {REF} and HEAD share` |
+| git can't list the files changed, or those on disk, as where its index is damaged, or a filter that the repository requires is not installed | `the command git diff failed: {cause}` or `the command git ls-files failed: {cause}`, by the command that failed |
 
 ## The explorer
 
@@ -1128,6 +1200,7 @@ perfhistory [--root DIR] [-V | --version] <command>
   page [--check]
   compare [A B | --baseline ID]
   noise [ID ID [ID ...]] [--runs N] [--allow-sleep]
+  needed --since REF
   rename OLD NEW
   explorer
 ```
@@ -1143,7 +1216,7 @@ The parser does not require the subcommand, since the version option stands with
   A `--root` that holds none, for a command other than `init`, is the error `no perfhistory.toml in {directory}; perfhistory init writes one`, with the option's text.
 - **Every text is UTF-8:** each file the command reads or writes, and what it gives to and takes from a command it runs, whatever the platform's own encoding.
   The page, a records file, and what a block's or a records source's command writes are read with Python's universal newlines, so that a `\r\n` or a lone `\r` is read as `\n`; the history is read by `csv` with its line ends as they are, as `csv` asks.
-  A text that is not UTF-8 ends in Python's traceback, but for `perfhistory.toml`, which is then not TOML ([The errors](#the-errors)).
+  A text that is not UTF-8 ends in Python's traceback, but for `perfhistory.toml`, which is then not TOML ([The errors](#the-errors)), and for a path that git gives `needed` ([Whether a run is needed](#whether-a-run-is-needed)).
 - **A warning** is printed to standard error as `warning: {text}`, and changes nothing else.
 - **An error** of this page that is not a usage error is printed to standard error as `error: {message}`, and the command exits 1.
   What it wrote before the error stays written.
@@ -1168,6 +1241,7 @@ The parser does not require the subcommand, since the version option stands with
 | `page` | Fills the page, which checks the charts before any block runs, and writes the trends and the charts from the history, and prints `wrote {page}` or `{page} is up to date`, and then `wrote {path}` for each trend image ([The trends](#the-trends)) and each chart image ([The image](#the-image)) that was stale before it was written, the two kinds together in sorted order: so each file that changed is named by a `wrote` line, and no other is. Then it warns `the chart {id} has no point`, for each chart with no model, in the settings' order. With no entry: the error `the history has no entry; record one first`. `page --check` writes nothing: it runs the blocks, checks the charts without the need of matplotlib, and prints `{page} is up to date` when the page, every trend image and every chart image are what the history gives. Otherwise, for the page if it is not, or else for the first of the stale trend images and chart images, the two kinds together in sorted order, the error `{path} is not what the history gives; perfhistory page writes it`. So it reports a model's error where filling finds it, needs no matplotlib, and warns of no chart. |
 | `compare` | Prints the table of [Comparing](#comparing) for the last two entries, the older as `A`, or for `A` and `B`. Without ids, the error `the history has fewer than two entries`; with them, `no entry {id} in {history}` for the first of `A` and `B` that the history lacks. Giving one id is the usage error `compare takes two entries or none`. `compare --baseline ID` prints it for the latest entry as `A` and, as `B`, the run collected for the baseline `ID`, which it does not record; with no entry, the error `the history has no entry; record one first`, found before the run is collected, so that nothing is collected and nothing warned of; with `A` and `B` too, the usage error `--baseline takes no A and B`. |
 | `noise` | Prints the noise measured from runs ([Measuring the noise](#measuring-the-noise)): with no `ID`, from `--runs N` runs that it makes, three without the option, kept awake unless `--allow-sleep` is given; with two `ID`s or more, from the runs that `run` made under them. It reads no history. The usage errors, the first of them that holds: one `ID` alone is `noise takes two runs or more, or none`; an `ID` given twice is `noise takes each run once`; `--runs` beside an `ID` is `--runs takes no ID`; `--allow-sleep` beside an `ID` is `--allow-sleep takes no ID`; and an `N` that is not one to three of the digits `0` to `9`, or is below 2, is `--runs must be a whole number from 2 to 999`. The `ID`s are given together, before the options or after them. An `ID` is any text, as that of `compare --baseline` is: `new` and `base` are criterion's own runs. |
+| `needed` | Prints whether the files changed since `REF` may move the benchmarks ([Whether a run is needed](#whether-a-run-is-needed)). `--since` is required, and its absence is `argparse`'s own usage error. |
 | `rename OLD NEW` | Renames the key `OLD` to `NEW` in the history ([Renaming a key](#renaming-a-key)), then fills the page and writes the trends and the charts as `page` does, printing none of its lines but its warnings, and prints `renamed {OLD} to {NEW} in {n} rows of {history}`. So an error of the charts' check, as the need of matplotlib of a chart that draws the key, is reported once the history is renamed, as a failing block's is: the history stays renamed, the page and the images are as they were, and `perfhistory page` writes them once the fault is mended. The row of `perfhistory.toml`, and a chart's `keys` there, are the user's to change, before or after. A `NEW` that is empty, or holds a tab or a line break, is the usage error `a key is text with no tab and no line break`, and a `NEW` that is `OLD` is the usage error `OLD and NEW are the same key`. |
 | `explorer` | Writes the explorer ([The explorer](#the-explorer)). |
 
@@ -1320,7 +1394,7 @@ So `init` never writes a `perfhistory.toml` that does not load.
 A path of the two that is there and is not a file, such as a directory, is the error `{path} is not a file`, found before anything is written: `perfhistory.toml` first, and then the page.
 
 `templates/perfhistory.toml` is the example of [The settings](#the-settings) with its `page` the text `{page}`, which `init` replaces, and no `history` and no `images`, so that both are beside the page.
-`explorer`, `noise`, the second run, the two sources after the first, the chart, the block and the artifact are there as comments: the comments of `explorer` and `noise` are the template's own, and the chart's has its `id`, `table` and `metric` alone.
+`explorer`, `noise`, `witness`, `unaffected`, `affected`, the second run, the two sources after the first, the chart, the block and the artifact are there as comments: the comments of `explorer`, `noise`, `witness`, `unaffected` and `affected` are the template's own, and the chart's has its `id`, `table` and `metric` alone.
 `min_samples` is a comment in the criterion source, the one a new project runs, and the gungraun source, a comment, lacks the line that the example has there.
 The table has no `over`, no `noise` and one row with no `{}` and no `noise`, and the chart's comment has no `warn`.
 With its `{page}` replaced, it loads without error:
@@ -1332,6 +1406,9 @@ With its `{page}` replaced, it loads without error:
 page = "{page}"  # required
 # explorer = "target/benchmarks/index.html"   # written by perfhistory explorer; not committed
 # noise = { time_ns = 3 }       # how far a metric differs between two runs of the same code, in percent; default none
+# witness = { time_ns = "instructions" }   # compare marks a time that moved where its count of instructions did not; default none
+# unaffected = ["docs/**"]      # the files that can't move the benchmarks, for perfhistory needed; default none
+# affected = ["docs/inputs/**"] # the files of unaffected that can; default none
 
 [[run]]                       # any number
 command = "cargo bench --bench search -- --save-baseline {id}"
@@ -1460,6 +1537,8 @@ Its steps for a project that is not set up, in order:
 7. It runs `perfhistory init`, and writes the settings and the page, or adds the regions to a page that was there in place of its hand-written tables.
    To such a page it adds the template's sections "Machine" and "History", with the region `entries`, and the region `entry`, where it lacks them.
    Where the user wants charts, it offers a chart along the entries of the table that decides the project's speed, with its region under the page's "Current results", naming `panels` where its lines are too many or too different for one panel, `panels = "metrics"` for a time above its counts, a `metric` that is a list for up to three metrics of each line, and a band for each label, the range each key is expected in, and where the user wants the explorer, it sets `explorer` to a path that the project's `.gitignore` ignores.
+   Where a key has a time and a count of instructions, it writes a `witness`.
+   It asks the user which files can't move the benchmarks, and writes them as `unaffected`, with those under its patterns that can as `affected`.
    It asks what a chart's band is, and gives a chart whose band is a budget `warn = "above"`, and one whose band is a floor `warn = "below"`.
    Where the project has a history of its own from before, a record of its results over time in any form, as a CSV file, a harness's saved runs or dated sections of numbers in its page, it asks the user whether `perfhistory` takes it up: a CSV file with [the history](#the-history)'s columns, with or without `machine`, becomes the `history`, and a record of another form is written over under those columns by a program, which asks the user for what the record does not hold, or left as a record, at a path other than the `history`'s.
    Before any benchmark runs, it checks that the file is where `history` names, since a file that is not there is read as a history with no entry, reads it with `perfhistory compare`, and checks what [reading](#reading) does not: that each id and each date is of the history's form, that the entries are oldest first, since the latest is the id that appears last, and that the metrics have the names the sources give, since a metric of another name is another metric and nothing warns of it.
@@ -1471,10 +1550,13 @@ Its steps for a project that is not set up, in order:
 8. It asks the user to name the machine in `PERFHISTORY_MACHINE`, and records the baseline with `perfhistory record baseline "The baseline"`.
    It changes the status line of a page that `init` wrote, which says the first entry is not yet recorded.
    Then it measures the noise, on a machine left alone, with `perfhistory noise`, which makes three runs more ([Measuring the noise](#measuring-the-noise)), and writes each table's as its `noise`, and a row's that was printed, in the place of any from before, and under the page's "Machine".
+   Where the settings have a `witness` and a table's line gives the metric that vouches no noise, it adds one by hand, as `instructions = 1`, at each measuring.
    It tells the user of each warning: of a row that stands out, which keeps its noise, or is looked into as a benchmark that is not steady, or is given back to its table, whose noise is then the row's percent, and of an interval wider than the noise measured, which is mended by the benchmark or, if the user agrees, covered by the percent the warning gives, as its row's noise or, where most of a table's rows are warned of, as the table's; and it tells the user of a noise above 5%.
-9. It adds to the project's conventions that `perfhistory run <id>` and then `perfhistory compare --baseline <id>`, under the id the change would be recorded as, say whether a change moved the numbers, and that a change which moved them records that run as an entry in the same commit.
+9. It adds to the project's conventions that `perfhistory needed --since <branch>`, `<branch>` being the one the change goes into, says whether the benchmarks are run for a change, and that where they are, `perfhistory run <id>` and then `perfhistory compare --baseline <id>`, under the id the change would be recorded as, say whether the change moved the numbers, and that a change which moved them records that run as an entry in the same commit.
+   `needed` is asked on the change's own branch, or before the change is committed; where the maintainer records after a merge, `--since` names the commit that the branch was at before that merge, or before the first of the merges not yet measured; a file that `unaffected` does not name counts; and a warning of a stale pattern of `affected` is mended in the change that finds it.
    In a project that takes pull requests, the maintainer records the entry after the merge, on the machine the history names.
-   A change whose rows are each marked `(within noise)` moved nothing, a change with a row of neither mark moved the numbers, a change with a row marked `(intervals overlap)` and no row of neither mark is run again, under the same id, and moved the numbers only if the second run's `compare --baseline` has a row with neither mark, which is then the run recorded, and a change that adds or removes a benchmark, or a metric of one, records an entry whatever the marks, since `compare` has no row of what only one side has; the benchmarks are run with nothing else running; a run in which `run` warns that a command was paused is run again; and the noise is measured again, with `perfhistory noise`, when the machine changes, once an entry is recorded on the new one, and when a table, or a metric of one, is added.
+   It adds one rule for reading the marks of `compare`, at a change and at the run at the end of a plan alike, which says when the numbers moved, when a run is made again, and when a row marked `({witness} steady)` counts: only where a change of what the benchmarks time or read, or of how they are run, explains it; a change that adds or removes a benchmark, or a metric of one, records an entry whatever the marks, since `compare` has no row of what only one side has; the benchmarks are run with nothing else running; a run in which `run` warns that a command was paused is run again; and the noise is measured again, with `perfhistory noise`, when the machine changes, once an entry is recorded on the new one, and when a table, or a metric of one, is added.
+   Once at the end of each plan, or before each release where the project has no plans, the benchmarks are run and compared whatever `needed` says, and a run that moved the numbers is recorded in a commit of its own.
    It adds too that `perfhistory page --check`, which compares no time and needs no extra, is run before a commit and in CI, in a job given no secret, since the check runs the project's blocks, and, with the user's agreement, adds the job to the project's CI where it has one.
    It adds too the version the project is set up for, with its tag, and that a newer one is taken up with the skill or as [Upgrading a project](upgrading.md) says.
 

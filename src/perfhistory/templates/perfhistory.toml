@@ -4,6 +4,9 @@
 page = "{page}"  # required
 # explorer = "target/benchmarks/index.html"   # written by perfhistory explorer; not committed
 # noise = { time_ns = 3 }       # how far a metric differs between two runs of the same code, in percent; default none
+# witness = { time_ns = "instructions" }   # compare marks a time that moved where its count of instructions did not; default none
+# unaffected = ["docs/**"]      # the files that can't move the benchmarks, for perfhistory needed; default none
+# affected = ["docs/inputs/**"] # the files of unaffected that can; default none
 
 [[run]]                       # any number
 command = "cargo bench --bench search -- --save-baseline {id}"

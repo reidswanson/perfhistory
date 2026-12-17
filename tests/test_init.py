@@ -63,6 +63,28 @@ def test_the_templates_are_the_specifications(name: str, intro: str, fence: str)
     assert (TEMPLATES / name).read_bytes() == spec_block(intro, fence)
 
 
+def test_the_settings_template_names_the_lists() -> None:
+    # docs/spec.md, "`init`": after the line of `noise`, the lines of `witness`, `unaffected` and
+    # `affected`, byte for byte, with nothing between the line of `explorer` and the first run but
+    # the line of `noise` and these three
+    explorer = (
+        '# explorer = "target/benchmarks/index.html"   # written by perfhistory explorer;'
+        " not committed\n"
+    )
+    noise = (
+        "# noise = { time_ns = 3 }       # how far a metric differs between two runs of the same"
+        " code, in percent; default none\n"
+    )
+    lists = (
+        '# witness = { time_ns = "instructions" }   # compare marks a time that moved where its'
+        " count of instructions did not; default none\n"
+        '# unaffected = ["docs/**"]      # the files that can\'t move the benchmarks, for'
+        " perfhistory needed; default none\n"
+        '# affected = ["docs/inputs/**"] # the files of unaffected that can; default none\n'
+    )
+    assert explorer + noise + lists + "\n[[run]]" in SETTINGS_TEMPLATE
+
+
 def test_in_an_empty_directory(tmp_path: Path) -> None:
     assert init(tmp_path) == [
         "wrote perfhistory.toml",

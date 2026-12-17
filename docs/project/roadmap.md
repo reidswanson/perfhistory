@@ -38,3 +38,6 @@ None.
 - **The check before a commit names a commit, not a tag:** the `uvx` line of the README's "In a project's CI", which the `add-benchmarks` skill has a project run before a commit too, names a tag, and `uv` fetches a tag's ref on every run, so the check needs the network each time and, with none, hangs and then fails; a line that names the tag's commit runs from `uv`'s cache, so the README and the skill would give that form for the check before a commit.
 - **A setting that names the version a project is set up for,** which the command checks against its own, where the version is now a line of the project's conventions.
 - **An upgrade on a machine that is not the history's,** which the skill `add-benchmarks` and the upgrading page take not to happen, since a project's benchmarks are now run on its history's machine alone.
+- **A status of `needed` that gives its answer,** for a script or a hook, apart from the status of an error.
+- **A run of the counts alone that says whether the timed run is needed,** where a project has a count that hardly differs between builds, as gungraun's `instructions`: it measures what a change did, and needs no list of files.
+  A count that is divided by the `elements` that only the timed run gives must first be made comparable with the history's, and a slowdown with no more instructions is not seen.

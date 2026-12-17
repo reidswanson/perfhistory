@@ -5,6 +5,11 @@ Status: **record**.
 Finished tasks, newest first, under the version that has them.
 A change that leaves the command as it is has no version, and its line has only its date, unless it changes the skill `add-benchmarks`, which reads the repository's pages at its own tag.
 
+- **0.6.0**, 2026-12-16: a run only when needed, and a mark for a change that its count does not bear out.
+  `perfhistory needed --since REF` says whether the files changed since `REF` may move the benchmarks, by the settings' new `unaffected` and `affected` ([the specification](../spec.md#whether-a-run-is-needed)).
+  The settings' new `witness` names, for a metric, the one that vouches for its change, and `compare` marks a change past its noise whose witness stayed within its own, as `(instructions steady)` ([the specification](../spec.md#comparing)).
+  The skill writes the three settings and the rules that go with them.
+  A project that has none of the three sees no change.
 - 2026-12-14: Each check has a level, `docs`, `standard` or `full`: the shared hooks run `scripts/check standard` before a commit to a feature branch and the full set before one to `main`, skip a tree that has passed, which `scripts/check` now records too, and run only the checks of the docs for a commit that changes only files of the docs.
   The tests run in parallel, a process for each core: `scripts/check` gives pytest `-n auto`, with `pytest-xdist` a new dev dependency.
 - **0.5.2**, 2026-12-13: the skill's upgrade is made on the history's machine.

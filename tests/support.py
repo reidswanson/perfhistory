@@ -1,8 +1,10 @@
 """What the test files share: the sample's paths and texts, and helpers that make or read files."""
 
 import json
+import os
+import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -385,3 +387,55 @@ def write_criterion_result(
     (directory / "benchmark.json").write_text(json.dumps(benchmark), encoding="utf-8")
     (directory / "estimates.json").write_text(json.dumps(estimates), encoding="utf-8")
     (directory / "sample.json").write_text(_HUNDRED_SAMPLES, encoding="utf-8")
+
+
+def git(
+    directory: Path, *arguments: str, env: Mapping[str, str] | None = None, fails: bool = False
+) -> str:
+    """Runs git with `arguments` in `directory`, and gives what it wrote to standard output.
+
+    `env` adds its variables to this process's environment. The test fails where git fails, or,
+    with `fails`, where it does not.
+    """
+    done = subprocess.run(
+        ["git", *arguments],
+        cwd=directory,
+        env={**os.environ, **(env or {})},
+        capture_output=True,
+        check=False,
+    )
+    if (done.returncode != 0) != fails:
+        pytest.fail(f"git {' '.join(arguments)}: status {done.returncode}\n{done.stderr!r}")
+    return done.stdout.decode("utf-8", "backslashreplace")
+
+
+def git_repository(parent: Path, name: str = "repository") -> Path:
+    """Makes `parent / name` a repository with one commit on the branch `main`, and gives it.
+
+    The directory is made if it is not there, and the commit holds every file it already holds.
+    It is below `parent`, and never `parent` itself, since git finds no repository in the
+    directory that `GIT_CEILING_DIRECTORIES` names for a directory below it (`conftest.py`).
+    """
+    assert name not in ("", ".") and "/" not in name and ".." not in name, name
+    directory = parent / name
+    directory.mkdir(parents=True, exist_ok=True)
+    git(directory, "init", "--quiet", "--initial-branch=main")
+    git(directory, "add", "--all")
+    git(directory, "commit", "--quiet", "--allow-empty", "--message", "first")
+    return directory
+
+
+def work_files(root: Path) -> dict[str, bytes]:
+    """Every file under the root, by its path relative to it, but those of a `.git` below it.
+
+    No directory of a `.git` is walked and no file of one is read, since git may remove one of
+    its own, as a lock or an empty directory of its objects, while the others are.
+    """
+    found: dict[str, bytes] = {}
+    for directory, directories, names in os.walk(root):
+        directories[:] = [name for name in directories if name != ".git"]
+        for name in names:
+            path = Path(directory, name)
+            if name != ".git" and path.is_file():
+                found[path.relative_to(root).as_posix()] = path.read_bytes()
+    return found

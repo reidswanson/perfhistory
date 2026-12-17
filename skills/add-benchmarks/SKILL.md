@@ -8,7 +8,7 @@ description: Sets a project up to benchmark itself and to record the results ove
 You are setting a project up so that its benchmarks are recorded over time with `perfhistory`, and shown in a page of its docs.
 `perfhistory` does what happens once a measurement exists; the project keeps its own benchmarks, and you write them with the user.
 
-The specification is `docs/spec.md` of <https://github.com/reidswanson/perfhistory>, at the tag the user installed, as <https://github.com/reidswanson/perfhistory/blob/v0.5.2/docs/spec.md>.
+The specification is `docs/spec.md` of <https://github.com/reidswanson/perfhistory>, at the tag the user installed, as <https://github.com/reidswanson/perfhistory/blob/v0.6.0/docs/spec.md>.
 Read the section a step names before you do the step, and take what `perfhistory` does from there, not from this page.
 
 A project that has a `perfhistory.toml` is set up already.
@@ -39,7 +39,7 @@ Where a step says "ask", ask the user and wait for the answer.
 
    A project that has benchmarks keeps its harness, unless the user agrees to change it.
    The two programs are in the clone this skill is linked from, at `"$(readlink -f ~/.claude/skills/add-benchmarks)/../../examples"`.
-   When that directory does not hold them, as when the skill was copied rather than linked, take them from the tag, at `https://raw.githubusercontent.com/reidswanson/perfhistory/v0.5.2/examples/<name>`.
+   When that directory does not hold them, as when the skill was copied rather than linked, take them from the tag, at `https://raw.githubusercontent.com/reidswanson/perfhistory/v0.6.0/examples/<name>`.
    Each run's files, as a records source's file named by `{id}`, go in a directory that the project's `.gitignore` ignores, such as Rust's `target/`; add the directory to `.gitignore` when it is not.
    Neither pytest-benchmark nor hyperfine makes the directory of the file it writes, and a new clone has no directory that is ignored: where the project's build does not make it, as `cargo` makes `target/`, the first `[[run]]` is `mkdir -p` of it, as `command = "mkdir -p target"`, and it is not made by hand.
    What is committed is `perfhistory.toml`, the history, the page, the images and the artifacts.
@@ -76,6 +76,9 @@ Where a step says "ask", ask the user and wait for the answer.
    A `band` for each label draws the range each key is expected in, and `record` warns of a point outside it.
    Ask the user what a band is: where it is a budget, a value to stay under, give the chart `warn = "above"`, so that `record` warns only of a point over it; where it is a floor, a value to stay over, as a rate, give it `warn = "below"`; and where it is a range to stay in, write no `warn`, so that `record` warns of a point on either side.
    Where the user wants the explorer, set `explorer` to a path that the project's `.gitignore` ignores, as `target/benchmarks/index.html`, and tell them that `perfhistory explorer` writes it ("The explorer").
+   Where a key has a time and a count of instructions, as gungraun's `instructions`, write `witness = { time_ns = "instructions" }` at the top of the settings, with each count of misses that is measured, as `l1_misses = "instructions"` and `ll_misses = "instructions"`, in it, so that `compare` marks what a build moved and the code did not ("Comparing").
+   Ask the user which files can't move the benchmarks, proposing a list from what they measure, and write it as `unaffected`, with those under its patterns that can as `affected` ("Whether a run is needed"): the docs, and a crate, a package or a directory that the benchmarks do not measure, though they may be built with it.
+   Leave out each file that you or the user are unsure of, since a file that neither list names counts; and name in `affected` what the benchmarks read of a part that `unaffected` names, as its types, its tables or a test that pins what they are given.
    Where the project has a history of its own from before, a record of its results over time in any form, ask the user whether `perfhistory` takes it up as its history, so that the trends and the charts start at its first entry and not at this one ("The history").
    Such a record is a CSV file, a JSON file, a harness's saved runs, as pytest-benchmark's `.benchmarks/` or criterion's saved baselines, or dated tables or sections of numbers in a page.
    Whatever a program changes of such a file below, it changes with the user's agreement, and you show them the diff:
@@ -122,6 +125,7 @@ Where a step says "ask", ask the user and wait for the answer.
    Where it ends in the error of a `run` command that fails on this machine, as gungraun's with no `valgrind`, make the runs with `perfhistory run noise_20261208T1405_1` and `perfhistory run noise_20261208T1405_2`, with the date and time the measuring starts in the place of `20261208T1405`, each of which saves what the commands before the failing one measured, and run `perfhistory noise noise_20261208T1405_1 noise_20261208T1405_2`, which does not read a source that holds its latest run alone and warns of each: a `noise` stated for its metrics stays.
    Criterion's files of an id from before that its run did not save again are read as that run's, so each id a measuring names is one that no run but its own was saved under, as these, with the time in them, are, even on a measuring again the same day.
    Paste each table's `noise` line that it prints into that `[[table]]`, and a row's into that row, and write no `noise` at the top level ("The rules").
+   Where the settings have a `witness`, and the line of a table whose keys have the metric that vouches, as `instructions`, gives it no noise, or the table has none, add it by hand, as `instructions = 1`, at this measuring and at each one after: a count that does not differ between two runs still differs a little between two builds, and with no noise it would not be steady, and its own row would have no mark.
    On a measuring again, first remove each `noise` that an earlier one wrote, a row's among them, but for those that this step says stay: the lines printed are the whole of what the runs measured.
    A table printed with `not measured` had no result to compare: tell the user, and leave whatever `noise` it states.
    Where it warns that a key or a metric has no result in a run, a benchmark did not run: mend it, and measure again, in the same form.
@@ -136,20 +140,29 @@ Where a step says "ask", ask the user and wait for the answer.
    Write each table's noise kept, and each row's, under the page's "Machine", with how it was measured.
    Show the user the page.
 9. **Add the rules** to the project's conventions, where its `CLAUDE.md` or contributing page keeps them:
+   - Before the benchmarks are run for a change, `perfhistory needed --since <the branch the change goes into>` says whether they are: where it says that they are not needed, none is run and no entry is recorded.
+     It is asked on the change's own branch, or before the change is committed.
+     Where the maintainer records after a merge, `--since` names the commit that the branch was at before that merge, or before the first of the merges not yet measured: with the branch's own name, it sees only what is not committed, and, after a merge with nothing uncommitted, says that no file changed.
+     A file that `unaffected` in `perfhistory.toml` does not name counts, so a new one costs a run until it is listed; a warning of a stale pattern of `affected` is mended in the change that finds it.
    - Before a change is committed, `perfhistory run <id>` and then `perfhistory compare --baseline <id>` say whether it moved the numbers, `<id>` being the id it would be recorded as, any id that is no entry's, as `try` is when none is in mind yet; where a `[[run]]` gives it to gungraun's `--save-baseline`, it holds only letters, digits and `_`, which gungraun takes as a baseline's name.
-   - A change whose rows are each marked `(within noise)` moved nothing, and records no entry for its numbers.
-   - A change with a row of neither mark moved the numbers.
-     A change with a row marked `(intervals overlap)` and no row of neither mark is run again, under the same id, and moved the numbers only if the second run's `compare --baseline` has a row with neither mark, which is then the run recorded.
+   - The marks of `compare` say whether the numbers moved, at a change and at the run at the end of a plan alike:
+     - A row marked `(within noise)` moved nothing.
+     - A row marked `(<metric> steady)`, as `(instructions steady)`, is most often a build that moved a time and not the code, and counts for nothing, unless something changed since the latest entry **explains** it: a change that gives this row's benchmark a reason to move as it did with its count hardly moved, as another layout of the data it reads, another order of its reads, a condition that the processor guesses wrong more often, or another way to run it, as a `[[run]]` that pins it to a core.
+       That the code it times changed is not enough, and a change of what builds or sets up its inputs explains the row only where the inputs themselves are then different, in what they hold or in how they are laid out.
+     - A run with a row of no mark moved the numbers.
+     - A run with no such row, but with one marked `(intervals overlap)` or a steady one that is explained, is made again, under the same id, and moved the numbers only if the second run has a row of no mark or a steady one that is explained, which is then the run recorded.
+     - Any other run moved nothing, and records no entry for its numbers.
+   - Once at the end of each plan, or before each release where the project has no plans, the benchmarks are run and compared whatever `needed` says: this finds what the lists of `perfhistory.toml` passed over, and a slowdown that no count shows.
    - A change that adds or removes a benchmark, or a metric of one, records an entry whatever the marks: `compare` has no row of what only one side has, and warns only of a key, as `{key} is only in {id}`.
-   - A change that moves the numbers records an entry in the same commit, with `perfhistory record <id> "<what changed>"` and no run after the one `compare` read, and says under the page's History what changed and why.
+   - A run that moved the numbers is recorded as an entry, with `perfhistory record <id> "<what changed>"` and no run after the one `compare` read, in the same commit as the change it was made for, or in a commit of its own where it is made at the end of a plan, before a release or after a merge; the page's History says what changed since the latest entry and why the numbers moved, or that no change explains it.
    - In a project that takes pull requests, the maintainer records the entry after the merge, on the machine the history names: two branches that each record one conflict in the history, the page and the images, and a contributor's times are another machine's.
    - `perfhistory page --check` is run before a commit and in CI, by the line of <https://github.com/reidswanson/perfhistory#in-a-projects-ci>, in a job given no secret, since the check runs the project's blocks.
      It compares no time, so it passes on any machine, and draws no chart, so it needs no extra.
    - The benchmarks are run with nothing else running.
    - A run in which `perfhistory run` warns that a command was paused is run again, and is not compared or recorded.
-   - When the machine changes, an entry of the code as it is is recorded on it first, with `perfhistory run <id>` and `perfhistory record <id> "<the new machine>"`, so that no comparison holds the difference between the two machines, and the noise is measured again there, with `perfhistory noise`, as <https://github.com/reidswanson/perfhistory#good-measurements> says, or as step 8 says where a `run` command fails there.
-   - A `[[table]]` added later, or a metric that a table's keys gain later, has no noise until it is measured: `perfhistory noise`, on the code that has it, as <https://github.com/reidswanson/perfhistory#good-measurements> says, prints its lines, which are pasted as step 8 says and written under the page's "Machine".
-   - The project is set up for `perfhistory` 0.5.2, which is installed at the tag `v0.5.2` by the line of <https://github.com/reidswanson/perfhistory#installing-it>; a newer version is taken up with the skill `add-benchmarks`, when asked to upgrade the project, or as <https://github.com/reidswanson/perfhistory/blob/main/docs/upgrading.md> says, and either changes this line and the tag of the CI's line.
+   - When the machine changes, an entry of the code as it is is recorded on it first, with `perfhistory run <id>` and `perfhistory record <id> "<the new machine>"`, so that no comparison holds the difference between the two machines, and the noise is measured again there, with `perfhistory noise`, as <https://github.com/reidswanson/perfhistory#good-measurements> says, there too where a `run` command fails.
+   - A `[[table]]` added later, or a metric that a table's keys gain later, has no noise until it is measured: `perfhistory noise`, on the code that has it, as <https://github.com/reidswanson/perfhistory#good-measurements> says, prints its lines, which are pasted as that section says, with the noise of a `witness` that it adds by hand, and written under the page's "Machine".
+   - The project is set up for `perfhistory` 0.6.0, which is installed at the tag `v0.6.0` by the line of <https://github.com/reidswanson/perfhistory#installing-it>; a newer version is taken up with the skill `add-benchmarks`, when asked to upgrade the project, or as <https://github.com/reidswanson/perfhistory/blob/main/docs/upgrading.md> says, and either changes this line and the tag of the CI's line.
 
    Show the user the lines you added.
    Then, where the project has CI, show the user a job for it that installs `uv`, as with `astral-sh/setup-uv`, and anything the blocks run, and then runs the line of the README named above, given no secret; ask, and add it to the project's CI when they agree.
@@ -169,8 +182,8 @@ Do not:
 
 ## Upgrading a project
 
-You are moving a project that is set up to the version of `perfhistory` that this skill is of, 0.5.2.
-What each version asks of a project is `docs/upgrading.md` of the repository, at that tag: read it in the clone this skill is linked from, at `"$(readlink -f ~/.claude/skills/add-benchmarks)/../../docs/upgrading.md"`, and where that file is not there, as when the skill was copied rather than linked, at <https://github.com/reidswanson/perfhistory/blob/v0.5.2/docs/upgrading.md>.
+You are moving a project that is set up to the version of `perfhistory` that this skill is of, 0.6.0.
+What each version asks of a project is `docs/upgrading.md` of the repository, at that tag: read it in the clone this skill is linked from, at `"$(readlink -f ~/.claude/skills/add-benchmarks)/../../docs/upgrading.md"`, and where that file is not there, as when the skill was copied rather than linked, at <https://github.com/reidswanson/perfhistory/blob/v0.6.0/docs/upgrading.md>.
 Read it first, and take each version's items from there, not from this page: its "Moving to a newer version" is what these steps do with the user.
 "Step 2 above" and the like name a step of the list this page opens with.
 
@@ -178,13 +191,13 @@ Do these in order.
 Where a step says "ask", ask the user and wait for the answer.
 
 1. **Check the version installed:** run `perfhistory --version`.
-   Where it is not found, or prints a version below 0.5.2, show the user the install line of this version, `uv tool install git+https://github.com/reidswanson/perfhistory@v0.5.2`, or, where the project's `perfhistory.toml` has a `[[chart]]` or an `explorer`, `uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.5.2"`, tell them that the line replaces the version installed, and wait until `perfhistory --version` prints 0.5.2.
-   Where it prints a version above 0.5.2, this skill is older than the command: tell the user to bring the clone that the skill is linked from to that version's tag, and stop.
+   Where it is not found, or prints a version below 0.6.0, show the user the install line of this version, `uv tool install git+https://github.com/reidswanson/perfhistory@v0.6.0`, or, where the project's `perfhistory.toml` has a `[[chart]]` or an `explorer`, `uv tool install "perfhistory[charts] @ git+https://github.com/reidswanson/perfhistory@v0.6.0"`, tell them that the line replaces the version installed, and wait until `perfhistory --version` prints 0.6.0.
+   Where it prints a version above 0.6.0, this skill is older than the command: tell the user to bring the clone that the skill is linked from to that version's tag, and stop.
    Where the project has a `[[chart]]` or an `explorer`, check that the extra is there, as step 1 above does.
 2. **Find the version the project was set up for,** as step 2 of `docs/upgrading.md` says, and take from there, not from this page, the forms a project names a version in, which of several is the project's, and how a dated record is read.
    The clone in which that step's `git describe` is run, for a commit that is no tag's, is the one this skill is linked from: `git -C "$(readlink -f ~/.claude/skills/add-benchmarks)/../.." describe --tags --abbrev=0 <commit>`.
    Where the project names no version, or a commit whose version neither `git ls-remote` nor that clone gives, as where the skill was copied or its clone lacks the commit, ask the user; and where the user does not know, read the **May** items of every section of the page, from that of 0.1.1.
-   Where any version that the project names, a dated record's among them, is above 0.5.2, whatever the oldest is, the project is newer than this skill: tell the user to bring the clone that the skill is linked from, and the command, to that version, and stop.
+   Where any version that the project names, a dated record's among them, is above 0.6.0, whatever the oldest is, the project is newer than this skill: tell the user to bring the clone that the skill is linked from, and the command, to that version, and stop.
    Tell the user the two versions, or that the project names none.
    Where they are the same, say so, and ask whether to read the **May** items of every section all the same, as where the project names no version, for one that the project left.
 3. **Read the project,** as step 2 above does: its `perfhistory.toml`, its page, its history's header and its latest entry, its CI, and the rules of `perfhistory` in its conventions.
@@ -219,7 +232,7 @@ Where a step says "ask", ask the user and wait for the answer.
    An upgrade records nothing: where a number that the page shows changed, tell the user, with the diff, and go on only when they agree that it is a format that changed.
    `perfhistory page` removes no image, whether or not it ran here: list the images that the page no longer names, in the directories that step 4 of `docs/upgrading.md` gives and by the path it says an image is looked for by, and remove them where the user agrees.
    `perfhistory page --check` then passes.
-7. **Do each May the user took,** the oldest version first, as its item says, by the step above that does the same for a new project: the measuring of the noise of step 8 above, the chart and its band of step 7 above, and the flags of a harness and its first `[[run]]` of step 4 above.
+7. **Do each May the user took,** the oldest version first, as its item says, by the step above that does the same for a new project: the measuring of the noise of step 8 above, the chart and its band of step 7 above, the witness and the two lists of step 7 above, and the flags of a harness and its first `[[run]]` of step 4 above.
    Where the page has no "Machine" for the noise to be written under, add the section as step 7 above adds it to a page that `init` kept.
    Where step 3 listed an item to be seen by a run, see it first, by `perfhistory report --baseline <id>`, which writes nothing: of the run that step 5 made; or, where there is none and the user took the item of the noise, of the last run of its measuring, which is then the first **May** done; or, with neither, of a run that the user agrees to, `perfhistory run <id>`, under an id that is no entry's.
    Where the report warns as the item says, ask whether the project takes the item, as step 3 asked of the others; where no run is made, tell the user that the item was not tested.
@@ -227,7 +240,7 @@ Where a step says "ask", ask the user and wait for the answer.
    Where step 8 above says to run and record the baseline again, the upgrade records an entry of its own, under an id that is no entry's, and replaces none.
    A change to a benchmark, a `[[run]]` or a source is read as the rules of step 9 above say, with `perfhistory run <id>` and `perfhistory compare --baseline <id>`, and records an entry where it moved the numbers, or where it added or removed a metric, as `samples`, whatever the marks; nothing else of an upgrade records one.
    Where a text of the project, a rule of its conventions or a sentence of its docs or its settings' comments, says how a thing is done or what it does that a May taken changes, as a noise worked out by hand or a band that warns on both sides, change it with it, and show the user the lines.
-8. **Change each version** that step 2 found to this one, the CI's line among them, but for a dated record's: a tag to `v0.5.2`, the version with no `v` to 0.5.2, a commit to that tag's commit, which `git ls-remote https://github.com/reidswanson/perfhistory 'refs/tags/v0.5.2^{}'` gives, and a link to the tag.
+8. **Change each version** that step 2 found to this one, the CI's line among them, but for a dated record's: a tag to `v0.6.0`, the version with no `v` to 0.6.0, a commit to that tag's commit, which `git ls-remote https://github.com/reidswanson/perfhistory 'refs/tags/v0.6.0^{}'` gives, and a link to the tag.
    A line that installs or runs `perfhistory` from its repository with no tag, as a CI's `uvx --from git+https://github.com/reidswanson/perfhistory perfhistory page --check`, runs `main`: give it this version's tag, as step 1's lines have it, where the user agrees.
    Show the user the lines.
 9. **Bring the project's rules to step 9's,** above: add each rule that the project's conventions lack, a **May**'s among them, as the rule of the version, without asking, since a project that this skill sets up has every one; and change each that says what step 9 above no longer does, as a noise worked out by hand.
@@ -244,4 +257,4 @@ Do not:
   A **Must** renames a key or a metric there, and nothing else.
 - **Record an entry for the upgrade itself:** it moves no number.
 - **Do a May the user did not take,** but for a rule of the conventions, which step 9 adds.
-- **Leave a Must untested,** of any version up to 0.5.2: the project's version bounds the **May** items alone.
+- **Leave a Must untested,** of any version up to 0.6.0: the project's version bounds the **May** items alone.

@@ -53,6 +53,15 @@ An item is of one of two kinds:
 Each item says where it **applies**, by a test of the project's files, by what the command prints or, for a May, by a question for its user, and what to **do**.
 A version with no item asks nothing of a project.
 
+### 0.6.0
+
+- **May: a witness for a time.**
+  Applies: where a key of the history's latest entry has a time and a count of instructions, as gungraun's `instructions`, and the settings have no `witness`.
+  Do: write `witness = { time_ns = "instructions" }` at the top level, with each count of misses that is measured, as `l1_misses = "instructions"` and `ll_misses = "instructions"`, in it; where the noise of a table whose keys have the count gives it none, add `instructions = 1` to it; and bring the rules of the marks in the project's conventions, and that of the run at the end of each plan, to those of the skill's step 9.
+- **May: the files that can't move the benchmarks.**
+  Applies: where the settings have no `unaffected`; a question for the user: whether the project changes files that its benchmarks do not measure.
+  Do: write them as `unaffected`, with those under its patterns that can move them as `affected`, as [the README](../README.md#fewer-runs-and-entries) says; and add to the project's conventions the rule of `perfhistory needed`, and that of the run at the end of each plan, as the skill's step 9 words them.
+
 ### 0.5.2
 
 No item: the skill's own steps changed, which take the upgrade to be made on the history's machine, and nothing that a project holds.
